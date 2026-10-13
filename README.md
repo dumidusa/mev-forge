@@ -1,51 +1,93 @@
-# mev-sim
+# mev-forge
 
-Research for an **EVM MEV bot**: which strategy, chain and protocol is worth building, measured from real on-chain data.
-Goal: **$100k / month**. Status: research done → building the **Base liquidation bot (Go)**.
+**Research → build platform for an EVM MEV bot.**
+Measures every major MEV strategy on real on-chain history across 24 EVM chains, decides what is worth
+building, and (next) builds it: a liquidation bot in Go.
 
-## Start here
-| File | What |
+> Advanced successor of [mev-sim](https://github.com/dumidusa/mev-sim) (Ethereum V2 arbitrage simulator).
+
+---
+
+## What it does
+
+```text
+                      ┌──────────────────────────────────────────────┐
+  On-chain history    │  1. MEASURE   scanners read real events      │
+  (HyperSync, archive │     liquidations · DEX arbitrage · backruns  │
+   RPC, BigQuery)  ──►│     pre-liquidations · builder payments      │
+                      ├──────────────────────────────────────────────┤
+                      │  2. PRICE     protocol's own oracle at the   │
+                      │     exact block, cross-checked vs DefiLlama  │
+                      ├──────────────────────────────────────────────┤
+                      │  3. COMPETE   who won, how fast, what they   │
+                      │     paid (gas, spam txs, builder bribes)     │
+                      ├──────────────────────────────────────────────┤
+                      │  4. DECIDE    realistic share for a new bot  │──► results/  (per study)
+                      ├──────────────────────────────────────────────┤
+                      │  5. BUILD     liquidation bot (Go)  ← next   │──► cmd/, internal/
+                      └──────────────────────────────────────────────┘
+```
+
+## Coverage
+
+| Area | Covered |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Goal, project map, decisions, next steps (short) |
-| [`results/README.md`](results/README.md) | Every study and its result, one table |
-| [`tools/README.md`](tools/README.md) | The Python scanners: what each one measures, how to run |
+| **Lending protocols** | Aave V2/V3 + forks, Compound V2 forks, Compound III, Morpho Blue (+ pre-liquidations), Euler V2, Fluid |
+| **DEXes** | Uniswap V2/V3/V4 + forks, Aerodrome/Velodrome, Slipstream, Algebra, PancakeSwap V3, Curve, Balancer V2/V3, DODO V2, Maverick V2 |
+| **Chains** | Ethereum, Base, Arbitrum, Optimism, Polygon, BSC, Avalanche, Linea, Sonic, Unichain, HyperEVM, Plasma, Berachain, Katana, Monad, World Chain, Ink, Celo, … (24) |
+| **Studies** | ETH V2 arbitrage (tx-by-tx replay) · builder payments · lending liquidations · pre-liquidations · backruns · L2 DEX arbitrage |
 
-## Results in one picture (our ESTIMATED share per month)
+## Strategy verdicts
+
+| Strategy | Verdict |
+|---|---|
+| Lending liquidations (Base first, HyperEVM second) | ✅ **building** |
+| Ethereum DEX arbitrage | ⚠️ later — most profit goes to builders |
+| L2 DEX arbitrage | ❌ crowded, cents per arb |
+| Pre-liquidations, backruns, Euler, Fluid | ❌ add-ons only |
+
+Numbers, methods and caveats for every study: **[`results/README.md`](results/README.md)**.
+
+## Design principles
+- **No guessed numbers** — every value is labelled `OBSERVED` / `EXACT` / `ESTIMATED` / `ASSUMED`
+- **Exact pricing** — bonus = collateral − debt at the protocol's own oracle, at that block (archive `eth_call`)
+- **Safety checks** — mock tokens, broken oracles and decimal errors are detected and excluded, not hidden
+- **Competition-aware** — counts failed and spam transactions and builder payments, not only wins
+- **Tested** — every event decoder and pricing adapter has offline tests with hand-computed numbers
+
+## Project layout
 ```text
-TARGET                 $100k  ████████████████████████████████████████
-Liquidations, all chains  $28–34k  ████████████   (Base ~$17.5k, HyperEVM ~$3k)
-ETH V2 arbitrage          $8–16k   █████
-L2 DEX arbitrage          $3–7k    ██
-Pre-liq, backrun, Euler, Fluid  ~$0
-TOTAL                    ~$39–57k  (about half the target)
+cmd/mevsim/, internal/   Go: V2 arbitrage simulator, pre-liquidation scanner, HyperSync client
+                         (next: liquidation bot)
+tools/                   Python scanners + offline tests          → tools/README.md
+results/<NN-study>/      output + README of every study           → results/README.md
+docs/                    design notes (simulator, scanner, validation)
+CLAUDE.md                short project brief: goal, decisions, next steps
 ```
 
-## Folders
-```text
-cmd/mevsim, internal/   Go: ETH V2 arbitrage simulator, pre-liquidation scanner, HyperSync client
-                        (next: the liquidation bot)
-tools/                  Python research scanners + offline tests
-results/<NN-study>/     output of every study + a README
-docs/                   design notes (docs/old/ = early plans)
-examples/               synthetic test chain
-data/                   local databases (git-ignored, can be large)
-```
+## Tech stack
+**Go** (simulator, bot) · **Python** (research scanners) · **Envio HyperSync** (fast log/tx history) ·
+**Alchemy** archive RPC · **Google BigQuery** (Ethereum traces) · **DefiLlama** (price cross-checks) · SQLite
 
-## Build and test
+## Quick start
 ```bash
-make test && make build                     # Go → bin/mevsim
-python3 tools/test_liq_stage1.py            # Python scanners: offline tests
-python3 tools/test_l2_arb_scan.py
-export ALCHEMY_KEY=...  ENVIO_API_TOKEN=... # keys only from env, never in files
+export ALCHEMY_KEY=...  ENVIO_API_TOKEN=...      # from env only, never in files
+
+make test && make build                          # Go → bin/mevsim
+python3 tools/test_liq_stage1.py                 # offline tests
+python3 tools/liq_stage1.py --chains base --days 90        # lending liquidations
+python3 tools/l2_arb_scan.py --chains base --days 1        # L2 DEX arbitrage
+./bin/mevsim preliq --chain base                           # Morpho pre-liquidations
 ```
 
-## The first study (ETH V2 arbitrage simulator)
-Replays Ethereum history tx by tx over Uniswap V2 / SushiSwap, reserves exact to 0 wei vs archive node.
-Naive result $14.3M/month, but real bots took ~175 ETH/week and pay 58–82% to builders →
-realistic for a solo searcher **~$8–16k/month**. Details: [`results/01-eth-v2-arbitrage/`](results/01-eth-v2-arbitrage/),
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/SCANNER_DESIGN.md`](docs/SCANNER_DESIGN.md), [`docs/VALIDATION.md`](docs/VALIDATION.md).
+## Roadmap
+- [x] Measure strategies across 24 chains
+- [ ] Bot core: follow blocks, track borrower positions (Base: Morpho + Aave)
+- [ ] Detect liquidatable positions live (log only)
+- [ ] Dry-run liquidation + collateral sale on a fork
+- [ ] Flash-loan liquidation contract (Foundry)
+- [ ] Live with small capital → add HyperEVM
 
-Built with AI assistance (Claude): code mostly AI-written under my direction; research questions,
-data pipeline, all runs and conclusions are mine. Claims are backed by tests and real-data validation.
-
-MIT license
+---
+Proprietary — all rights reserved (see [`LICENSE`](LICENSE)). Built with AI assistance (Claude) under my direction; research questions, data pipeline,
+all runs and conclusions are mine.
