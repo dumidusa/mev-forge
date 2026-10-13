@@ -3,8 +3,10 @@
 Read-only scanner. Answers one question: **is Morpho pre-liquidation worth building a bot for?**
 
 ```
-mevsim preliq --chain base --rpc $BASE_RPC
-mevsim preliq --chain ethereum --rpc $ETH_RPC --max-log-span 2000
+export ALCHEMY_KEY=...        # eth_call (archive)
+export ENVIO_API_TOKEN=...    # HyperSync: reads all log history in a few calls
+mevsim preliq --chain base
+mevsim preliq --chain ethereum
 ```
 
 Chains with presets: `ethereum`, `base`, `arbitrum`, `optimism`, `polygon`.
@@ -52,9 +54,16 @@ contract after sending the collateral and before taking the loan token.
 
 ## RPC notes
 
+| Data | Source |
+|---|---|
+| logs (factory, opt-ins, events, liquidations) | HyperSync when `ENVIO_API_TOKEN` is set (`--logs auto`), else the RPC |
+| eth_call, receipts, chain id | RPC: `--rpc`, else `MEVSIM_RPC_URL`, else Alchemy from `ALCHEMY_KEY` |
+
+- Alchemy free tier allows only 10 blocks per `eth_getLogs`: without HyperSync a full
+  history scan is millions of calls. Use `--logs rpc --max-log-span N` only with an RPC
+  that allows big ranges.
 - `--event-prices` (default on) reads the oracle at each past event block → archive node.
-- Free tiers limit `eth_getLogs` ranges: the scanner halves the range on limit
-  errors automatically; set `--max-log-span 500` (Alchemy free) to avoid retries.
+- The RPC chain id must match `--chain` (checked at start).
 
 ## Not modelled
 

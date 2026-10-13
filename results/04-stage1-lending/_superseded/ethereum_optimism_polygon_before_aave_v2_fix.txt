@@ -1,0 +1,156 @@
+[ethereum] blocks 25,536,782 .. 26,182,296
+[ethereum] 3020 liquidation events (4 HyperSync requests); aave 1232, comet 75, compv2 1282, morpho 431
+[ethereum] pricing 3020 events with protocol oracles at their blocks (archive)...
+[ethereum]   500/3020  (901 RPC calls)
+[ethereum]   1000/3020  (2038 RPC calls)
+[ethereum]   1500/3020  (3131 RPC calls)
+[ethereum]   2000/3020  (4005 RPC calls)
+[ethereum]   2500/3020  (4927 RPC calls)
+[ethereum]   3000/3020  (5765 RPC calls)
+[ethereum] cross-checking 156 token prices with DefiLlama...
+[ethereum]   126 events had oracles quoted in the native coin -> converted to USD
+[ethereum] NOT priced: 827 events -> no aave oracle: 726; no comptroller oracle: 39; morpho price missing: 11; compv2 price/rate missing: 4; morpho oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 2; comptroller oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 41; aave oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 3; comptroller oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 1
+[ethereum] done (5799 RPC calls)
+[optimism] blocks 154,252,206 .. 158,140,206
+[optimism] 839 liquidation events (1 HyperSync requests); aave 726, comet 5, compv2 107, morpho 1
+[optimism] pricing 839 events with protocol oracles at their blocks (archive)...
+[optimism]   500/839  (1162 RPC calls)
+[optimism] cross-checking 19 token prices with DefiLlama...
+[optimism]   2 events had oracles quoted in the native coin -> converted to USD
+[optimism] NOT priced: 30 events -> no aave oracle: 24; compv2 price/rate missing: 1; no comptroller oracle: 4; aave oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 1
+[optimism] done (1835 RPC calls)
+[polygon] blocks 90,265,463 .. 95,449,263
+[polygon] 1942 liquidation events (2 HyperSync requests); aave 1876, comet 10, compv2 22, morpho 34
+[polygon] pricing 1942 events with protocol oracles at their blocks (archive)...
+[polygon]   500/1942  (348 RPC calls)
+[polygon]   1000/1942  (686 RPC calls)
+[polygon]   1500/1942  (1021 RPC calls)
+[polygon] cross-checking 27 token prices with DefiLlama...
+[polygon] NOT priced: 1347 events -> no aave oracle: 1344; no comptroller oracle: 3
+[polygon] done (1298 RPC calls)
+
+======================================================================================================================
+STAGE 1 LIQUIDATION SCREEN   2026-07-15 .. 2026-10-13 (90 days)   bonus = EXACT (protocol oracle @ block)
+======================================================================================================================
+
+BY PROTOCOL
+chain     protocol   liqs  bonus $/30d  bots  leader  #2-#10 $/30d est. you $/30d months  big%   gas $ checked
+ethereum  morpho      431      364,432   111     83%        50,678          5,631      4   97%   0.246     83%
+ethereum  aave       1232      246,077   109     22%       162,830         18,092      4   96%   0.155     41%
+ethereum  compv2     1282       12,834    46     75%         2,790            310      4   76%   0.170     91%
+polygon   aave       1876        6,502    47     52%         2,982            331      4   45%   0.025     28%
+ethereum  comet        75        3,487     9     68%         1,131            141      4   88%   0.490     96%
+optimism  compv2      107          271    17     55%           122             14      4    0%   0.006     94%
+optimism  comet         5          155     4    100%             0              0      3    0%   0.008    100%
+polygon   morpho       34          151    10     54%            70              8      4    0%   0.015     41%
+optimism  aave        726          140    21     45%            76              8      4    0%   0.000     96%
+polygon   compv2       22            0     5     66%             0              0      2    0%   0.043     64%
+optimism  morpho        1            0     1    100%             0              0      1    0%   0.001    100%
+polygon   comet        10            0     3     57%             0              0      2    0%   0.019    100%
+TOTAL                5801      634,050                                     24,536
+
+MONTH BY MONTH  (bonus $, all bots together)
+chain/protocol       2026-07   2026-08   2026-09   2026-10
+ethereum/aave        104,640   265,149   138,054   230,388
+ethereum/comet             0     2,511       585     7,366
+ethereum/compv2       18,710    16,106     1,256     2,432
+ethereum/morpho       65,982   969,107    56,330     1,878
+optimism/aave            192       166        57         4
+optimism/comet             0       465         0         1
+optimism/compv2           46       223        93       452
+optimism/morpho            0         0         0         0
+polygon/aave             234     6,301     4,829     8,141
+polygon/comet              0         0         0        -0
+polygon/compv2             0         0         0         0
+polygon/morpho            89        75         0       288
+
+TOP MARKETS (by bonus $/30d; est. you = average of bots #2-#10)
+chain     protocol pair                     liqs  bonus $/30d  bots  leader  est. you    med $  big best month
+ethereum  morpho   PT-reUSD-10DEC2026/USD     16      306,927     3     97%     4,283    9,922   13    2026-08
+ethereum  aave     USDT/WETH                  20       92,895    13     45%     5,716        2    6    2026-08
+ethereum  aave     weETH/USDT                  1       55,423     1    100%         0  166,270    1    2026-10
+ethereum  aave     LINK/USDT                   6       26,968     6     96%       201      123    2    2026-09
+ethereum  morpho   stakedao-FrxMsUSD/frxU     13       17,788     7     50%     1,470    2,687   10    2026-07
+ethereum  morpho   sNUSD/USDC                 46       16,006     4    100%         2       33    7    2026-09
+ethereum  aave     WETH/USDT                  84       15,704    36     48%       875        0    4    2026-08
+ethereum  aave     WETH/USDC                  79       11,728    25     54%       586        0    5    2026-10
+ethereum  aave     WBTC/USDT                  10       11,213     9     62%       539       19    4    2026-10
+ethereum  compv2   BAT/USDC                   26        8,640     4    100%        10       71    7    2026-07
+ethereum  morpho   PT-reUSD-10DEC2026/USD     17        8,338     5     58%       879      312    5    2026-08
+ethereum  aave     WBTC/USDS                   1        8,095     1    100%         0   24,285    1    2026-10
+ethereum  aave     WETH/wstETH                 9        5,714     5     47%       755    2,338    5    2026-08
+ethereum  morpho   apyUSD/USDC                 8        4,790     7     73%       219       10    3    2026-08
+ethereum  aave     WBTC/WETH                   6        3,333     5     89%        92       89    2    2026-08
+ethereum  morpho   AVLT/USDC                  61        2,356     7     60%       158       92    0    2026-07
+ethereum  comet    LINK/USDC                   4        2,282     1    100%         0       42    1    2026-10
+ethereum  aave     USDC/WETH                  25        2,068    14     64%        82        5    1    2026-08
+ethereum  aave     AAVE/USDT                   4        1,875     4     57%       267    1,201    2    2026-09
+polygon   aave     WETH/USDT0                 21        1,814     6     56%       160      157    1    2026-09
+ethereum  aave     USDT/WBTC                   8        1,376     6     33%       184      415    2    2026-09
+ethereum  aave     wstETH/USDC                 6        1,322     6     98%         5        7    1    2026-08
+ethereum  aave     rsETH/WETH                  1        1,258     1    100%         0    3,775    1    2026-09
+ethereum  aave     AAVE/USDC                   9        1,257     7     44%       117      516    0    2026-10
+ethereum  morpho   stNXM/wNXM                 14        1,239    10     20%       110      347    0    2026-08
+polygon   aave     WETH/USDC                  31        1,132    11     95%         6        0    2    2026-10
+ethereum  aave     WETH/LINK                   7          988     6     83%        34       25    1    2026-08
+ethereum  aave     USDC/WBTC                  17          941    10     29%        74      137    0    2026-08
+ethereum  compv2   BAT/native                  4          860     3    100%         0      143    1    2026-08
+ethereum  morpho   wbravUSDC/USDC              1          854     1    100%         0    2,563    1    2026-07
+
+EXCLUDED from all totals above: oracle price could not be confirmed (mock token or broken oracle?)
+chain     protocol pair                     liqs  claimed bonus $  reason
+ethereum  morpho   AVLT/USDC                  38          106,954  AVLT oracle $1.094 vs DefiLlama $0.8578
+ethereum  morpho   AZND/USDC                   5            5,552  AZND not listed on DefiLlama
+ethereum  morpho   ILLIQUID_PERPDEX_COLL/      3            5,081  ILLIQUID_PERPDEX_COLL not listed on DefiLlama
+polygon   aave     Reental-MAD-6/USDT0         3              407  Reental-MAD-6 not listed on DefiLlama
+ethereum  morpho   CTOKEN1/USDC                1              100  CTOKEN1 not listed on DefiLlama
+polygon   aave     Reental-RDO-4/USDT0         1               44  Reental-RDO-4 not listed on DefiLlama
+ethereum  morpho   mMEV/USR                    2               22  mMEV oracle $0.1484 vs DefiLlama $1.135
+ethereum  morpho   PT-sNUSD-5MAR2026/USDC      4               10  PT-sNUSD-5MAR2026 not listed on DefiLlama
+polygon   morpho   ?/USDC                     19               10  ? not listed on DefiLlama
+polygon   aave     Reental-SMA-2/USDT0         1                8  Reental-SMA-2 not listed on DefiLlama
+polygon   compv2   WBTC/ibBTC                  5                3  ibBTC not listed on DefiLlama
+polygon   aave     Reental-RDO-6/USDT0         1                2  Reental-RDO-6 not listed on DefiLlama
+ethereum  compv2   USDT/ibEUR                  1                2  ibEUR oracle $1.12 vs DefiLlama $0.00522
+optimism  compv2   VELO/VELO                   1                1  VELO oracle $0.02353 vs DefiLlama $0.01747
+ethereum  compv2   native/xLON                 2                1  xLON not listed on DefiLlama
+ethereum  compv2   STRK/STRK                   1                0  STRK oracle $8.656 vs DefiLlama $0.02416
+ethereum  morpho   BONDUSD/USR                 1                0  BONDUSD not listed on DefiLlama
+ethereum  aave     PT-eUSDE-14AUG2025/USD      1                0  PT-eUSDE-14AUG2025 not listed on DefiLlama
+ethereum  compv2   REP/DAI                     3                0  REP not listed on DefiLlama
+ethereum  morpho   PT-mEDGE-31JUL2025/USD      1                0  PT-mEDGE-31JUL2025 not listed on DefiLlama
+ethereum  morpho   PT-wsrUSD-31JUL2025/US      1                0  PT-wsrUSD-31JUL2025 not listed on DefiLlama
+ethereum  compv2   native/DAI                  9                0  DAI oracle $14.43 vs DefiLlama $9.818
+ethereum  compv2   REP/USDC                    2                0  REP not listed on DefiLlama
+ethereum  compv2   REP/USDT                    1                0  REP not listed on DefiLlama
+optimism  aave     USDC/MAI                    6                0  MAI oracle $0.9958 vs DefiLlama $0.01239
+ethereum  morpho   slvlUSD/USDC                1                0  slvlUSD not listed on DefiLlama
+polygon   aave     aUSDC-WETH/USDC             2                0  aUSDC-WETH not listed on DefiLlama
+ethereum  morpho   PT-sUSDE-27MAR2025/DAI      1                0  PT-sUSDE-27MAR2025 not listed on DefiLlama
+ethereum  compv2   native/BaoUSD               1                0  BaoUSD not listed on DefiLlama
+ethereum  compv2   DAI/REP                     4                0  DAI oracle $14.43 vs DefiLlama $9.818
+ethereum  compv2   WETH/ibEUR                  1                0  ibEUR oracle $1.12 vs DefiLlama $0.00522
+polygon   aave     STEERQV536/USDC             4                0  STEERQV536 not listed on DefiLlama
+ethereum  comet    YMWK/CJPY                   1                0  YMWK not listed on DefiLlama
+polygon   morpho   vQATCHNO/USDC               1                0  vQATCHNO not listed on DefiLlama
+ethereum  compv2   BAT/DAI                     1                0  DAI oracle $14.43 vs DefiLlama $9.644
+ethereum  comet    TXJP/CJPY                   1                0  CJPY oracle $0.006157 vs DefiLlama $0.004543
+ethereum  compv2   USDC/DAI                    1                0  DAI oracle $14.43 vs DefiLlama $9.818
+ethereum  compv2   native/REP                  2                0  REP not listed on DefiLlama
+polygon   aave     WETH/DPI                    1                0  DPI oracle $102 vs DefiLlama $35.28
+ethereum  compv2   native/CREAM                1                0  native oracle $1 vs DefiLlama $2,464
+ethereum  compv2   BAT/REP                     1                0  REP not listed on DefiLlama
+ethereum  compv2   USDC/REP                    1                0  REP not listed on DefiLlama
+ethereum  comet    wstETH/CJPY                 1                0  CJPY oracle $0.006157 vs DefiLlama $0.004543
+ethereum  morpho   NPC/USDS                    1                0  NPC oracle $0.006521 vs DefiLlama $0.01336
+polygon   aave     STEERQV536/WETH             1                0  STEERQV536 not listed on DefiLlama
+ethereum  morpho   USR/USDC                    1                0  USR oracle $1 vs DefiLlama $0.1638
+
+bonus $   = collateral value the liquidator received - debt value repaid, both at the protocol's own
+            oracle price AT THAT BLOCK [EXACT]. Gross: before gas, DEX swap cost and builder/priority fees.
+checked   = both token prices match DefiLlama within 25% on that day; others are EXCLUDED (listed above).
+leader    = share of bonus won by the #1 bot.   #2-#10 = bonus won by the next 9 bots together.
+est. you  = average of bots #2-#10 [ESTIMATED heuristic: what a good new bot could realistically take].
+big%      = share of bonus from liquidations with bonus >= $1,000.   gas $ = median, native price now.
+comet     = BuyCollateral (absorb pays no bonus; profit = discount when buying the absorbed collateral).
+Not in Stage 1: speed after oracle update, failed attempts, DEX depth -> Stage 2 on the top markets.

@@ -1,0 +1,42 @@
+# tools/
+
+Python research scripts (Python 3.8+). Run them from the repo root.
+Outputs go to `results/<study>/` (each script has `--out-dir`); see `results/README.md` for what every study found.
+
+| Script | Question it answers | Needs | Writes |
+|---|---|---|---|
+| `bq_export.py` | Export Ethereum logs/blocks for `mevsim ingest --bq-dir` | BigQuery | `bq/` |
+| `liq_survey.py` (old) | Which Ethereum lending markets are easiest to win? | BigQuery | `liq_txs.csv`, `liq_markets.csv` |
+| `liq_survey_arb.py` (old) | Same for Arbitrum, ranked by $ per competing bot | BigQuery | `arb_liq_*.csv` |
+| `liq_survey_multi.py` (old) | Same across many EVM chains | `ALCHEMY_KEY` (+ `ENVIO_API_TOKEN` recommended) | `multi_liq_*.csv` |
+| **`liq_stage1.py`** | **Stage 1: all lending protocols (Aave, Compound V2/V3, Morpho, Euler V2, Fluid) × 24 chains, EXACT bonus (protocol oracle @ block), months, bots, est. capture** | `ALCHEMY_KEY` (archive), `ENVIO_API_TOKEN` | `results/04-stage1-lending/<chains>/` |
+| **`l2_arb_scan.py`** | **Realized DEX arbitrage on an L2 (Uni V2/V3/V4, Aerodrome, Curve, Balancer, DODO, Maverick…): who took it, cost incl. spam txs, major vs long-tail** | `ENVIO_API_TOKEN`, `ALCHEMY_KEY` | `results/06-l2-arbitrage/<chain>_<date>_<N>d/` |
+| `base_morpho_check.py` | Last N days of 2 Base Morpho markets: bonus, winners, rivals, can you sell the collateral? | `ALCHEMY_KEY`, `ENVIO_API_TOKEN` | stdout |
+| `backrun_study.py` | Buying the collateral liquidators dump on DEX (oracle-free dump impact) | `ENVIO_API_TOKEN` | `results/05-backrun/` |
+| `arb_bribes.py` | What ETH arb bots really pay builders (BigQuery traces) | BigQuery | `results/01-eth-v2-arbitrage/` |
+| `base_morpho_deep.py` | 1 year: months, waves, how winners win (speed after oracle update) | `ALCHEMY_KEY` (archive), `ENVIO_API_TOKEN` | `results/02-base-morpho-deep/` |
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r tools/requirements.txt        # only for the BigQuery scripts
+export ALCHEMY_KEY=...  ENVIO_API_TOKEN=...
+python3 tools/base_morpho_deep.py --start 2025-10-01 --no-attempts   # fast run
+python3 tools/liq_survey_multi.py --chains base,arbitrum --days 30
+python3 tools/liq_stage1.py --chains base --days 90          # Stage 1 screen
+python3 tools/test_liq_stage1.py                              # offline tests
+python3 tools/l2_arb_scan.py --chains base --days 1       # L2 arbitrage (1 day sample)
+python3 tools/test_l2_arb_scan.py                         # offline tests
+python3 tools/liq_stage1.py --chains hyperevm,monad --days 90   # newer chains
+```
+
+Labels in every report: **OBSERVED** (on-chain), **EXACT** (oracle price at that block),
+**ESTIMATED** (current prices, proxies), **ASSUMED** (e.g. `--bonus-pct`).
+
+Known limits:
+- `liq_survey*`: bonus is `--bonus-pct` × repaid (ASSUMED). Morpho's real bonus is
+  `min(1.15, 1/(0.3·LLTV+0.7)) − 1`, e.g. 4.4% at LLTV 86%, 12.7% at 62.5%.
+- Compound III: one `AbsorbCollateral` event per collateral asset, so one absorb can count as several
+  liquidations, and its `usdValue` is the collateral value (absorb itself pays no bonus).
+- Pre-liquidations are scanned in Go: `mevsim preliq --chain base` (see `docs/PRELIQ_SCANNER.md`).
+
+Old surveys (`liq_survey*.py`) still write to the current folder; their results are in `results/00-early-surveys/`.

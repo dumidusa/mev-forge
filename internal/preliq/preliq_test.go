@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dumidu/mev-sim/internal/eth"
+	"github.com/dumidu/mev-sim/internal/hypersync"
 )
 
 func wad(s string) *big.Int { // "0.86" -> 0.86e18
@@ -169,6 +173,33 @@ func (f *fakeChain) CallAt(_ context.Context, to string, data []byte, _ uint64) 
 	return nil, &eth.RPCError{Code: 3, Message: "execution reverted"}
 }
 
+// fake block time: 2026-01-01 00:00 UTC + 6 hours per block (block 150 -> 2026-02-07, 300 -> 2026-03-17)
+func fakeTime(b uint64) uint64 { return 1767225600 + b*86400/4 }
+
+func (f *fakeChain) Call(_ context.Context, method string, params []any, out any) error {
+	if method != "eth_getBlockByNumber" {
+		return fmt.Errorf("unsupported %s", method)
+	}
+	n, err := eth.ParseQty(params[0].(string))
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]string{"timestamp": eth.Qty(fakeTime(n))})
+	return json.Unmarshal(b, out)
+}
+
+func TestResultTimeInterpolation(t *testing.T) {
+	r := &Result{Anchors: []Anchor{{100, 1000}, {200, 1200}, {300, 1300}}}
+	for _, c := range []struct{ b, want uint64 }{{100, 1000}, {150, 1100}, {200, 1200}, {250, 1250}, {300, 1300}, {50, 900}, {400, 1400}} {
+		if got, ok := r.Time(c.b); !ok || got != c.want {
+			t.Errorf("Time(%d) = %d, want %d", c.b, got, c.want)
+		}
+	}
+	if _, ok := (&Result{}).Time(5); ok {
+		t.Error("no anchors must report ok=false")
+	}
+}
+
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
 		if strings.EqualFold(v, x) {
@@ -208,6 +239,89 @@ func strRet(s string) []byte {
 }
 
 func TestScannerPipeline(t *testing.T) {
+	runPipeline(t, func(f *fakeChain) eth.Chain { return f }, Config{LogSpan: 40, MaxLogSpan: 1000})
+}
+
+// Same scenario, logs served by a fake HyperSync server that pages every 60
+// blocks; the node behind it refuses eth_getLogs entirely.
+func TestScannerPipelineHyperSync(t *testing.T) {
+	var srv *httptest.Server
+	runPipeline(t, func(f *fakeChain) eth.Chain {
+		srv = fakeHyperSync(t, f)
+		hs := hypersync.New(srv.URL, "tok")
+		return &hypersync.Chain{Chain: noLogs{f}, HS: hs}
+	}, Config{LogSpan: 1 << 40, MaxLogSpan: 1 << 40})
+	srv.Close()
+}
+
+type noLogs struct{ *fakeChain }
+
+func (noLogs) GetLogs(context.Context, eth.LogFilter) ([]eth.Log, error) {
+	return nil, fmt.Errorf("node logs must not be used")
+}
+
+func fakeHyperSync(t *testing.T, f *fakeChain) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(401)
+			return
+		}
+		var q struct {
+			From    uint64 `json:"from_block"`
+			ToBlock uint64 `json:"to_block"`
+			Logs    []struct {
+				Address []string   `json:"address"`
+				Topics  [][]string `json:"topics"`
+			} `json:"logs"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+			t.Errorf("bad query: %v", err)
+		}
+		end := q.ToBlock - 1
+		next := q.From + 60
+		if next > q.ToBlock {
+			next = q.ToBlock
+		}
+		if end >= next {
+			end = next - 1
+		}
+		var topics [][]string
+		for _, ts := range q.Logs[0].Topics {
+			if len(ts) == 0 {
+				ts = nil
+			}
+			topics = append(topics, ts)
+		}
+		var logs []map[string]any
+		for _, l := range f.logs {
+			if l.BlockNumber < q.From || l.BlockNumber > end || !match(l, q.Logs[0].Address, topics) {
+				continue
+			}
+			m := map[string]any{"block_number": l.BlockNumber, "log_index": fmt.Sprintf("0x%x", l.LogIndex),
+				"transaction_index": 0, "transaction_hash": l.TxHash, "address": l.Address,
+				"data": "0x" + hex.EncodeToString(l.Data)}
+			for i, tp := range l.Topics {
+				m[fmt.Sprintf("topic%d", i)] = tp
+			}
+			logs = append(logs, m)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"logs": logs}}, "next_block": next, "archive_height": 400})
+	}))
+}
+
+func match(l eth.Log, addrs []string, topics [][]string) bool {
+	if len(addrs) > 0 && !contains(addrs, l.Address) {
+		return false
+	}
+	for i, set := range topics {
+		if len(set) > 0 && (i >= len(l.Topics) || !contains(set, l.Topics[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+func runPipeline(t *testing.T, mk func(*fakeChain) eth.Chain, base Config) {
 	var (
 		morpho, factory   = a(0xB0), a(0xFA)
 		usdc, weth, oracl = a(0xA1), a(0xA2), a(0x0C)
@@ -269,7 +383,8 @@ func TestScannerPipeline(t *testing.T) {
 		f.on(morpho, call("position(bytes32,address)", idw(idA), addrWord(b)), w(new(big.Int), usdcShares(d), exp10(18)))
 	}
 
-	r, err := New(f, Config{Morpho: morpho, Factory: factory, From: 90, LogSpan: 40, MaxLogSpan: 1000, Workers: 3, PriceEvents: true}).Run(context.Background())
+	base.Morpho, base.Factory, base.From, base.Workers, base.PriceEvents = morpho, factory, 90, 3, true
+	r, err := New(mk(f), base).Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +428,8 @@ func TestScannerPipeline(t *testing.T) {
 	var buf bytes.Buffer
 	WriteReport(&buf, "test", r)
 	out := buf.String()
-	for _, s := range []string{"PRE-LIQ NOW 1", "PreLiquidate events = 1", "opted-in borrowers = 1", "97-100% of preLLTV"} {
+	for _, s := range []string{"PRE-LIQ NOW 1", "PreLiquidate events = 1", "opted-in borrowers = 1", "97-100% of preLLTV",
+		"MONTH BY MONTH", "2026-02            1         1,000           50", "2026-03            0", "TOTAL              1         1,000           50"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("report missing %q\n%s", s, out)
 		}

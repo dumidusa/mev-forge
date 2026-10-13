@@ -1,0 +1,90 @@
+[optimism] finding the block range (about 50 RPC calls, ~10 s) ...
+[optimism] blocks 158,111,297 .. 158,154,496  (1.00 days)
+[optimism] PASS 1: swaps
+   961,097 swaps, 1,631 pools (v3 669, aero 307, v4 304, v2 277, bal2 32, curve 20, dodo 11, pcs 8, bal3 3), 282,913 txs with >= 2 pools
+[optimism] PASS 2: pool tokens for 1,551 pools
+   cache: 0 known
+   v4: 292 of 296 pool ids found in the PositionManager (1 eth_calls)
+   eth_call (multicall) resolved 1,255 of 1,255 pools (9 eth_calls, budget 2000)
+[optimism] 65,332 arbitrage txs  (8 multi-pool txs skipped: unknown pool)
+[optimism] PASS 4: all txs of the top 25 bots (spam / failed probes)
+==============================================================================================================
+L2 ARBITRAGE SCAN  optimism  blocks 158,111,297..158,154,496  (1.00 days)   realized cyclic arbitrage, OBSERVED on-chain
+==============================================================================================================
+multi-pool txs 282,913 · arbitrage txs 65,332 · skipped (unknown pool) 8 · profit token without price 250 · ignored fee-on-transfer leaks in 27,452
+
+TOTAL  gross $953  - arb tx gas $96  = net $856  ($25,693 / 30 days, all bots)   median arb $0.00
+
+MAJOR vs LONG-TAIL  (long-tail = touches a token outside the 12 most-traded tokens)
+   class         arbs      net $   net $/30d  bots  leader  est. you $/30d  median $
+   major       34,720        345      10,365    34     53%             531      0.00
+   long-tail   30,362        511      15,328    36     77%             376      0.00
+
+LONG-TAIL BY POOL AGE (youngest pool in the arb)
+   age           arbs   net $/30d  bots  leader  est. you $/30d
+   unknown     30,362      15,328    36     77%             376
+
+BY DEX MIX
+   aero+v3              9,709 arbs  net $    13,454/30d  bots   26  leader 83%
+   v3                  13,042 arbs  net $    10,154/30d  bots   24  leader 54%
+   curve                   11 arbs  net $       648/30d  bots    3  leader 65%
+   curve+v3             6,773 arbs  net $       547/30d  bots   10  leader 76%
+   v3+v4               13,423 arbs  net $       369/30d  bots   27  leader 46%
+   aero                    92 arbs  net $       155/30d  bots    9  leader 71%
+   v2+v3               10,140 arbs  net $        69/30d  bots   15  leader 22%
+   v2+v3+v4             2,745 arbs  net $        63/30d  bots   16  leader 78%
+
+TOP LONG-TAIL TOKENS (by arb net $)
+   token                                        sym          arbs  net $/30d  bots  leader
+   0xc38464250f51123078bbd7ea574e185f6623d037   opxVELO       506     11,267    12     99%
+   0x259c1c2ed264402b5ed2f02bc7dc25a15c680c18   ?              36     10,967     8     99%
+   0xcb8fa9a76b8e203d8c3797bf438d8fb81ea3326a   alUSD        2008      1,345    14     73%
+   0x3e29d3a9316dab217754d13b28646b76607c5f04   alETH        1568      1,269    13     78%
+   0xc52d7f23a2e460248db6ee192cb23dd12bddcbf6   crvUSD       3827        800    11     56%
+   0x1610e3c85dd44af31ed7f33a63642012dca0c5a5   ?            1172        794    13     37%
+   0x9dabae7274d28a45f0b65bf8ed201a5731492ca0   ?            1009        784    14     37%
+   0xd4dd9e2f021bb459d5a5f6c24c12fe09c5d45553   ?               5        661     3     70%
+   0x10398abc267496e49106b07dd6be13364d10dc71   HAI           919        175    16     33%
+   0x3c8b650257cfb5f272f799f5e2b4e65093a11a05   VELO         2025         73     9     65%
+   0x74ccbe53f77b08632ce0cb91d3a545bf6b8e0979   ?              14         66     3     98%
+   0xc40f949f8a4e094d1b49a23ea9241d289b7b2819   LUSD         1345         52    15     42%
+   0x2218a117083f5b482b0bb821d27056ba9c04b1d3   sDAI            6         51     4    100%
+   0x296f55f8fb28e498b858d0bcda06d955b2cb3f97   STG           381         37    14     54%
+   0xd324ffffd232a8324173ec602b3d5eb5378ff391   ?             336         34     4     57%
+
+TOP BOTS  (P&L includes ALL txs they sent in the period: failed and empty probes = spam)
+   bot contract                                   arbs  arb net $  all txs  failed   spam $      P&L $  LT %
+   0x63542de04d18b6324d76a62077fc1f69155f5527       45        513      213     157        7        506   76%
+   0x799cf57be15b7571b0e147ff5a41296aab2cf1ce      196        200      300     103        2        197    9%
+   0x1f313f3bc3fa8cb01881d2370e5a1e97f74c7af6       78         35      921     782        1         34   99%
+   0xd559a1ad7fcee8d5bec3296c6ee80729f003839e     1418         16    13449    2021        1         14    6%
+   0x00000000fc2e3adebd40a59012d802c5cbc1685d     9044         15    35898      85        6          9  100%
+   0x21f58a5d24383a4bd8e390de6b22b46c4159f66d    14099         15    24421    6122        1         14   92%
+   0xda090a1196701a79f155aa391652ba118a1515ae      318         12      911     593        1         11   61%
+   0xf0700b15130d3b99d832d01beb086f9372feb896     4786          9     7727    1492        1          8    4%
+   0xdba221b66200887e1eb488ac1165efbdfd159076        3          8       86      82        4          4  100%
+   0xf00003bf2dcfeb166e3dee7d0e0fff197cdfcabd        1          8        4       0        1          7  100%
+   0x4661f836f07c78a01d5490bff6e8587b9291c6b8      264          5      913     423        1          4   97%
+   0xc41552419c71b73af0ed80b63aa535e16b0729de     5341          5     6830    1489        0          5   79%
+   0x2087d4b7f4ba02fc96f64897fb055af42a602e18     2261          4     4557    2198        3          0    9%
+   0x731032314f44eddd395d2fa4ae7614c4e913e472        6          3       32      24        1          2   26%
+   0xd55267afff150a456ba41553eeac9dac635f05d6        1          2       46      45        2          1    0%
+   0xb518a0202910cc033ca97d4f0721256f0404cc12      401          2     3479    1680        3         -2   37%
+   0x10126852f31a45eefdeaede59e28ecf24a5fc1a1    20369          1    26545    4503        0          1   25%
+   0xc88c4d152de81e34de7f43ffeffcc95ca09a3305     2860          1     6362    2742        5         -4   21%
+   0x43105e23d511fff85f92b763dec4133534b79efa       12          1       64       0        0          1  100%
+   0xb7f7dd1a14b88f89f670ff375c64260eb55b6adf     1212          1    16094       0        0          1   79%
+   0x3889716469d120ca524d358cefe87709b5d9cdba      111          1      219       0        0          1   46%
+   0xd6f229626739c880fd8ae4350ad8fbcae36649db       37          0       37       0        0          0  100%
+   0xf15b101af79d63bf35f529fd397f39f10caf4ba1     1103          0     3768       0        0          0   49%
+   0xfc19a3ae3688b1744ae4c737f447696bab9050ff        2          0       39       0        0          0  100%
+   0x9d0193b84dceda07656f9740b47e69535a453815       98          0      334     174        0         -0   88%
+   top 25 bots P&L after spam: $813 ($24,383 / 30 days)
+
+net $      = profit tokens x DefiLlama price now - gas + L1 fee of the arb tx   [ESTIMATED USD, OBSERVED amounts]
+P&L $      = arb net - cost of every OTHER tx the bot sent (failed or no-arb probes)     [OBSERVED cost]
+est. you   = average of bots #2-#10 of that class [ESTIMATED heuristic]
+leader     = share of positive net taken by the #1 bot
+Only realized, single-tx, on-chain cycles are seen (no CEX legs). DEXes: Uni V2/V3/V4 + forks, Aerodrome,
+Slipstream, Algebra, PancakeSwap V3, Balancer V2/V3, DODO V2, Curve, Maverick V2. Pool age: Uni/Aero/V4 only.
+RPC calls 55 · HyperSync requests 321

@@ -1,0 +1,1 @@
+google-cloud-bigquery>=3.0  # only liq_survey.py, liq_survey_arb.py, bq_export.py

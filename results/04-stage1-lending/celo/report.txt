@@ -1,0 +1,53 @@
+[celo] blocks 72,236,720 .. 80,012,720
+[celo] 31 liquidation events (1 HyperSync requests); aave 28, comet 0, compv2 1, euler 0, fluid 0, morpho 2
+[celo] pricing 31 events with protocol oracles at their blocks (archive)...
+[celo] cross-checking 8 token prices with DefiLlama...
+[celo] done (157 RPC calls)
+[sei] SKIPPED: {'code': -32603, 'message': 'method handler crashed'}
+
+======================================================================================================================
+STAGE 1 LIQUIDATION SCREEN   2026-07-15 .. 2026-10-13 (90 days)   bonus = EXACT (protocol oracle @ block)
+======================================================================================================================
+
+BY PROTOCOL
+chain     protocol   liqs  bonus $/30d  bots  leader  #2-#10 $/30d est. you $/30d months  big%   gas $ checked
+celo      morpho        2          324     2    100%             2              2      1    0%   0.235    100%
+celo      aave         28            0     3     72%             0              0      2    0%   0.022     14%
+celo      compv2        1            0     0       -             0              0      0     -   0.010      0%
+TOTAL                  31          324                                          2
+
+MONTH BY MONTH  (bonus $, all bots together)
+chain/protocol       2026-08   2026-10
+celo/aave                  1         0
+celo/morpho              971         0
+
+TOP MARKETS (by bonus $/30d; est. you = average of bots #2-#10)
+chain     protocol pair                     liqs  bonus $/30d  bots  leader  est. you    med $  big best month
+celo      morpho   WETH/USD₮                   1          322     1    100%         0      966    0    2026-08
+celo      morpho   stCELO/CELO                 1            2     1    100%         0        5    0    2026-08
+celo      aave     USD₮/WETH                   3            0     3     79%         0        0    0    2026-08
+celo      aave     USD₮/USD₮                   1            0     1    100%         0        0    0    2026-08
+celo      compv2   ULP/native                  1            0     0       -         0        -    0           
+celo      aave     USDm/EURm                   9            0     0       -         0        -    0           
+celo      aave     CELO/USDm                   7            0     0       -         0        -    0           
+celo      aave     EURm/CELO                   1            0     0       -         0        -    0           
+celo      aave     USDm/CELO                   6            0     0       -         0        -    0           
+celo      aave     USDm/USDm                   1            0     0       -         0        -    0           
+
+EXCLUDED from all totals above: oracle price could not be confirmed (mock token or broken oracle?)
+chain     protocol pair                     liqs  claimed bonus $  reason
+celo      aave     USDm/EURm                   9      135,129,639  USDm oracle $2.263e+04 vs DefiLlama $0.9985
+celo      aave     USDm/CELO                   6            2,905  USDm oracle $2.633e+04 vs DefiLlama $1.001
+celo      aave     CELO/USDm                   7            1,905  CELO oracle $2,439 vs DefiLlama $0.07779
+celo      aave     EURm/CELO                   1            1,808  EURm oracle $2.994e+04 vs DefiLlama $1.122
+celo      aave     USDm/USDm                   1              417  USDm oracle $2.592e+04 vs DefiLlama $1.001
+celo      compv2   ULP/native                  1                0  ULP not listed on DefiLlama
+
+bonus $   = collateral value the liquidator received - debt value repaid, both at the protocol's own
+            oracle price AT THAT BLOCK [EXACT]. Gross: before gas, DEX swap cost and builder/priority fees.
+checked   = both token prices match DefiLlama within 25% on that day; others are EXCLUDED (listed above).
+leader    = share of bonus won by the #1 bot.   #2-#10 = bonus won by the next 9 bots together.
+est. you  = average of bots #2-#10 [ESTIMATED heuristic: what a good new bot could realistically take].
+big%      = share of bonus from liquidations with bonus >= $1,000.   gas $ = median, native price now.
+comet     = BuyCollateral (absorb pays no bonus; profit = discount when buying the absorbed collateral).
+Not in Stage 1: speed after oracle update, failed attempts, DEX depth -> Stage 2 on the top markets.

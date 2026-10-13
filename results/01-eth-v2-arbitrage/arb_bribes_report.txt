@@ -1,0 +1,73 @@
+============================================================================================
+REAL BUILDER PAYMENTS OF OBSERVED ARBITRAGE   run run-20261007T160554567-949b04c4   blocks 20000000..20050399
+============================================================================================
+arbitrage txs measured: 1181  (WETH-start cycles; 35 non-WETH sub-cycles and 102 txs with no profit before builder skipped)
+profit before builder:  172.2520 ETH   paid to builder: 6.9010 ETH (priority 5.4190 + coinbase 1.4820)
+txs using a coinbase transfer: 197 of 1181
+
+BUILDER SHARE   profit-weighted 4.0%   median tx 87.1%   [OBSERVED]
+
+   profit before builder    txs         ETH  weighted   median
+            0 - 0.01 ETH   1023      1.4720     82.0%    88.2%
+          0.01 - 0.1 ETH    112      3.6682     57.8%    72.3%
+             0.1 - 1 ETH     37     11.0718     29.1%     6.2%
+              1 - 10 ETH      2     10.3868      0.4%     0.3%
+               >= 10 ETH      7    145.6532      0.2%     0.0%
+
+TOP BOTS (by profit before builder)
+   0x4736b02db015dcd1a57a69c889d073b100000000     24 txs     76.7161 ETH  paid 0.1%
+   0xe8c060f8052e07423f71d445277c61ac5138a2e5     10 txs     34.8104 ETH  paid 0.9%
+   0x6a50353e2b7f2f96a7c5680c51b9f32565b04195      2 txs     29.0294 ETH  paid 0.0%
+   0x6b75d8af000000e20b7a7ddf000ba900b4009a80     49 txs     19.0337 ETH  paid 6.0%
+   0x000000000c1500d6cf5a65167f131a53c82c1033      9 txs      2.0404 ETH  paid 7.5%
+   0x00000000009e50a7ddb7a7b0e2ee6604fd120e49    381 txs      1.5213 ETH  paid 88.8%
+   0xafafa3a1995cfceb3d641c75474616843a7d97b8     31 txs      1.1536 ETH  paid 98.0%
+   0xbadc0de76438f9524d42c219b390636196bfbdfc     10 txs      1.0364 ETH  paid 1.3%
+   0x0000000849779691a94edcc2a18cea921fad2aa7      4 txs      0.9255 ETH  paid 7.7%
+   0x0000e0ca771e21bd00057f54a68c30d400000000     29 txs      0.8127 ETH  paid 46.1%
+
+USE IN THE SCANNER:  mevsim scan --db <db> --priority-gwei 0 --builder-share-bps 401
+   (priority 0: the measured share already contains the priority fee, so it is not counted twice)
+   quick estimate: 888.9 ETH before builder x (1 - 4.0%) = 853.3 ETH over the scan range  [ESTIMATED; re-run for exact]
+
+share     = (priority fee + coinbase transfer) / (gross - base-fee gas)       [OBSERVED]
+weighted  = sum paid / sum profit (what matters for total profit)  median = typical single tx
+Only arbitrage that really landed is measured: losing bids are not visible, and bots that won paid at
+least this much -> a new bot competing for the same opportunities should expect to pay similar shares.
+
+============================================================================================
+REALISTIC SCAN RESULT  (1305 economic opportunities, 7.00 days)
+============================================================================================
+
+OBSERVED builder shares: 0-0.01 ETH 82%  0.01-0.1 ETH 58%  0.1-1 ETH 29%  1-10 ETH 0%  >=10 ETH 0%
+    size (before builder)  opps  before builder  after builder
+               0-0.01 ETH   924        2.340 ETH       0.420 ETH
+             0.01-0.1 ETH   237        7.139 ETH       3.015 ETH
+                0.1-1 ETH    76       28.950 ETH      20.520 ETH
+                 1-10 ETH    42      171.293 ETH     170.612 ETH
+                 >=10 ETH    26      679.523 ETH     678.083 ETH
+       class backrun_only   515      338.706 ETH     330.433 ETH
+             class public   759      481.620 ETH     473.740 ETH
+        class start_state    31       68.919 ETH      68.477 ETH
+                    TOTAL  1305      889.245 ETH     872.650 ETH
+   = $473,224/day for ALL bots together   -> you at 10% capture: $47,322/day ($1,419,673/month)   [ETH $3,796, median of the scan]
+
+COMPETITIVE builder shares: 0-0.01 ETH 82%  0.01-0.1 ETH 58%  0.1-1 ETH 82%  1-10 ETH 82%  >=10 ETH 82%
+    size (before builder)  opps  before builder  after builder
+               0-0.01 ETH   924        2.340 ETH       0.420 ETH
+             0.01-0.1 ETH   237        7.139 ETH       3.015 ETH
+                0.1-1 ETH    76       28.950 ETH       5.197 ETH
+                 1-10 ETH    42      171.293 ETH      30.751 ETH
+                 >=10 ETH    26      679.523 ETH     121.991 ETH
+       class backrun_only   515      338.706 ETH      61.698 ETH
+             class public   759      481.620 ETH      87.227 ETH
+        class start_state    31       68.919 ETH      12.450 ETH
+                    TOTAL  1305      889.245 ETH     161.375 ETH
+   = $87,511/day for ALL bots together   -> you at 10% capture: $8,751/day ($262,533/month)   [ETH $3,796, median of the scan]
+
+OBSERVED     = each opportunity pays what real winners of the same size paid. The few big observed arbs
+               paid ~0%, so big opportunities stay big here: an UPPER bound for a newcomer.
+COMPETITIVE  = sizes >= 0.1 ETH pay at least the most competitive small-size share: what a new bot
+               should plan with, since it has no private flow or builder deal.
+backrun_only = needs mempool access; on Ethereum most order flow is private now -> hard to get.
+10% capture  = ASSUMED share of these opportunities a new bot wins.

@@ -1,0 +1,135 @@
+[base] blocks 48,655,634 .. 52,543,634
+[base] 6061 liquidation events (6 HyperSync requests); aave 579, comet 68, compv2 2017, morpho 3397
+[base] pricing 6061 events with protocol oracles at their blocks (archive)...
+[base]   500/6061  (1449 RPC calls)
+[base]   1000/6061  (2307 RPC calls)
+[base]   1500/6061  (3176 RPC calls)
+[base]   2000/6061  (4409 RPC calls)
+[base]   2500/6061  (5623 RPC calls)
+[base]   3000/6061  (6493 RPC calls)
+[base]   3500/6061  (6878 RPC calls)
+[base]   4000/6061  (7801 RPC calls)
+[base]   4500/6061  (8353 RPC calls)
+[base]   5000/6061  (8559 RPC calls)
+[base]   5500/6061  (8831 RPC calls)
+[base]   6000/6061  (9398 RPC calls)
+[base] cross-checking 76 token prices with DefiLlama...
+[base]   10 events had oracles quoted in the native coin -> converted to USD
+[base] NOT priced: 118 events -> morpho price missing: 6; comptroller oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 30; no aave oracle: 30; compv2 price/rate missing: 23; morpho params missing: 4; comet getPrice@block SUSPICIOUS (bonus > 50% of repaid, excluded): 2; morpho oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 12; comptroller oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 1; no comptroller oracle: 3; morpho oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 3; comet getPrice@block SUSPICIOUS (loss > 5% at protocol price, excluded): 4
+[base] done (9470 RPC calls)
+[arbitrum] blocks 484,038,981 .. 514,362,917
+[arbitrum] 1345 liquidation events (2 HyperSync requests); aave 540, comet 29, compv2 723, morpho 53
+[arbitrum] pricing 1345 events with protocol oracles at their blocks (archive)...
+[arbitrum]   500/1345  (1187 RPC calls)
+[arbitrum]   1000/1345  (2267 RPC calls)
+[arbitrum] cross-checking 33 token prices with DefiLlama...
+[arbitrum]   269 events had oracles quoted in the native coin -> converted to USD
+[arbitrum] NOT priced: 60 events -> no aave oracle: 28; aave oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 3; no comptroller oracle: 10; comptroller oracle@block SUSPICIOUS (loss > 5% at protocol price, excluded): 17; comptroller oracle@block SUSPICIOUS (bonus > 50% of repaid, excluded): 2
+[arbitrum] done (3155 RPC calls)
+
+======================================================================================================================
+STAGE 1 LIQUIDATION SCREEN   2026-07-15 .. 2026-10-13 (90 days)   bonus = EXACT (protocol oracle @ block)
+======================================================================================================================
+
+BY PROTOCOL
+chain     protocol   liqs  bonus $/30d  bots  leader  #2-#10 $/30d est. you $/30d months  big%   gas $ checked
+base      morpho     3397      274,828   209     28%       140,791         15,643      4   77%   0.194     91%
+arbitrum  comet        29       16,481     6     77%         3,842            768      3   94%   0.050    100%
+base      aave        579       16,286    82     23%        11,678          1,298      4   72%   0.021     95%
+arbitrum  aave        540       15,950    69     37%         9,660          1,073      4   81%   0.047     91%
+base      compv2     2017        7,785   117     26%         4,815            535      4   46%   0.070     60%
+base      comet        68          503     8     94%            32              5      3   93%   0.007     54%
+arbitrum  compv2      723           47    20     27%            30              3      4    0%   0.035     96%
+arbitrum  morpho       53           33    19     37%            20              2      4    0%   0.012     98%
+TOTAL                7406      331,912                                     19,328
+
+MONTH BY MONTH  (bonus $, all bots together)
+chain/protocol       2026-07   2026-08   2026-09   2026-10
+arbitrum/aave          2,144    12,983    30,352     2,371
+arbitrum/comet             0    49,162       279         0
+arbitrum/compv2            2        30        50        59
+arbitrum/morpho           50         1        21        27
+base/aave              1,469    29,736    10,139     7,515
+base/comet                 0         0        15     1,492
+base/compv2            1,480    11,529     8,426     1,921
+base/morpho            6,433   166,437   180,814   470,802
+
+TOP MARKETS (by bonus $/30d; est. you = average of bots #2-#10)
+chain     protocol pair                     liqs  bonus $/30d  bots  leader  est. you    med $  big best month
+base      morpho   cbXRP/USDC               1398      178,378   106     26%    11,453       25  114    2026-10
+base      morpho   SOL/USDC                  209       22,253    31     45%     1,363       12   15    2026-10
+base      morpho   WETH/USDC                 369       22,185    37     90%       235        4   14    2026-10
+base      morpho   cbLTC/USDC                 64       17,316    10     74%       510        5    5    2026-10
+arbitrum  comet    WBTC/WETH                  10       16,147     3     78%     1,763      723    4    2026-08
+base      morpho   cbDOGE/USDC               172        9,716    30     31%       707        7    5    2026-10
+base      morpho   cbETH/USDC                275        8,348    27     44%       488        2    3    2026-10
+base      aave     USDC/cbBTC                 35        7,153    20     36%       507        0    4    2026-08
+base      morpho   cbADA/USDC                103        6,129    23     37%       426       14    5    2026-08
+arbitrum  aave     WBTC/WBTC                   4        5,831     4    100%         0        1    1    2026-09
+base      morpho   JitoSOL/USDC              205        4,340    21     50%       239        6    1    2026-10
+base      aave     USDC/WETH                 100        3,517    24     30%       266        1    2    2026-08
+arbitrum  aave     weETH/USDC                  1        3,062     1    100%         0    9,186    1    2026-09
+base      aave     WETH/USDC                  83        2,911    22     63%       119        0    2    2026-10
+base      morpho   cbZEC/USDC                 39        2,732    14     71%        89       10    2    2026-09
+base      compv2   USDC/cbBTC                 39        1,989    14     77%        51        0    2    2026-08
+arbitrum  aave     USDC/WBTC                  12        1,946     6     93%        28       76    2    2026-08
+base      morpho   stkWELL/USDC               51        1,715    12     83%        32        3    2    2026-08
+arbitrum  aave     USD₮0/WETH                 15        1,643     6     60%       130       74    2    2026-08
+arbitrum  aave     WETH/USDC                 102        1,492    21     58%        68        0    1    2026-09
+base      compv2   AERO/AERO                  14        1,275    10    100%         0        0    1    2026-09
+base      compv2   USDC/WETH                 146        1,257    37     51%        68        0    0    2026-08
+base      morpho   cbBTC/USDC                 39        1,190    18     81%        26        0    1    2026-07
+base      aave     cbBTC/WETH                  6        1,066     5     58%       112      288    1    2026-08
+base      compv2   USDC/AERO                 116        1,026    29     34%        74        0    1    2026-10
+base      compv2   cbXRP/USDC                 37          652     9     54%        37        6    0    2026-08
+arbitrum  aave     WBTC/USDC                  10          648     6     84%        21       42    1    2026-07
+base      aave     cbBTC/USDC                 22          626     8     96%         3       34    0    2026-07
+base      comet    cbBTC/AERO                  3          471     3     99%         2       14    1    2026-10
+base      aave     EURC/USDC                   2          363     2    100%         0      544    1    2026-09
+
+EXCLUDED from all totals above: oracle price could not be confirmed (mock token or broken oracle?)
+chain     protocol pair                     liqs  claimed bonus $  reason
+base      comet    mETH/mUSD                  25        2,385,712  mETH not listed on DefiLlama
+base      compv2   MAMO/cbBTC                505           95,451  MAMO oracle $0.03637 vs DefiLlama $0.01049
+base      compv2   EURC/MAMO                  76           16,296  MAMO oracle $0.2617 vs DefiLlama $0.01049
+base      compv2   MAMO/USDC                  69           14,677  MAMO oracle $0.3808 vs DefiLlama $0.01049
+base      compv2   MAMO/WETH                   8            6,589  MAMO oracle $0.1135 vs DefiLlama $0.01049
+base      compv2   MAMO/wstETH                15            5,370  MAMO oracle $0.04644 vs DefiLlama $0.01049
+base      compv2   USDC/MAMO                  44            5,183  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      morpho   AFAKE/WETH                267              303  AFAKE not listed on DefiLlama
+base      compv2   USDS/MAMO                   3              245  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      compv2   MORPHO/MAMO                 7               87  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      compv2   VIRTUAL/VVV                 1               25  VVV oracle $24.86 vs DefiLlama $17.57
+arbitrum  aave     WBTC/SolvBTC.TRADING       15               17  SolvBTC.TRADING not listed on DefiLlama
+base      compv2   MAMO/MAMO                   5                7  MAMO oracle $0.01623 vs DefiLlama $0.01049
+arbitrum  compv2   USDN/MIM                    1                6  USDN not listed on DefiLlama
+base      compv2   AERO/MAMO                   3                6  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      compv2   WETH/MAMO                   1                4  MAMO oracle $0.04792 vs DefiLlama $0.01049
+arbitrum  aave     SolvBTC.TRADING/WBTC        1                4  SolvBTC.TRADING not listed on DefiLlama
+base      compv2   VVV/MAMO                    9                4  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      compv2   WELL/MAMO                   4                3  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      morpho   stUSD/jEUR                  5                3  stUSD not listed on DefiLlama
+base      compv2   cbXRP/MAMO                  1                2  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      aave     USDC/XOC                    1                2  XOC not listed on DefiLlama
+base      morpho   PERP/USDC                   1                1  PERP oracle $0.09624 vs DefiLlama $0.01814
+base      compv2   cbBTC/MAMO                  2                1  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      morpho   PT-USR-25SEP2025/USDC       2                1  PT-USR-25SEP2025 not listed on DefiLlama
+base      morpho   WETH/USDC                   1                1  WETH oracle $1,459 vs DefiLlama $2,571
+base      morpho   WETH/WETH                   1                0  WETH oracle $1,749 vs DefiLlama $2,499
+base      compv2   LBTC/MAMO                   1                0  MAMO oracle $0.04792 vs DefiLlama $0.01049
+base      morpho   USR/USDC                    2                0  USR oracle $1 vs DefiLlama $0.1229
+arbitrum  morpho   PT-syrupUSDC-29JAN2026      1                0  PT-syrupUSDC-29JAN2026 not listed on DefiLlama
+base      compv2   wstETH/MAMO                 1                0  MAMO oracle $0.1135 vs DefiLlama $0.01049
+base      morpho   sAMM-USDC/cUSDO/USDC        2                0  sAMM-USDC not listed on DefiLlama
+base      morpho   RLP/USDC                    1                0  RLP oracle $1.287 vs DefiLlama $0.1483
+arbitrum  compv2   plvGLP/USDC                 2                0  plvGLP not listed on DefiLlama
+base      morpho   vintMezoTestNo1/USDC        1                0  vintMezoTestNo1 not listed on DefiLlama
+
+bonus $   = collateral value the liquidator received - debt value repaid, both at the protocol's own
+            oracle price AT THAT BLOCK [EXACT]. Gross: before gas, DEX swap cost and builder/priority fees.
+checked   = both token prices match DefiLlama within 25% on that day; others are EXCLUDED (listed above).
+leader    = share of bonus won by the #1 bot.   #2-#10 = bonus won by the next 9 bots together.
+est. you  = average of bots #2-#10 [ESTIMATED heuristic: what a good new bot could realistically take].
+big%      = share of bonus from liquidations with bonus >= $1,000.   gas $ = median, native price now.
+comet     = BuyCollateral (absorb pays no bonus; profit = discount when buying the absorbed collateral).
+Not in Stage 1: speed after oracle update, failed attempts, DEX depth -> Stage 2 on the top markets.

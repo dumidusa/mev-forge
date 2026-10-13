@@ -1,0 +1,115 @@
+dumidusahan@dumidus-MacBook-Pro mev-sim 7 % ./bin/mevsim preliq --chain base
+logs: HyperSync (https://8453.hypersync.xyz/query); eth_call: RPC
+[1/5] pre-liquidation contracts from factory 0x8cd16b62e170ee0ba83d80e1f80e6085367e2aef
+      116 contracts
+[2/5] borrower opt-ins (Morpho SetAuthorization)
+      718 ever opted in, 537 still opted in
+[3/5] PreLiquidate events
+      3368 pre-liquidations
+[4/5] Morpho liquidations of opted-in borrowers
+      141
+[5/5] snapshot of 537 opted-in positions at block 52539787
+==============================================================================
+MORPHO PRE-LIQUIDATION SCAN   chain=base   blocks 23779056..52539787   snapshot @ 52539787
+==============================================================================
+
+1) ADOPTION
+   pre-liq contracts: 116   markets: 111   borrowers opted in now: 537 (ever: 718)   with debt now: 124
+
+   market                   LLTV    preLLTV  bonus (LIF-1)   close factor     opted   debt
+   cbBTC/USDC               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%       174     55
+   WETH/USDC                86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        60      9
+   cbETH/WETH               94.50%  93.37%   1.68%→1.68%     0.07%→23.61%        36     18
+   cbETH/USDC               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        29      7
+   yoUSD/USDC               91.50%  89.79%   2.62%→2.62%     0.11%→23.92%        18      4
+   USDC/WETH                86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        17      5
+   cbBTC/EURC               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        16      6
+   wstETH/WETH              94.50%  93.37%   1.68%→1.68%     0.07%→23.61%        14      2
+   WETH/EURC                86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        13      1
+   cbETH/eUSD               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        12      0
+   cbBTC/eUSD               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        12      2
+   wstETH/USDC              86.00%  83.26%   4.38%→4.38%     0.20%→24.53%        11      2
+   cbETH/EURC               86.00%  83.26%   4.38%→4.38%     0.20%→24.53%         9      0
+   cbBTC/WETH               91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         8      1
+   AERO/USDC                62.50%  56.26%   12.68%→12.68%   0.75%→27.95%         8      1
+   yoETH/WETH               91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         7      1
+   LBTC/cbBTC               94.50%  93.37%   1.68%→1.68%     0.07%→23.61%         6      1
+   LBTC/cbBTC               91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         6      0
+   bsdETH/eUSD              86.00%  83.26%   4.38%→4.38%     0.20%→24.53%         5      1
+   USR/USDC                 91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         5      1
+   wsuperOETHb/msETH        94.50%  93.37%   1.68%→1.68%     0.07%→23.61%         4      0
+   rETH/EURC                86.00%  83.26%   4.38%→4.38%     0.20%→24.53%         4      1
+   cbBTC/sUSDS              86.00%  83.26%   4.38%→4.38%     0.20%→24.53%         4      0
+   WETH/cbBTC               91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         3      1
+   wstETH/cbBTC             91.50%  89.79%   2.62%→2.62%     0.11%→23.92%         3      0
+   ... 91 more (see contracts.csv)
+
+2) HISTORY: PreLiquidate events = 3368
+   loan token  count        repaid (volume)        gross bonus
+   EURC          204               63936.56            2803.04
+   MAI             7                 632.79              28.49
+   USDC         3096            16240916.58          712060.11  (≈USD)
+   WETH           10                   0.01               0.00
+   cbBTC           1                   0.00               0.00
+   eUSD           37               33566.09            1471.58
+   sUSDS          13                 407.97              17.89
+
+   competition: 43 distinct liquidator addresses
+     0x1b18c1d3445630cfe6e0744e1b2d6ab7985d06ef   506  (15%)
+     0x960b749933566a088df40b8cefb4c753094a2193   397  (12%)
+     0xe5dddd7a7e5c9f0374ec02d246c9b9e2ce85c75d   383  (11%)
+     0xabf7b08a7dc4ac8a543c1112a98ddef3bb2990bd   320  (10%)
+     0x00f231319f921a95284def641fd8274a8cb0e6ee   254  (8%)
+   tx fee (native, incl. L1 fee): median 0.000276, max 0.252338
+   events per 1M blocks (is activity growing or dying?):
+     block     30M  3
+     block     31M  33
+     block     32M  19
+     block     33M  17
+     block     34M  63
+     block     35M  11
+     block     36M  159
+     block     38M  336
+     block     39M  41
+     block     40M  7
+     block     41M  1650
+     block     42M  22
+     block     43M  15
+     block     44M  1
+     block     45M  29
+     block     46M  873
+     block     47M  63
+     block     48M  15
+     block     49M  1
+     block     50M  1
+     block     51M  9
+
+3) MISSED WINDOWS: normal Morpho liquidations of opted-in borrowers = 141
+   (position crossed preLLTV→LLTV without anyone pre-liquidating, or crashed through in one price move)
+
+4) SNAPSHOT @ block 52539787
+   no-debt 413 | healthy 122 | PRE-LIQ NOW 0 | liquidatable 2
+   healthy positions, distance to the pre-liq trigger (LTV / preLLTV):
+     97-100% of preLLTV       3
+     90-97%                   6
+     75-90%                   16
+     <75%                     97
+
+   closest to the trigger:
+     0x867855dc3ad5ce36b0e637e8b82059f90971903c yoUSD/USDC           LTV 89.21% (trigger 89.79%)  debt 0.01 USDC
+     0x9d97b7fee9308caa5a892fa916f79504929aa8bf yoUSD/USDC           LTV 89.11% (trigger 89.79%)  debt 0.06 USDC
+     0xe607f82f01b334d4ffd298f0f5d24d3f7bf49d5b yoETH/WETH           LTV 88.06% (trigger 89.79%)  debt 0.00 WETH
+     0xf1c8d764ef3a5a0d02943ed94e14cc802eef8a3a cbETH/WETH           LTV 88.32% (trigger 93.37%)  debt 0.05 WETH
+     0xafdf442ba57e635df536e2be9809f6be1ee0f618 LBTC/cbBTC           LTV 88.00% (trigger 93.37%)  debt 0.00 cbBTC
+     0x9923c73e6ce084cc7b10274d292ae1c01da315e1 cbETH/WETH           LTV 87.78% (trigger 93.37%)  debt 0.15 WETH
+     0xaec4ee9a108304fcc5cdc323d8a2a1d331c342b7 cbBTC/USDC           LTV 78.22% (trigger 83.26%)  debt 18563.40 USDC
+     0xa753f3b6164af933b4d4b00f58d940b6f2246065 yoUSD/USDC           LTV 83.96% (trigger 89.79%)  debt 1.55 USDC
+     0xc77c559ac58508410ba97a9688d66d881d03a9eb yoUSD/USDC           LTV 82.86% (trigger 89.79%)  debt 312.29 USDC
+
+Not modelled: interest accrued since each market's lastUpdate (debt slightly understated);
+gas and swap cost of selling seized collateral; competition for the same window.
+==============================================================================
+csv: data/preliq/base/contracts.csv, data/preliq/base/events.csv, data/preliq/base/missed_liquidations.csv, data/preliq/base/positions.csv
+rpc: 7587 requests, 0 rate-limited
+hypersync: 55 requests
+dumidusahan@dumidus-MacBook-Pro mev-sim 7 % 

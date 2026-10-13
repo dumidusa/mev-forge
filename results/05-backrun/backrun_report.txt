@@ -1,0 +1,106 @@
+oracle updates: 103720 from deep_oracle.csv
+
+WETH/USDC: 47 waves with bonus >= $5,000
+   reading 800 liquidation receipts to find dump pools...
+   dump pools priced: 15  (swaps in liquidation txs: priced pools 723, other pairs 432, Uniswap V4 16)
+     0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc59  v3   fee 0.01%  used in 243 liquidation swaps
+     0x6c561b446416e1a00e8e93e221854d6ea4171372  v3   fee 0.30%  used in 243 liquidation swaps
+     0xcdac0d6c6c59727a65f871236188350531885c43  aero fee 0.30%  used in 62 liquidation swaps
+     0xd0b53d9277642d899df5c87a3966a349a798f224  v3   fee 0.05%  used in 55 liquidation swaps
+     0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38  v3   fee 0.01%  used in 47 liquidation swaps
+     0xb4cb800910b228ed3d0834cf79d697127bbb00e5  v3   fee 0.01%  used in 20 liquidation swaps
+     0x88a43bbdf9d098eec7bceda4e2494615dfd9bb9c  v2   fee 0.30%  used in 17 liquidation swaps
+     0xb775272e537cc670c65dc852908ad47015244eaf  v3   fee 0.05%  used in 9 liquidation swaps
+     0x3099a7c284610897baaa43cbdc06469e44a06ce1  v2   fee 0.30%  used in 8 liquidation swaps
+     0x2f8818d1b0f3e3e295440c1c0cddf40aaa21fa87  v2   fee 0.30%  used in 5 liquidation swaps
+     0x3fe04a59ebd38cf06080a6f60a98d124eb59392a  v3   fee 0.04%  used in 5 liquidation swaps
+     0xe5ca910f564e7a3ee1ca7a4d9e0d83e0e5dbdd02  v2   fee 0.30%  used in 3 liquidation swaps
+     0x57713f7716e0b0f65ec116912f834e49805480d2  v3   fee 0.05%  used in 3 liquidation swaps
+     0xab067c01c7f5734da168c699ae9d23a4512c9fdb  v2   fee 0.30%  used in 2 liquidation swaps
+     0xc758d81b9b81a6fcdad075bd471874a2c46b54e0  v3   fee 0.02%  used in 1 liquidation swaps
+   fetching swaps in 44 windows (HyperSync)...
+   swaps: 25/44 windows, 192242 events
+   339718 pool events
+
+cbXRP/USDC: 51 waves with bonus >= $5,000
+   reading 800 liquidation receipts to find dump pools...
+   dump pools priced: 1  (swaps in liquidation txs: priced pools 71, other pairs 2333, Uniswap V4 25)
+     0x3733cbb1402c788900a0a152e61c9aa31888fb95  v3   fee 1.00%  used in 71 liquidation swaps
+   fetching swaps in 49 windows (HyperSync)...
+   swaps: 25/49 windows, 386 events
+   1031 pool events
+
+======================================================================================================================
+BACKRUN AFTER LIQUIDATION DUMPS  (Base, Morpho)   oracle-free: fair price = pool price just BEFORE the dump, backrun window 2 blocks
+======================================================================================================================
+
+WETH/USDC: 47 waves   liquidation bonus $943,118   backrun of the dumps $238,920 (25.3% of the bonus)
+   collateral sold inside liquidation txs: median 92% of seized   dump price impact: median -0.90%, worst -8.49%   recovered: median 0s
+   start (UTC)      liqs   bonus $   dumped $  dump% dumps  impact  recov  buys bots  backrun $  top%   best $ | vs oracle
+   2026-01-31 17:05   87    71,650  1,391,725    82%    22  -4.86%     0s    96   29     32,099   26%   18,938 |    -6.21%
+   2026-06-05 06:17  118    67,283  1,112,642    69%    29  -2.80%     0s    72   27      2,822   45%    2,392 |    -3.09%
+   2026-06-05 13:57   60    42,007    829,985    83%    21  -0.90%     1s     7    4          5  102%        5 |    -1.09%
+   2026-06-05 16:08   53    41,576    845,126    85%    13  -4.07%     0s    43   10      5,129   53%    4,564 |    -3.76%
+   2026-02-06 00:12   76    40,858    955,138    98%    31  -4.29%     0s    88   21     10,635   62%    7,866 |    -8.94%
+   2026-10-08 15:19   92    38,057    961,216   106%    14  -0.08%     0s     0    0          0     -        0 |    -0.83%
+   2026-02-05 20:16  113    37,713    811,273    90%    41  -7.36%     0s    93   24     38,760   32%   10,425 |    -7.68%
+   2026-01-31 18:38   83    34,485    759,405    93%    23  -5.28%     0s   161   22     43,208   57%    8,372 |    -7.37%
+   2026-06-03 03:34   46    29,811    686,475    97%    17  -0.57%     1s     7    7         31   61%       31 |    -1.93%
+   2026-02-05 12:20    6    29,211    553,854    80%     1  -8.49%      -    15    6     20,310   87%   17,341 |    -8.52%
+   2026-01-31 14:23   74    28,871    504,427    73%    27  -4.92%     0s    29   11     10,409   94%    8,970 |    -4.93%
+   2026-06-06 05:01   18    27,630    589,045    90%     3  -0.27%     0s     0    0          0     -        0 |    -0.69%
+   2026-01-31 08:28   36    27,258    596,424    92%    18  -0.30%     2s     9    4         29   98%       45 |    -1.07%
+   2025-11-04 20:15   23    26,480      7,800     1%     7  -0.41%     2s    11    6         86   67%       76 |    -2.54%
+   2026-05-23 07:31    3    24,772    589,798   100%     3  -0.09%     2s     0    0          0     -        0 |    -0.21%
+
+cbXRP/USDC: 51 waves   liquidation bonus $910,743   backrun of the dumps $625 (0.1% of the bonus)
+   collateral sold inside liquidation txs: median 0% of seized   dump price impact: median -0.61%, worst -11.62%   recovered: median 0s
+   start (UTC)      liqs   bonus $   dumped $  dump% dumps  impact  recov  buys bots  backrun $  top%   best $ | vs oracle
+   2026-10-08 15:14  210    88,196      1,068     0%     5  -1.33%     0s     4    4         -1     -        1 |    -8.02%
+   2026-09-15 18:41  120    70,723      1,688     0%     5  -2.60%     0s     8    7         15  165%        6 |   -10.89%
+   2026-06-25 13:48  142    66,092      4,168     1%     4 -11.24%     1s     7    3        182   90%      157 |   -10.33%
+   2026-08-22 05:10   40    63,756          0     0%     0       -      -     0    0          0     -        0 |    -7.61%
+   2026-06-05 06:14  102    59,884      3,471     1%     3  -9.23%     2s     8    6         93   61%       93 |    -9.89%
+   2026-10-08 15:35  130    48,020     11,904     3%    10  -3.47%     0s     6    5         44   52%       63 |   -10.53%
+   2026-10-08 17:22   80    29,513         11     0%     1  -0.01%     4s     0    0          0     -        0 |    -5.66%
+   2026-06-04 01:48   50    26,901          0     0%     0       -      -     0    0          0     -        0 |    -8.08%
+   2026-09-15 20:19  121    26,346         31     0%     1  -0.09%      -     0    0          0     -        0 |    -6.39%
+   2026-06-05 05:57   16    24,348          0     0%     0       -      -     0    0          0     -        0 |    -4.26%
+   2026-06-04 02:02   52    24,181          0     0%     0       -      -     0    0          0     -        0 |    -2.67%
+   2026-09-02 08:52   12    22,562         36     0%     1  -0.12%     0s     0    0          0     -        0 |    -8.10%
+   2026-06-06 04:27   19    20,281         35     0%     1  -0.13%     0s     0    0          0     -        0 |    -4.89%
+   2026-10-07 21:44   14    19,640          0     0%     0       -      -     0    0          0     -        0 |         -
+   2026-06-04 01:24   31    19,217          0     0%     0       -      -     0    0          0     -        0 |    -2.51%
+
+MONTH BY MONTH (all markets)
+   month     liq bonus $  backrun of dumps $
+   2025-11        43,276              12,075
+   2026-01       209,936              90,819
+   2026-02       197,596             109,256
+   2026-04         9,018                   0
+   2026-05       127,334              12,703
+   2026-06       708,820              14,615
+   2026-08       127,100                   0
+   2026-09       147,466                  15
+   2026-10       283,315                  62
+
+BACKRUNNERS OF THE DUMPS: 226 addresses, est. profit $239,544
+   0xd9c72e940345228b945fabe3b651fa6d39125966    335 buys  $    62,747  (  26%)  WETH/USDC
+   0x11e79097b8cda9d20b79083689f781d7306cba37    123 buys  $    32,529  (  14%)  WETH/USDC
+   0xc2366e76d174b339adc86a2636b971a91d0e018d     30 buys  $    32,148  (  13%)  WETH/USDC
+   0x3725bd4d175283108156c3f15f86e1c51266155d    101 buys  $    22,784  (  10%)  WETH/USDC
+   0xb5cc0d7138a9353259cf60c8d8ba70a50f6fde2e      6 buys  $    19,641  (   8%)  WETH/USDC
+   0xd92a702f54a17bbf278bbe8ab22cb4ba004c9f24     13 buys  $    12,400  (   5%)  WETH/USDC,cbXRP/USDC
+   0x83d55acdc72027ed339d267eebaf9a41e47490d5    105 buys  $    10,658  (   4%)  WETH/USDC
+   0x54e927456b6ee4985bf59fa95816223f9937f730     16 buys  $     5,527  (   2%)  WETH/USDC
+   0xd390bfc764b480f712d7e5286f60aa658ef5b174      2 buys  $     5,031  (   2%)  WETH/USDC
+   0x5c8a9f8c2f9009347d56da5d26747ba89669f7d7      5 buys  $     4,789  (   2%)  WETH/USDC
+
+dumped $   = collateral the liquidators sold into the priced pools inside the liquidation tx (x oracle)
+impact     = worst pool price during a dump episode vs the price just BEFORE the first dump      [OBSERVED]
+backrun $  = non-liquidation buys within 2 blocks while the pool was below that price x (1 - fee),
+             valued at that pre-dump price: collateral x P0 - paid                               [ESTIMATED, gross]
+best $     = most one optimal buy could make after each dump (sum over dumps)  [ESTIMATED, V3 single-tick]
+recov      = seconds until the pool is back at the pre-dump price x (1 - fee)
+vs oracle  = old measure (DEX vs Chainlink): in fast crashes Chainlink LAGS, so this overstates -> ignore
+Not counted: Uniswap V4 swaps, pools not paired with the loan token, dumps in a separate tx.

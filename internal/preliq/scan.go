@@ -90,6 +90,7 @@ type Snapshot struct {
 
 type Result struct {
 	From, To, SnapshotBlock uint64
+	Anchors                 []Anchor // block -> unix time samples; nil if timestamps were unavailable
 	Contracts               []Contract
 	Markets                 map[string]*Market
 	OptIns                  map[string][]string // contract -> borrowers authorized at To
@@ -284,6 +285,17 @@ func (s *Scanner) Run(ctx context.Context) (*Result, error) {
 		}
 	}
 	cfg.Logf("      %d", len(r.MissedLiquidations))
+
+	// dates: block timestamps every ~500k blocks, interpolated in between
+	if len(r.Events)+len(r.MissedLiquidations) > 0 {
+		anchors, err := s.anchors(ctx, firstBlock, cfg.To)
+		if err != nil {
+			cfg.Logf("      dates unavailable (%v); report falls back to block numbers", err)
+		} else {
+			r.Anchors = anchors
+			cfg.Logf("      dates from %d block timestamps", len(anchors))
+		}
+	}
 
 	// 5. snapshot
 	cfg.Logf("[5/5] snapshot of %d opted-in positions at block %d", countPairs(r.OptIns), cfg.SnapshotBlock)
@@ -509,6 +521,73 @@ func (s *Scanner) logs(ctx context.Context, label string, f eth.LogFilter, from,
 		}
 	}
 	return out, nil
+}
+
+// ---- dates ---------------------------------------------------------------------
+
+type Anchor struct{ Block, Time uint64 }
+
+const anchorStep = 500_000
+
+func (s *Scanner) anchors(ctx context.Context, from, to uint64) ([]Anchor, error) {
+	var blocks []uint64
+	for b := from; b < to; b += anchorStep {
+		blocks = append(blocks, b)
+	}
+	blocks = append(blocks, to)
+	out := make([]Anchor, 0, len(blocks))
+	for _, b := range blocks {
+		t, err := s.blockTime(ctx, b)
+		if err != nil {
+			return nil, fmt.Errorf("block %d: %w", b, err)
+		}
+		out = append(out, Anchor{b, t})
+	}
+	return out, nil
+}
+
+func (s *Scanner) blockTime(ctx context.Context, n uint64) (uint64, error) {
+	if rc, ok := s.c.(rawCaller); ok { // header only: cheap
+		var b struct {
+			Timestamp string `json:"timestamp"`
+		}
+		if err := rc.Call(ctx, "eth_getBlockByNumber", []any{eth.Qty(n), false}, &b); err != nil {
+			return 0, err
+		}
+		return eth.ParseQty(b.Timestamp)
+	}
+	b, err := s.c.BlockByNumber(ctx, n)
+	if err != nil {
+		return 0, err
+	}
+	return b.Timestamp, nil
+}
+
+// Time is the (interpolated) unix time of a block; ok=false without anchors.
+func (r *Result) Time(block uint64) (uint64, bool) {
+	a := r.Anchors
+	if len(a) == 0 {
+		return 0, false
+	}
+	i := sort.Search(len(a), func(i int) bool { return a[i].Block >= block })
+	switch {
+	case i < len(a) && a[i].Block == block:
+		return a[i].Time, true
+	case i == 0:
+		i = 1
+	case i == len(a):
+		i = len(a) - 1
+	}
+	if len(a) == 1 {
+		return a[0].Time, true
+	}
+	lo, hi := a[i-1], a[i]
+	if hi.Block == lo.Block {
+		return lo.Time, true
+	}
+	db := int64(block) - int64(lo.Block)
+	dt := int64(hi.Time) - int64(lo.Time)
+	return uint64(int64(lo.Time) + db*dt/int64(hi.Block-lo.Block)), true
 }
 
 // ---- optional: tx fee via eth_getTransactionReceipt --------------------------

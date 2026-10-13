@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // FormatUnits renders an integer token amount with `dec` decimals.
@@ -35,7 +36,7 @@ func lifPct(w *big.Int) string { // 1.05 WAD -> "5.00%"
 }
 
 var stables = map[string]bool{"USDC": true, "USDT": true, "DAI": true, "USDS": true, "USDBC": true, "USDT0": true,
-	"PYUSD": true, "USDE": true, "FRAX": true, "GHO": true, "USDA": true, "EURC": false}
+	"PYUSD": true, "USDE": true, "FRAX": true, "GHO": true, "USDA": true, "EUSD": true, "MAI": true, "EURC": false}
 
 func isStable(sym string) bool { return stables[strings.ToUpper(sym)] }
 
@@ -96,7 +97,6 @@ func WriteReport(w io.Writer, chain string, r *Result) {
 	if len(r.Events) > 0 {
 		bySym := map[string]*tally{}
 		liqs := map[string]int{}
-		months := map[string]int{}
 		var gas []*big.Int
 		for _, e := range r.Events {
 			m := r.Markets[e.MarketID]
@@ -111,7 +111,6 @@ func WriteReport(w io.Writer, chain string, r *Result) {
 			}
 			t.add(e.RepaidAssets, e.Bonus)
 			liqs[e.Liquidator]++
-			months[blockBucket(e)]++
 			if e.GasWei != nil {
 				gas = append(gas, e.GasWei)
 			}
@@ -145,16 +144,15 @@ func WriteReport(w io.Writer, chain string, r *Result) {
 			sort.Slice(gas, func(i, j int) bool { return gas[i].Cmp(gas[j]) < 0 })
 			p("   tx fee (native, incl. L1 fee): median %s, max %s", FormatUnits(gas[len(gas)/2], 18, 6), FormatUnits(gas[len(gas)-1], 18, 6))
 		}
-		p("   events per 1M blocks (is activity growing or dying?):")
-		for _, k := range sortedKeys(months) {
-			p("     %s  %d", k, months[k])
-		}
 	}
 
 	// ---- missed
 	p("\n3) MISSED WINDOWS: normal Morpho liquidations of opted-in borrowers = %d", len(r.MissedLiquidations))
 	if len(r.MissedLiquidations) > 0 {
 		p("   (position crossed preLLTV→LLTV without anyone pre-liquidating, or crashed through in one price move)")
+	}
+	if len(r.Events)+len(r.MissedLiquidations) > 0 {
+		monthTable(p, r)
 	}
 
 	// ---- snapshot
@@ -228,9 +226,104 @@ func ratioOf(s Snapshot, byContract map[string]*Contract) float64 {
 	return f
 }
 
-// blockBucket groups events per million blocks (dates would need block
-// timestamps; the CSV keeps exact block numbers).
-func blockBucket(e Event) string { return fmt.Sprintf("block %6dM", e.Block/1_000_000) }
+// period is the UTC month of a block, or its 1M-block bucket without dates.
+func period(r *Result, block uint64) string {
+	if t, ok := r.Time(block); ok {
+		return time.Unix(int64(t), 0).UTC().Format("2006-01")
+	}
+	return fmt.Sprintf("block %4dM", block/1_000_000)
+}
+
+func dateOf(r *Result, block uint64) (string, string) {
+	if t, ok := r.Time(block); ok {
+		return fmt.Sprint(t), time.Unix(int64(t), 0).UTC().Format("2006-01-02 15:04")
+	}
+	return "", ""
+}
+
+// usd values a loan-token amount when the loan token is a USD stablecoin.
+func usd(v *big.Int, m *Market) (float64, bool) {
+	if v == nil || m == nil || !isStable(m.LoanSym) {
+		return 0, false
+	}
+	f, _ := new(big.Rat).SetFrac(v, new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(m.LoanDecimals)), nil)).Float64()
+	return f, true
+}
+
+type monthRow struct {
+	events, missed, other int
+	repaid, bonus         float64
+	bots                  map[string]int
+}
+
+// monthTable answers "does the money repeat, and is it growing or dying?"
+func monthTable(p func(string, ...any), r *Result) {
+	rows := map[string]*monthRow{}
+	get := func(k string) *monthRow {
+		if rows[k] == nil {
+			rows[k] = &monthRow{bots: map[string]int{}}
+		}
+		return rows[k]
+	}
+	for _, e := range r.Events {
+		row := get(period(r, e.Block))
+		row.events++
+		row.bots[e.Liquidator]++
+		m := r.Markets[e.MarketID]
+		rep, ok := usd(e.RepaidAssets, m)
+		if !ok {
+			row.other++
+			continue
+		}
+		row.repaid += rep
+		if b, ok := usd(e.Bonus, m); ok {
+			row.bonus += b
+		}
+	}
+	for _, l := range r.MissedLiquidations {
+		get(period(r, l.Block)).missed++
+	}
+	label := "MONTH BY MONTH (UTC; dates interpolated from block timestamps)"
+	if len(r.Anchors) == 0 {
+		label = "BY 1M BLOCKS (no block dates available)"
+	}
+	p("\n   %s", label)
+	p("   %-11s %8s %13s %12s %5s %6s %7s %7s", "period", "pre-liqs", "repaid $", "bonus $", "bots", "top%", "other", "missed")
+	var tot monthRow
+	for _, k := range sortedKeys(rows) {
+		row := rows[k]
+		top := 0
+		for _, n := range row.bots {
+			if n > top {
+				top = n
+			}
+		}
+		topPct := "-"
+		if row.events > 0 {
+			topPct = fmt.Sprintf("%.0f%%", float64(top)*100/float64(row.events))
+		}
+		p("   %-11s %8d %13s %12s %5d %6s %7d %7d", k, row.events, money(row.repaid), money(row.bonus), len(row.bots), topPct, row.other, row.missed)
+		tot.events += row.events
+		tot.missed += row.missed
+		tot.other += row.other
+		tot.repaid += row.repaid
+		tot.bonus += row.bonus
+	}
+	p("   %-11s %8d %13s %12s %5s %6s %7d %7d", "TOTAL", tot.events, money(tot.repaid), money(tot.bonus), "", "", tot.other, tot.missed)
+	p("   repaid/bonus $ = stablecoin loan markets only (gross, before gas/swap); other = events in non-USD markets")
+}
+
+func money(f float64) string {
+	s := fmt.Sprintf("%.0f", f)
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
 
 func sortedKeys[V any](m map[string]V) []string {
 	ks := make([]string, 0, len(m))
@@ -279,21 +372,27 @@ func WriteCSVs(dir string, r *Result) ([]string, error) {
 	}
 	files["contracts.csv"] = rows
 
-	rows = [][]string{{"block", "log_index", "tx", "contract", "market", "liquidator", "tx_from", "borrower", "repaid_assets", "repaid_shares", "seized_assets", "oracle_price", "gross_bonus_loan_units", "loan_decimals", "tx_fee_wei"}}
+	rows = [][]string{{"block", "time", "date_utc", "log_index", "tx", "contract", "market", "liquidator", "tx_from", "borrower", "repaid_assets", "repaid_shares", "seized_assets", "oracle_price", "gross_bonus_loan_units", "loan_decimals", "bonus_usd", "tx_fee_wei"}}
 	for _, e := range r.Events {
 		m := r.Markets[e.MarketID]
 		label, dec := "?", 18
 		if m != nil {
 			label, dec = m.Label(), m.LoanDecimals
 		}
-		rows = append(rows, []string{fmt.Sprint(e.Block), fmt.Sprint(e.LogIndex), e.Tx, e.Contract, label, e.Liquidator, e.TxFrom, e.Borrower,
-			str(e.RepaidAssets), str(e.RepaidShares), str(e.SeizedAssets), str(e.Price), str(e.Bonus), fmt.Sprint(dec), str(e.GasWei)})
+		ts, date := dateOf(r, e.Block)
+		bonusUSD := ""
+		if b, ok := usd(e.Bonus, m); ok {
+			bonusUSD = fmt.Sprintf("%.2f", b)
+		}
+		rows = append(rows, []string{fmt.Sprint(e.Block), ts, date, fmt.Sprint(e.LogIndex), e.Tx, e.Contract, label, e.Liquidator, e.TxFrom, e.Borrower,
+			str(e.RepaidAssets), str(e.RepaidShares), str(e.SeizedAssets), str(e.Price), str(e.Bonus), fmt.Sprint(dec), bonusUSD, str(e.GasWei)})
 	}
 	files["events.csv"] = rows
 
-	rows = [][]string{{"block", "tx", "market", "liquidator", "borrower", "repaid_assets", "seized_assets", "bad_debt_assets"}}
+	rows = [][]string{{"block", "time", "date_utc", "tx", "market", "liquidator", "borrower", "repaid_assets", "seized_assets", "bad_debt_assets"}}
 	for _, l := range r.MissedLiquidations {
-		rows = append(rows, []string{fmt.Sprint(l.Block), l.Tx, r.Markets[l.MarketID].Label(), l.Liquidator, l.Borrower, str(l.Repaid), str(l.Seized), str(l.BadDebt)})
+		ts, date := dateOf(r, l.Block)
+		rows = append(rows, []string{fmt.Sprint(l.Block), ts, date, l.Tx, r.Markets[l.MarketID].Label(), l.Liquidator, l.Borrower, str(l.Repaid), str(l.Seized), str(l.BadDebt)})
 	}
 	files["missed_liquidations.csv"] = rows
 
