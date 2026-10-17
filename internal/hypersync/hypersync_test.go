@@ -94,7 +94,46 @@ func TestRetriesAfter429(t *testing.T) {
 	if n := calls.Load(); n != 2 {
 		t.Fatalf("calls = %d, want 2", n)
 	}
-	if time.Since(t0) < 2*time.Second { // first backoff is 2 s, Retry-After 1 s is lower
+	if time.Since(t0) < time.Second { // 429 -> gap 1 s (= Retry-After)
 		t.Fatal("retried without waiting")
+	}
+	if c.Throttled != 1 || c.Gap() != 750*time.Millisecond { // 1 s, then one success: * 3/4
+		t.Fatalf("throttled %d gap %s, want 1 and 750ms", c.Throttled, c.Gap())
+	}
+}
+
+// Pacing is AIMD-like: x2 on each 429 (at least 1 s, at most MaxGap, never
+// below Retry-After), x3/4 on each success, 0 below 100 ms.
+func TestPacing(t *testing.T) {
+	c := New("http://x", "")
+	c.MaxGap = 8 * time.Second
+	steps := []struct {
+		throttled  bool
+		retryAfter time.Duration
+		want       time.Duration
+	}{
+		{true, 0, time.Second},
+		{true, 0, 2 * time.Second},
+		{true, 0, 4 * time.Second},
+		{true, 0, 8 * time.Second},
+		{true, 0, 8 * time.Second}, // capped
+		{false, 0, 6 * time.Second},
+		{false, 0, 4500 * time.Millisecond},
+		{true, 20 * time.Second, 20 * time.Second}, // server says wait longer: obey
+		{false, 0, 15 * time.Second},
+	}
+	for i, s := range steps {
+		if s.throttled {
+			c.slower(s.retryAfter)
+		} else {
+			c.faster()
+		}
+		if c.Gap() != s.want {
+			t.Fatalf("step %d: gap %s, want %s", i, c.Gap(), s.want)
+		}
+	}
+	c.gap = 120 * time.Millisecond
+	if c.faster(); c.Gap() != 0 {
+		t.Fatalf("gap %s, want 0 below 100ms", c.Gap())
 	}
 }

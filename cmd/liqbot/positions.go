@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -21,6 +22,7 @@ import (
 // keeps it exact block by block. Read-only: it never sends a transaction.
 //
 //  1. discover   HyperSync: every CreateMarket + every SupplyCollateral owner
+//     (from the Morpho deploy block; cached in --cache, so reruns scan only new blocks)
 //  2. snapshot   Multicall3: market() + position() of all of them at block T
 //  3. follow     websocket heads -> logs of each block -> apply (undo on reorg)
 //  4. prove      every --drift: re-read a sample from chain, must match exactly
@@ -31,12 +33,16 @@ func cmdPositions(args []string) int {
 	driftEvery := fs.Duration("drift", time.Minute, "how often to compare a sample with the chain")
 	sample := fs.Int("sample", 200, "positions per drift check (recently changed first, then any)")
 	batch := fs.Int("batch", 400, "view calls per multicall")
+	cachePath := fs.String("cache", "", "discovery cache file (default data/morpho_<chain>_discovery.json)")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
+	}
+	if *cachePath == "" {
+		*cachePath = filepath.Join("data", "morpho_"+cfg.Chain+"_discovery.json")
 	}
 	for _, c := range []string{"morpho_blue", "multicall3"} {
 		if _, ok := cfg.Contracts[c]; !ok {
@@ -81,30 +87,14 @@ func cmdPositions(args []string) int {
 	fmt.Printf("snapshot block %d (%s)\n", snap.Number, snap.Hash[:10])
 
 	// ---- 2. discover markets and collateral owners
-	hs := hypersync.New(cfg.HyperSync.URL, token)
-	hs.Logf = logf
 	t0 := time.Now()
-	createLogs, err := hs.GetLogs(ctx, eth.LogFilter{FromBlock: 0, ToBlock: snapN,
-		Addresses: []string{morphoAddr}, Topics: [][]string{{morpho.TopicCreateMarket}}})
+	disc, pairs, err := discover(ctx, cfg.ChainID, rpc, hypersync.New(cfg.HyperSync.URL, token), morphoAddr, *cachePath, snapN, logf)
 	if err != nil {
-		return fail("discover markets", err)
+		return fail("discover", err)
 	}
-	collLogs, err := hs.GetLogsFields(ctx, eth.LogFilter{FromBlock: 0, ToBlock: snapN,
-		Addresses: []string{morphoAddr}, Topics: [][]string{{morpho.TopicSupplyCollateral}}},
-		[]string{"block_number", "topic0", "topic1", "topic2", "topic3"})
-	if err != nil {
-		return fail("discover borrowers", err)
-	}
-	seen := map[morpho.PosKey]bool{}
-	var pairs []morpho.PosKey
-	for _, l := range collLogs {
-		if _, k, ok, _ := morpho.LogKey(l); ok && !seen[k] {
-			seen[k] = true
-			pairs = append(pairs, k)
-		}
-	}
-	fmt.Printf("discover  %d markets, %d SupplyCollateral logs -> %d (market, owner) pairs  [%s, OBSERVED]\n",
-		len(createLogs), len(collLogs), len(pairs), time.Since(t0).Round(time.Second))
+	createLogs := disc.CreateLogs
+	fmt.Printf("discover  %d markets, %d (market, owner) pairs  [%s, OBSERVED]\n",
+		len(createLogs), len(pairs), time.Since(t0).Round(time.Second))
 
 	// ---- 3. snapshot exact state at T
 	y := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: cfg.Addr("multicall3"),
@@ -227,6 +217,58 @@ loop:
 		return 1
 	}
 	return 0
+}
+
+// discover loads the cache, scans only the blocks it does not cover yet
+// (plus a small rescan for reorgs) in ONE HyperSync query, saves it, and
+// returns markets + pairs up to block snapN.
+func discover(ctx context.Context, chainID uint64, rpc *eth.Client, hs *hypersync.Client, morphoAddr, cachePath string,
+	snapN uint64, logf func(string, ...any)) (*morphosync.Discovery, []morpho.PosKey, error) {
+	d, err := morphosync.LoadDiscovery(cachePath, chainID, morphoAddr)
+	if err != nil {
+		return nil, nil, err
+	}
+	if d.FromBlock == 0 {
+		hasCode := func(c context.Context, n uint64) (bool, error) {
+			var code string
+			err := rpc.Call(c, "eth_getCode", []any{morphoAddr, eth.Qty(n)}, &code)
+			return code != "" && code != "0x", err
+		}
+		if d.FromBlock, err = morphosync.DeployBlock(ctx, hasCode, 0, snapN); err != nil {
+			return nil, nil, fmt.Errorf("find deploy block: %w", err)
+		}
+		logf("      morpho deployed at block %d (eth_getCode binary search); scanning from there", d.FromBlock)
+	}
+	from := d.NextFrom()
+	if d.ToBlock > 0 {
+		logf("      cache %s: %d markets, %d pairs up to block %d; scanning %d..%d",
+			cachePath, len(d.CreateLogs), len(d.Pairs), d.ToBlock, from, snapN)
+	}
+	if from <= snapN {
+		lastPct := -1
+		hs.Logf = logf
+		hs.Progress = func(next, to uint64) {
+			if p := int(100 * (min(next, to) - from) / max(to-from, 1)); p/10 != lastPct/10 {
+				lastPct = p
+				logf("      discover %d%% (block %d, %d requests, %d throttled, gap %s)",
+					p, next, hs.Requests, hs.Throttled, hs.Gap())
+			}
+		}
+		logs, err := hs.GetLogsFields(ctx, eth.LogFilter{FromBlock: from, ToBlock: snapN,
+			Addresses: []string{morphoAddr}, Topics: [][]string{morphosync.DiscoverTopics}}, morphosync.DiscoverFields)
+		if err != nil {
+			return nil, nil, err
+		}
+		m, p := d.Add(logs)
+		d.ToBlock = snapN
+		if err := d.Save(cachePath); err != nil {
+			return nil, nil, fmt.Errorf("save cache: %w", err)
+		}
+		logf("      scanned %d logs: +%d markets, +%d pairs (%d HyperSync requests, %d throttled); saved %s",
+			len(logs), m, p, hs.Requests, hs.Throttled, cachePath)
+	}
+	pairs, err := d.Keys()
+	return d, pairs, err
 }
 
 func countPositions(s *morpho.State) (borrowers, collOnly int) {

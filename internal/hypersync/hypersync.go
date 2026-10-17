@@ -34,12 +34,35 @@ type Client struct {
 	HTTP       *http.Client
 	MaxRetries int
 	Logf       func(format string, a ...any)
+	Progress   func(next, to uint64) // after each page (optional)
 	Requests   int
+	Throttled  int // http 429 answers
+
+	// Pacing: the token is rate-limited, so instead of hammering and
+	// backing off, keep a gap between requests. It doubles on each 429 and
+	// shrinks by 1/4 on each success (AIMD), so it settles near the
+	// allowed rate.
+	MaxGap time.Duration
+	gap    time.Duration
+	last   time.Time
 }
 
 func New(url, token string) *Client {
 	return &Client{URL: url, Token: token, HTTP: &http.Client{Timeout: 3 * time.Minute}, MaxRetries: 8,
-		Logf: func(string, ...any) {}}
+		MaxGap: 30 * time.Second, Logf: func(string, ...any) {}}
+}
+
+// Gap is the current pause between requests.
+func (c *Client) Gap() time.Duration { return c.gap }
+
+func (c *Client) slower(retryAfter time.Duration) {
+	c.gap = min(max(2*c.gap, time.Second, retryAfter), max(c.MaxGap, retryAfter))
+}
+
+func (c *Client) faster() {
+	if c.gap = c.gap * 3 / 4; c.gap < 100*time.Millisecond {
+		c.gap = 0
+	}
 }
 
 var logFields = []string{"block_number", "block_hash", "transaction_hash", "transaction_index", "log_index",
@@ -194,11 +217,15 @@ var errFatal = errors.New("hypersync")
 func (c *Client) post(ctx context.Context, q query) (*response, error) {
 	body, _ := json.Marshal(q)
 	var last error
-	var retryAfter time.Duration
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
+		wait := time.Until(c.last.Add(c.gap)) // pacing
+		if attempt > 0 && last != nil && !errors.Is(last, errThrottled) {
+			wait = max(wait, time.Duration(1<<min(attempt, 6))*time.Second) // network / 5xx: backoff
+		}
 		if attempt > 0 {
-			wait := max(time.Duration(1<<min(attempt, 6))*time.Second, retryAfter)
-			c.Logf("      hypersync retry %d/%d in %s: %v", attempt, c.MaxRetries, wait, last)
+			c.Logf("      hypersync retry %d/%d in %s: %v", attempt, c.MaxRetries, wait.Round(100*time.Millisecond), last)
+		}
+		if wait > 0 {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -211,6 +238,7 @@ func (c *Client) post(ctx context.Context, q query) (*response, error) {
 			req.Header.Set("Authorization", "Bearer "+c.Token)
 		}
 		c.Requests++
+		c.last = time.Now()
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -227,12 +255,17 @@ func (c *Client) post(ctx context.Context, q query) (*response, error) {
 			continue
 		case resp.StatusCode == 401 || resp.StatusCode == 403:
 			return nil, fmt.Errorf("%w: auth failed (http %d): check ENVIO_API_TOKEN", errFatal, resp.StatusCode)
-		case resp.StatusCode == 429 || resp.StatusCode >= 500:
-			last = fmt.Errorf("http %d: %.200s", resp.StatusCode, raw)
-			retryAfter = 0
+		case resp.StatusCode == 429:
+			c.Throttled++
+			var ra time.Duration
 			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
-				retryAfter = min(time.Duration(s)*time.Second, 2*time.Minute)
+				ra = min(time.Duration(s)*time.Second, 2*time.Minute)
 			}
+			c.slower(ra)
+			last = fmt.Errorf("%w (now 1 request per %s): %.200s", errThrottled, c.gap, raw)
+			continue
+		case resp.StatusCode >= 500:
+			last = fmt.Errorf("http %d: %.200s", resp.StatusCode, raw)
 			continue
 		case resp.StatusCode != 200:
 			return nil, fmt.Errorf("%w: http %d: %.300s", errFatal, resp.StatusCode, raw)
@@ -241,10 +274,13 @@ func (c *Client) post(ctx context.Context, q query) (*response, error) {
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, fmt.Errorf("%w: decode: %v", errFatal, err)
 		}
+		c.faster()
 		return &r, nil
 	}
 	return nil, fmt.Errorf("%w: gave up after %d retries: %v", errFatal, c.MaxRetries, last)
 }
+
+var errThrottled = errors.New("http 429")
 
 // Chain uses HyperSync for logs and the wrapped node for everything else
 // (eth_call, eth_blockNumber, receipts).
