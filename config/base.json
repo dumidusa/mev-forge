@@ -1,0 +1,36 @@
+{
+  "chain": "base",
+  "chain_id": 8453,
+  "block_time_ms": 2000,
+  "max_head_lag_s": 10,
+  "rpc": {
+    "alchemy_network": "base-mainnet",
+    "key_env": "ALCHEMY_KEY"
+  },
+  "hypersync": {
+    "url": "https://8453.hypersync.xyz/query",
+    "token_env": "ENVIO_API_TOKEN"
+  },
+  "contracts": {
+    "morpho_blue": {
+      "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb",
+      "source": "docs.morpho.org addresses; same address used by tools/base_morpho_deep.py (study 02)"
+    },
+    "aave_v3_pool": {
+      "address": "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5",
+      "source": "bgd-labs/aave-address-book src/AaveV3Base.sol POOL"
+    },
+    "aave_v3_pool_addresses_provider": {
+      "address": "0xe20fCBdBfFC4Dd138cE8b2E6FBb6CB49777ad64D",
+      "source": "bgd-labs/aave-address-book src/AaveV3Base.sol POOL_ADDRESSES_PROVIDER"
+    },
+    "aave_v3_oracle": {
+      "address": "0x2Cc0Fc26eD4563A5ce5e8bdcfe1A2878676Ae156",
+      "source": "bgd-labs/aave-address-book src/AaveV3Base.sol ORACLE"
+    },
+    "aave_v3_protocol_data_provider": {
+      "address": "0x0F43731EB8d45A581f4a36DD74F5f358bc90C73A",
+      "source": "bgd-labs/aave-address-book src/AaveV3Base.sol AAVE_PROTOCOL_DATA_PROVIDER"
+    }
+  }
+}

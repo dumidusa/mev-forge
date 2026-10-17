@@ -1,4 +1,4 @@
-.PHONY: test build bench vet
+.PHONY: test build bench vet liqbot doctor
 
 test:
 	go test ./... -count=1
@@ -11,3 +11,9 @@ build:
 
 bench:
 	go test ./internal/... -bench=. -run=^$$ -benchmem
+
+liqbot:
+	go build -o bin/liqbot ./cmd/liqbot
+
+doctor: liqbot
+	./bin/liqbot doctor

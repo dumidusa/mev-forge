@@ -11,13 +11,15 @@ CLAUDE.md
 │
 ├── 3. PROJECT MAP
 │     cmd/mevsim + internal/   Go: arb simulator, preliq scanner, HyperSync client
-│     (next)                   the liquidation bot, also in Go
+│     cmd/liqbot               the liquidation bot (Phase 0: `liqbot doctor`, docs/PHASE0.md)
+│     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
 │     docs/                    design notes (docs/old/ = early plans)
 │
 ├── 4. HOW TO RUN / TEST
 │     go build -o bin/mevsim ./cmd/mevsim && go test ./...
+│     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
