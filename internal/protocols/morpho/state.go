@@ -210,9 +210,7 @@ func (s *State) Apply(l eth.Log, blockTime uint64) error {
 		return firstErr(sub(&m.TotalSupplyAssets, w[1]), sub(&m.TotalSupplyShares, w[2]))
 	}
 
-	user, err := topicAddr(l.Topics, map[string]int{
-		"Borrow": 2, "Repay": 3, "SupplyCollateral": 3, "WithdrawCollateral": 2, "Liquidate": 3,
-	}[name])
+	user, err := topicAddr(l.Topics, userTopic[name])
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -368,4 +366,33 @@ func firstErr(errs ...error) error {
 		}
 	}
 	return nil
+}
+
+// userTopic is the topic index holding the position owner, per event.
+var userTopic = map[string]int{
+	"Borrow": 2, "Repay": 3, "SupplyCollateral": 3, "WithdrawCollateral": 2, "Liquidate": 3,
+}
+
+// LogKey says which market (and position, if any) a Morpho log touches.
+// ok is false for logs that do not change state.
+func LogKey(l eth.Log) (id ID, k PosKey, hasPos, ok bool) {
+	if len(l.Topics) < 2 {
+		return
+	}
+	t0 := strings.ToLower(l.Topics[0])
+	name, known := topicName[t0]
+	if !known && t0 != TopicCreateMarket {
+		return
+	}
+	w, err := word32(l.Topics[1])
+	if err != nil {
+		return
+	}
+	id, ok = ID(w), true
+	if i, has := userTopic[name]; has {
+		if a, err := topicAddr(l.Topics, i); err == nil {
+			k, hasPos = PosKey{id, a}, true
+		}
+	}
+	return
 }

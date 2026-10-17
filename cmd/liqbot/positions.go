@@ -1,0 +1,264 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"time"
+
+	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/chainconf"
+	"github.com/dumidu/mev-sim/internal/eth"
+	"github.com/dumidu/mev-sim/internal/hypersync"
+	"github.com/dumidu/mev-sim/internal/morphosync"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+)
+
+// positions builds the list of every Morpho Blue borrower on the chain and
+// keeps it exact block by block. Read-only: it never sends a transaction.
+//
+//  1. discover   HyperSync: every CreateMarket + every SupplyCollateral owner
+//  2. snapshot   Multicall3: market() + position() of all of them at block T
+//  3. follow     websocket heads -> logs of each block -> apply (undo on reorg)
+//  4. prove      every --drift: re-read a sample from chain, must match exactly
+func cmdPositions(args []string) int {
+	fs := flag.NewFlagSet("positions", flag.ExitOnError)
+	path := fs.String("config", "config/base.json", "chain config")
+	dur := fs.Duration("duration", 10*time.Minute, "how long to follow live (0 = until Ctrl-C)")
+	driftEvery := fs.Duration("drift", time.Minute, "how often to compare a sample with the chain")
+	sample := fs.Int("sample", 200, "positions per drift check (recently changed first, then any)")
+	batch := fs.Int("batch", 400, "view calls per multicall")
+	fs.Parse(args)
+
+	cfg, err := chainconf.Load(*path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	for _, c := range []string{"morpho_blue", "multicall3"} {
+		if _, ok := cfg.Contracts[c]; !ok {
+			fmt.Fprintf(os.Stderr, "error: config has no contracts.%s\n", c)
+			return 1
+		}
+	}
+	httpURL, err := cfg.RPCURL()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	token := os.Getenv(cfg.HyperSync.TokenEnv)
+	if token == "" {
+		fmt.Fprintf(os.Stderr, "error: env %s is not set\n", cfg.HyperSync.TokenEnv)
+		return 1
+	}
+	wsURL, _ := cfg.WSURL()
+	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
+	fail := func(what string, err error) int { logf("error: %s: %v", what, err); return 1 }
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	rpc := eth.NewClient(httpURL)
+	rpc.MaxRetries = 3
+	morphoAddr := cfg.Addr("morpho_blue")
+
+	// ---- 1. pick snapshot block T: both RPC and HyperSync must have it
+	head, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", "latest")
+	if err != nil {
+		return fail("rpc head", err)
+	}
+	hsH, _, err := hsHeight(ctx, cfg.HyperSync.URL, token)
+	if err != nil {
+		return fail("hypersync height", err)
+	}
+	snapN := min(head.Number, hsH) - 2
+	snap, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(snapN))
+	if err != nil {
+		return fail("snapshot header", err)
+	}
+	fmt.Printf("snapshot block %d (%s)\n", snap.Number, snap.Hash[:10])
+
+	// ---- 2. discover markets and collateral owners
+	hs := hypersync.New(cfg.HyperSync.URL, token)
+	hs.Logf = logf
+	t0 := time.Now()
+	createLogs, err := hs.GetLogs(ctx, eth.LogFilter{FromBlock: 0, ToBlock: snapN,
+		Addresses: []string{morphoAddr}, Topics: [][]string{{morpho.TopicCreateMarket}}})
+	if err != nil {
+		return fail("discover markets", err)
+	}
+	collLogs, err := hs.GetLogsFields(ctx, eth.LogFilter{FromBlock: 0, ToBlock: snapN,
+		Addresses: []string{morphoAddr}, Topics: [][]string{{morpho.TopicSupplyCollateral}}},
+		[]string{"block_number", "topic0", "topic1", "topic2", "topic3"})
+	if err != nil {
+		return fail("discover borrowers", err)
+	}
+	seen := map[morpho.PosKey]bool{}
+	var pairs []morpho.PosKey
+	for _, l := range collLogs {
+		if _, k, ok, _ := morpho.LogKey(l); ok && !seen[k] {
+			seen[k] = true
+			pairs = append(pairs, k)
+		}
+	}
+	fmt.Printf("discover  %d markets, %d SupplyCollateral logs -> %d (market, owner) pairs  [%s, OBSERVED]\n",
+		len(createLogs), len(collLogs), len(pairs), time.Since(t0).Round(time.Second))
+
+	// ---- 3. snapshot exact state at T
+	y := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: cfg.Addr("multicall3"),
+		Batch: *batch, Parallel: 4,
+		Logs: func(c context.Context, hash string) ([]eth.Log, error) {
+			c, cancel := context.WithTimeout(c, 5*time.Second)
+			defer cancel()
+			return rpc.LogsByBlockHash(c, hash, []string{morphoAddr})
+		}}
+	t0 = time.Now()
+	lastPct := -1
+	err = y.Snapshot(ctx, createLogs, pairs, snap.Hash, func(done, total int) {
+		if pct := 100 * done / total; pct/10 != lastPct/10 {
+			lastPct = pct
+			fmt.Fprintf(os.Stderr, "      snapshot %d%% (%d / %d calls)\n", pct, done, total)
+		}
+	})
+	if err != nil {
+		return fail("snapshot", err)
+	}
+	borrowers, collOnly := countPositions(y.S)
+	fmt.Printf("snapshot  %d markets, %d borrowers with debt, %d collateral-only  [%s, %d RPC requests, EXACT at block %d]\n",
+		len(y.S.Markets), borrowers, collOnly, time.Since(t0).Round(time.Second), rpc.Stats.Requests.Load(), snap.Number)
+
+	// ---- 4. follow live
+	if *dur > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, *dur)
+		defer cancel()
+	}
+	const keep = 4096 // ~2.3 h of Base blocks: room for the catch-up after a slow snapshot
+	tracker := chain.NewTracker(keep, func(c context.Context, hash string) (chain.Header, error) {
+		c, cancel := context.WithTimeout(c, 3*time.Second)
+		defer cancel()
+		return chain.HeaderBy(c, rpc, "eth_getBlockByHash", hash)
+	})
+	tracker.Add(ctx, snap)
+	headCh := make(chan chain.Header, 256)
+	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
+	go ws.Run(ctx)
+	go chain.Poll(ctx, rpc, 250*time.Millisecond, headCh, logf)
+
+	var lat []time.Duration // head seen -> its logs applied
+	driftT := time.NewTicker(*driftEvery)
+	statusT := time.NewTicker(30 * time.Second)
+	defer driftT.Stop()
+	defer statusT.Stop()
+	fmt.Printf("following live for %s (Ctrl-C to stop)\n", *dur)
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			break loop
+		case h := <-headCh:
+			ch, err := tracker.Add(ctx, h)
+			if err != nil {
+				if ctx.Err() != nil {
+					break loop
+				}
+				if errors.Is(err, chain.ErrTooDeep) {
+					return fail("tracker", fmt.Errorf("%w: restart to take a new snapshot", err))
+				}
+				logf("tracker: %v", err)
+				continue
+			}
+			if len(ch.Reverted) > 0 {
+				fmt.Printf("REORG  undo %d blocks\n", len(ch.Reverted))
+				y.Revert(ch.Reverted)
+			}
+			for _, b := range ch.Applied {
+				if err := y.ApplyBlock(ctx, b); err != nil {
+					if ctx.Err() != nil {
+						break loop
+					}
+					return fail("apply", err)
+				}
+			}
+			if len(ch.Applied) > 0 {
+				lat = append(lat, time.Since(h.SeenAt))
+				if tip := tracker.Tip().Number; tip > keep {
+					y.S.Forget(tip - keep)
+				}
+			}
+		case <-driftT.C:
+			keys := driftSample(y, *sample)
+			c, cancel := context.WithTimeout(ctx, 20*time.Second)
+			bad, err := y.DriftCheck(c, keys, tracker.Tip().Hash)
+			cancel()
+			switch {
+			case err != nil && ctx.Err() == nil:
+				logf("drift check: %v", err)
+			case err == nil && len(bad) == 0:
+				fmt.Printf("DRIFT  %d positions at block %d: all exact ✓\n", len(keys), tracker.Tip().Number)
+			case err == nil:
+				fmt.Printf("DRIFT  %d positions at block %d: %d MISMATCH ✗\n", len(keys), tracker.Tip().Number, len(bad))
+				for i, m := range bad {
+					if i == 5 {
+						break
+					}
+					fmt.Printf("       %s: ours %s, chain %s\n", m.What, m.Ours, m.Want)
+				}
+			}
+		case <-statusT.C:
+			b, c := countPositions(y.S)
+			fmt.Printf("status tip %d · blocks %d · logs %d · borrowers %d (+%d coll-only) · repairs %d · reorg undo %d\n",
+				tracker.Tip().Number, y.Stats.Blocks, y.Stats.Logs, b, c, y.Stats.Repairs, y.Stats.Reverted)
+		}
+	}
+
+	b, c := countPositions(y.S)
+	fmt.Printf("\n== summary\n")
+	fmt.Printf("%-28s %d markets, %d borrowers with debt, %d collateral-only\n", "state", len(y.S.Markets), b, c)
+	fmt.Printf("%-28s blocks %d, logs %d, repairs %d, reorg undo %d (OBSERVED)\n", "live", y.Stats.Blocks, y.Stats.Logs, y.Stats.Repairs, y.Stats.Reverted)
+	fmt.Printf("%-28s %d positions checked, %d mismatches (OBSERVED)\n", "drift checks", y.Stats.DriftChecked, y.Stats.DriftBad)
+	if len(lat) > 0 {
+		p50, p95, max := pct(lat)
+		fmt.Printf("%-28s p50 %s  p95 %s  max %s (OBSERVED; includes 1 eth_getLogs)\n", "head seen -> state updated", ms(p50), ms(p95), ms(max))
+	}
+	if y.Stats.DriftBad > 0 {
+		return 1
+	}
+	return 0
+}
+
+func countPositions(s *morpho.State) (borrowers, collOnly int) {
+	for _, p := range s.Positions {
+		if p.BorrowShares.IsZero() {
+			collOnly++
+		} else {
+			borrowers++
+		}
+	}
+	return
+}
+
+// driftSample: recently changed positions first (where a bug would show),
+// then other borrowers (map order is random in Go).
+func driftSample(y *morphosync.Syncer, n int) []morpho.PosKey {
+	seen := map[morpho.PosKey]bool{}
+	var out []morpho.PosKey
+	for i := len(y.Touched) - 1; i >= 0 && len(out) < n/2; i-- {
+		if k := y.Touched[i]; !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for k, p := range y.S.Positions {
+		if len(out) >= n {
+			break
+		}
+		if !seen[k] && !p.BorrowShares.IsZero() {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	return out
+}

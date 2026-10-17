@@ -1,6 +1,9 @@
 package morpho
 
-import "testing"
+import (
+	"encoding/hex"
+	"testing"
+)
 
 // Expected topic0 values were computed with a second, independent Keccak-256
 // (pycryptodome) from the same signatures. Liquidate also equals the topic
@@ -24,6 +27,23 @@ func TestTopics(t *testing.T) {
 	for name, w := range want {
 		if got := Events[name]; got != w {
 			t.Errorf("%s: got %s want %s", name, got, w)
+		}
+	}
+}
+
+// Selectors computed with pycryptodome; idToMarketParams also equals the
+// value in tools/liq_stage1.py (OBSERVED working on chain).
+func TestSelectors(t *testing.T) {
+	for _, c := range []struct {
+		got  []byte
+		want string
+	}{
+		{SelectorPosition, "93c52062"},
+		{SelectorMarket, "5c60e39a"},
+		{SelectorIdToMarketParams, "2c3c9157"},
+	} {
+		if hex.EncodeToString(c.got) != c.want {
+			t.Errorf("got %x want %s", c.got, c.want)
 		}
 	}
 }

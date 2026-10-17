@@ -83,6 +83,12 @@ type response struct {
 
 // GetLogs returns every log matching f in [f.FromBlock, f.ToBlock], in order.
 func (c *Client) GetLogs(ctx context.Context, f eth.LogFilter) ([]eth.Log, error) {
+	return c.GetLogsFields(ctx, f, logFields)
+}
+
+// GetLogsFields is GetLogs with a chosen field selection (e.g. only
+// block_number + topics), which makes big history scans much smaller.
+func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []string) ([]eth.Log, error) {
 	sel := logSel{Address: f.Addresses}
 	for _, t := range f.Topics {
 		if t == nil {
@@ -93,7 +99,7 @@ func (c *Client) GetLogs(ctx context.Context, f eth.LogFilter) ([]eth.Log, error
 	var out []eth.Log
 	for frm := f.FromBlock; frm <= f.ToBlock; {
 		q := query{FromBlock: frm, ToBlock: f.ToBlock + 1, Logs: []logSel{sel},
-			FieldSelection: map[string][]string{"log": logFields}}
+			FieldSelection: map[string][]string{"log": fields}}
 		res, err := c.post(ctx, q)
 		if err != nil {
 			return nil, err
