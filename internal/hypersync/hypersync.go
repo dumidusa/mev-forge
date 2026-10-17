@@ -34,14 +34,14 @@ type Client struct {
 	HTTP       *http.Client
 	MaxRetries int
 	Logf       func(format string, a ...any)
-	Progress   func(next, to uint64) // after each page (optional)
+	Progress   func(page []eth.Log, next, to uint64) // after each page (optional): its logs, next block
 	Requests   int
 	Throttled  int // http 429 answers
 
 	// Pacing: the token is rate-limited, so instead of hammering and
 	// backing off, keep a gap between requests. It doubles on each 429 and
-	// shrinks by 1/4 on each success (AIMD), so it settles near the
-	// allowed rate.
+	// shrinks by 1/10 on each success (AIMD), so it settles just
+	// below the allowed rate.
 	MaxGap time.Duration
 	gap    time.Duration
 	last   time.Time
@@ -60,7 +60,7 @@ func (c *Client) slower(retryAfter time.Duration) {
 }
 
 func (c *Client) faster() {
-	if c.gap = c.gap * 3 / 4; c.gap < 100*time.Millisecond {
+	if c.gap = c.gap * 9 / 10; c.gap < 100*time.Millisecond {
 		c.gap = 0
 	}
 }
@@ -131,6 +131,7 @@ func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []st
 		if err != nil {
 			return nil, err
 		}
+		n0 := len(out)
 		for _, b := range batches {
 			for _, r := range b.Logs {
 				l, err := r.toLog()
@@ -142,6 +143,7 @@ func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []st
 				}
 			}
 		}
+		page := out[n0:]
 		if res.NextBlock == nil || *res.NextBlock <= frm {
 			// HyperSync usually trails the chain head by a few blocks: the
 			// newest blocks are simply missing from the log history.
@@ -149,9 +151,15 @@ func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []st
 				c.Logf("      note: hypersync is at block %d, %d blocks behind the node; newest logs not included",
 					*res.ArchiveHeight, f.ToBlock-*res.ArchiveHeight)
 			}
+			if c.Progress != nil {
+				c.Progress(page, f.ToBlock+1, f.ToBlock)
+			}
 			break
 		}
 		frm = *res.NextBlock
+		if c.Progress != nil {
+			c.Progress(page, frm, f.ToBlock)
+		}
 	}
 	return out, nil
 }
@@ -222,7 +230,7 @@ func (c *Client) post(ctx context.Context, q query) (*response, error) {
 		if attempt > 0 && last != nil && !errors.Is(last, errThrottled) {
 			wait = max(wait, time.Duration(1<<min(attempt, 6))*time.Second) // network / 5xx: backoff
 		}
-		if attempt > 0 {
+		if attempt > 0 && (!errors.Is(last, errThrottled) || attempt >= 6) { // 429s are normal: shown in progress
 			c.Logf("      hypersync retry %d/%d in %s: %v", attempt, c.MaxRetries, wait.Round(100*time.Millisecond), last)
 		}
 		if wait > 0 {

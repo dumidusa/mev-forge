@@ -38,9 +38,9 @@ const Rescan = 300
 // DiscoverTopics: one HyperSync query for both event kinds.
 var DiscoverTopics = []string{morpho.TopicCreateMarket, morpho.TopicSupplyCollateral}
 
-// DiscoverFields: SupplyCollateral needs only topics; CreateMarket needs data.
-var DiscoverFields = []string{"block_number", "block_hash", "transaction_hash", "log_index",
-	"address", "topic0", "topic1", "topic2", "topic3", "data"}
+// DiscoverFields: SupplyCollateral needs only topics; CreateMarket needs
+// data. No hashes: smaller pages, fewer requests against the rate limit.
+var DiscoverFields = []string{"block_number", "log_index", "address", "topic0", "topic1", "topic2", "topic3", "data"}
 
 func pairString(k morpho.PosKey) string {
 	return "0x" + hex.EncodeToString(k.Market[:]) + ":0x" + hex.EncodeToString(k.User[:])

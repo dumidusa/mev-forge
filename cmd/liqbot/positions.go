@@ -245,27 +245,50 @@ func discover(ctx context.Context, chainID uint64, rpc *eth.Client, hs *hypersyn
 			cachePath, len(d.CreateLogs), len(d.Pairs), d.ToBlock, from, snapN)
 	}
 	if from <= snapN {
-		lastPct := -1
+		// Each page is added to the cache as it arrives and saved every
+		// 30 s, so Ctrl-C (or a crash) keeps what was already scanned.
+		var newM, newP, nLogs int
+		lastPrint, lastSave := time.Now(), time.Now()
+		t0 := time.Now()
 		hs.Logf = logf
-		hs.Progress = func(next, to uint64) {
-			if p := int(100 * (min(next, to) - from) / max(to-from, 1)); p/10 != lastPct/10 {
-				lastPct = p
-				logf("      discover %d%% (block %d, %d requests, %d throttled, gap %s)",
-					p, next, hs.Requests, hs.Throttled, hs.Gap())
+		hs.Progress = func(page []eth.Log, next, to uint64) {
+			m, p := d.Add(page)
+			newM, newP, nLogs = newM+m, newP+p, nLogs+len(page)
+			d.ToBlock = next - 1
+			if time.Since(lastSave) >= 30*time.Second {
+				lastSave = time.Now()
+				if err := d.Save(cachePath); err != nil {
+					logf("      save cache: %v", err)
+				}
+			}
+			if time.Since(lastPrint) >= 30*time.Second || next > to {
+				lastPrint = time.Now()
+				done := float64(min(next, to+1)-from) / float64(to+1-from)
+				eta := "?"
+				if done > 0.001 {
+					eta = (time.Duration(float64(time.Since(t0)) * (1 - done) / done)).Round(time.Second).String()
+				}
+				logf("      discover %5.1f%%  block %d  logs %d  markets %d  pairs %d  requests %d (429: %d, gap %s)  ETA ~%s",
+					100*done, min(next, to), nLogs, len(d.CreateLogs), len(d.Pairs), hs.Requests, hs.Throttled,
+					hs.Gap().Round(100*time.Millisecond), eta)
 			}
 		}
-		logs, err := hs.GetLogsFields(ctx, eth.LogFilter{FromBlock: from, ToBlock: snapN,
+		_, err := hs.GetLogsFields(ctx, eth.LogFilter{FromBlock: from, ToBlock: snapN,
 			Addresses: []string{morphoAddr}, Topics: [][]string{morphosync.DiscoverTopics}}, morphosync.DiscoverFields)
 		if err != nil {
+			if d.ToBlock > 0 {
+				if serr := d.Save(cachePath); serr == nil {
+					logf("      saved progress up to block %d in %s; rerun continues from there", d.ToBlock, cachePath)
+				}
+			}
 			return nil, nil, err
 		}
-		m, p := d.Add(logs)
 		d.ToBlock = snapN
 		if err := d.Save(cachePath); err != nil {
 			return nil, nil, fmt.Errorf("save cache: %w", err)
 		}
 		logf("      scanned %d logs: +%d markets, +%d pairs (%d HyperSync requests, %d throttled); saved %s",
-			len(logs), m, p, hs.Requests, hs.Throttled, cachePath)
+			nLogs, newM, newP, hs.Requests, hs.Throttled, cachePath)
 	}
 	pairs, err := d.Keys()
 	return d, pairs, err
