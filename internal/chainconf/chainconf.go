@@ -116,6 +116,15 @@ func (c *Config) RPCURL() (string, error) {
 	return fmt.Sprintf("https://%s.g.alchemy.com/v2/%s", c.RPC.AlchemyNetwork, key), nil
 }
 
+// WSURL is the websocket form of RPCURL (same key, same rules).
+func (c *Config) WSURL() (string, error) {
+	u, err := c.RPCURL()
+	if err != nil {
+		return "", err
+	}
+	return "wss://" + strings.TrimPrefix(u, "https://"), nil
+}
+
 // Redact replaces every secret this config refers to with "***".
 func (c *Config) Redact(s string) string {
 	for _, env := range []string{c.RPC.KeyEnv, c.HyperSync.TokenEnv} {
