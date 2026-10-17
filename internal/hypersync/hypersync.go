@@ -188,9 +188,10 @@ var errFatal = errors.New("hypersync")
 func (c *Client) post(ctx context.Context, q query) (*response, error) {
 	body, _ := json.Marshal(q)
 	var last error
+	var retryAfter time.Duration
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
 		if attempt > 0 {
-			wait := time.Duration(1<<min(attempt, 6)) * time.Second
+			wait := max(time.Duration(1<<min(attempt, 6))*time.Second, retryAfter)
 			c.Logf("      hypersync retry %d/%d in %s: %v", attempt, c.MaxRetries, wait, last)
 			select {
 			case <-ctx.Done():
@@ -221,7 +222,11 @@ func (c *Client) post(ctx context.Context, q query) (*response, error) {
 		case resp.StatusCode == 401 || resp.StatusCode == 403:
 			return nil, fmt.Errorf("%w: auth failed (http %d): check ENVIO_API_TOKEN", errFatal, resp.StatusCode)
 		case resp.StatusCode == 429 || resp.StatusCode >= 500:
-			last = fmt.Errorf("http %d", resp.StatusCode)
+			last = fmt.Errorf("http %d: %.200s", resp.StatusCode, raw)
+			retryAfter = 0
+			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+				retryAfter = min(time.Duration(s)*time.Second, 2*time.Minute)
+			}
 			continue
 		case resp.StatusCode != 200:
 			return nil, fmt.Errorf("%w: http %d: %.300s", errFatal, resp.StatusCode, raw)

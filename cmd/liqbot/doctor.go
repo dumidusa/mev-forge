@@ -235,7 +235,9 @@ func (d *doctor) checkHyperSync(ctx context.Context, rpcHead, window uint64) {
 	}
 	from, to := height-window, height
 	hs := hypersync.New(d.cfg.HyperSync.URL, token)
-	hs.MaxRetries = 2
+	// Free-tier tokens are rate-limited (http 429): keep the default retries
+	// with growing waits, and show each retry so a slow run is not silent.
+	hs.Logf = func(format string, a ...any) { fmt.Fprintln(os.Stderr, d.cfg.Redact(fmt.Sprintf(format, a...))) }
 	d.section(fmt.Sprintf("event topics, blocks %d..%d (%d blocks)", from, to, window))
 	d.topics(ctx, hs, "morpho", d.cfg.Addr("morpho_blue"), morpho.Events, from, to)
 	d.topics(ctx, hs, "aave", d.cfg.Addr("aave_v3_pool"), aave.Events, from, to)
