@@ -52,6 +52,8 @@ CLAUDE.md
 │     later: Euler/Fluid adapters, other chains, why the ETH arb scanner sees 5x more than bots take
 │
 └── 9. RULES FOR CHANGES
+      ALWAYS follow docs/ENGINEERING_GUIDELINES.md (low latency, exact math, safety), even if not asked
+      ALWAYS follow docs/DEFI_CONTRACT_GUIDELINES.md for every contract / protocol integration
       Verify every topic/selector with keccak before using it
       Add an offline test for every new adapter (hand-computed numbers)
       Never commit or push without asking; never print or store keys
