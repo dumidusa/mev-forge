@@ -15,7 +15,9 @@ func usage() {
   liqbot doctor [--config config/base.json] [--window 43200] [--watch 20s]
       read-only readiness check: env keys, RPC, HyperSync, contracts, event topics, latency
   liqbot heads [--duration 2m] [--poll 100ms] [--quiet]
-      follow new blocks (websocket + polling), handle reorgs/gaps, measure which is faster`)
+      follow new blocks (websocket + polling), handle reorgs/gaps, measure which is faster
+  liqbot positions [--duration 10m] [--drift 1m] [--sample 200]
+      every Morpho borrower: discover, exact snapshot, follow live, drift-check against chain`)
 	os.Exit(2)
 }
 
@@ -28,6 +30,8 @@ func main() {
 		os.Exit(cmdDoctor(os.Args[2:]))
 	case "heads":
 		os.Exit(cmdHeads(os.Args[2:]))
+	case "positions":
+		os.Exit(cmdPositions(os.Args[2:]))
 	default:
 		usage()
 	}

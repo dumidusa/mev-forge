@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"math/rand"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -467,4 +468,30 @@ func (c *Client) CallAt(ctx context.Context, to string, data []byte, block uint6
 		return nil, err
 	}
 	return ParseBytes(s)
+}
+
+// LogsByBlockHash returns the logs of one block (EIP-234 blockHash filter),
+// sorted by log index. Asking by hash, not number, can never mix two forks.
+func (c *Client) LogsByBlockHash(ctx context.Context, hash string, addresses []string) ([]Log, error) {
+	q := map[string]any{"blockHash": hash}
+	if len(addresses) > 0 {
+		q["address"] = addresses
+	}
+	var rl []rawLog
+	if err := c.Call(ctx, "eth_getLogs", []any{q}, &rl); err != nil {
+		return nil, err
+	}
+	out := make([]Log, 0, len(rl))
+	for _, r := range rl {
+		l, err := r.parse()
+		if err != nil {
+			return nil, err
+		}
+		if l.BlockHash != strings.ToLower(hash) {
+			return nil, fmt.Errorf("log from block %s in answer for %s", l.BlockHash, hash)
+		}
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LogIndex < out[j].LogIndex })
+	return out, nil
 }
