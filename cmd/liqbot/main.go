@@ -1,8 +1,8 @@
 // liqbot: the Base liquidation bot (Morpho Blue + Aave V3).
 //
-// Phase 0: only `doctor` exists. It proves the machine, keys, RPC, indexer,
+// `doctor` (Phase 0) proves the machine, keys, RPC, indexer,
 // contract addresses and event topics are ready before Week 1 code is built
-// on top of them. It never sends a transaction.
+// on top of them. `heads` (Week 1) follows new blocks. Nothing sends a transaction.
 package main
 
 import (
@@ -13,7 +13,9 @@ import (
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   liqbot doctor [--config config/base.json] [--window 43200] [--watch 20s]
-      read-only readiness check: env keys, RPC, HyperSync, contracts, event topics, latency`)
+      read-only readiness check: env keys, RPC, HyperSync, contracts, event topics, latency
+  liqbot heads [--duration 2m] [--poll 100ms] [--quiet]
+      follow new blocks (websocket + polling), handle reorgs/gaps, measure which is faster`)
 	os.Exit(2)
 }
 
@@ -24,6 +26,8 @@ func main() {
 	switch os.Args[1] {
 	case "doctor":
 		os.Exit(cmdDoctor(os.Args[2:]))
+	case "heads":
+		os.Exit(cmdHeads(os.Args[2:]))
 	default:
 		usage()
 	}
