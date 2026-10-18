@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor
+.PHONY: test build bench vet liqbot doctor research research-quick
 
 test:
 	go test ./... -count=1
@@ -17,3 +17,10 @@ liqbot:
 
 doctor: liqbot
 	./bin/liqbot doctor
+
+# research: one command, one log file (results/_runs/) to attach in chat
+research:
+	./tools/research_all.sh full
+
+research-quick:
+	./tools/research_all.sh quick

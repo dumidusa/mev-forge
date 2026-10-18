@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# One command for all Base research steps. Writes ONE log file to attach in chat.
+#
+#   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check
+#   make research-quick    fast: tests → Stage 2 (cbXRP, 100 liqs) → R2   (Stage 1 only if liqs.csv is missing)
+#
+# Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
+# Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
+set -u
+cd "$(dirname "$0")/.."
+
+MODE="${1:-full}"
+PY="${PYTHON:-python3}"
+STAMP="$(date +%Y-%m-%d_%H%M)"
+LOG_DIR="results/_runs"
+LOG="$LOG_DIR/${STAMP}_${MODE}.log"
+LIQS="results/04-stage1-lending/base/liqs.csv"
+mkdir -p "$LOG_DIR"
+
+declare -a NAMES=() STATUS=()
+say() { echo "$*" | tee -a "$LOG"; }
+
+run() {   # run <name> <command...>
+  local name="$1"; shift
+  say ""
+  say "════════ $name ════════  $(date +%H:%M:%S)"
+  if "$@" 2>&1 | tee -a "$LOG"; then
+    if [ "${PIPESTATUS[0]}" -eq 0 ]; then NAMES+=("$name"); STATUS+=("OK"); return 0; fi
+  fi
+  NAMES+=("$name"); STATUS+=("FAIL"); return 1
+}
+
+skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
+
+say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
+for k in ALCHEMY_KEY ENVIO_API_TOKEN; do
+  if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
+done
+
+# 1. offline tests (fast, no network) - stop here if any fail
+ok=1
+for t in tools/test_*.py; do
+  run "test $(basename "$t")" "$PY" "$t" || ok=0
+done
+if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; fi
+
+if [ "$ok" -eq 1 ]; then
+  # 2. Stage 1 (only if needed)
+  fresh=0
+  if [ -f "$LIQS" ] && [ -n "$(find "$LIQS" -mmin -1440 2>/dev/null)" ]; then fresh=1; fi
+  if [ "${FORCE:-0}" = "1" ] || [ ! -f "$LIQS" ] || { [ "$MODE" = "full" ] && [ "$fresh" -eq 0 ]; }; then
+    run "Stage 1 (Base, 90 days)" "$PY" tools/liq_stage1.py --chains base --days 90
+  else
+    skip "Stage 1 (Base, 90 days)" "liqs.csv is recent; FORCE=1 to rerun"
+  fi
+
+  # 3. Stage 2 (net after selling collateral)
+  if run "Stage 2 quoter check" "$PY" tools/liq_net_stage2.py --check; then
+    if [ "$MODE" = "quick" ]; then
+      run "Stage 2 net (cbXRP, 100 liqs)" "$PY" tools/liq_net_stage2.py --pairs cbXRP/USDC --max-liqs 100
+    else
+      run "Stage 2 net (top 5 pairs)" "$PY" tools/liq_net_stage2.py
+    fi
+  else
+    skip "Stage 2 net" "quoter check failed"
+  fi
+
+  # 4. R2 oracle check
+  run "R2 oracle check (top 8 markets, 30 days)" "$PY" tools/market_oracle_check.py
+fi
+
+say ""
+say "════════ SUMMARY ════════"
+for i in "${!NAMES[@]}"; do say "$(printf '  %-45s %s' "${NAMES[$i]}" "${STATUS[$i]}")"; done
+say ""
+say "Reports:  results/04-stage1-lending/base/report.txt · results/07-stage2-net/stage2_report.txt"
+say "          results/08-market-checks/oracle_report.txt"
+say "Attach this ONE file in chat:  $LOG"

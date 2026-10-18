@@ -2,6 +2,7 @@
 
 Status: ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (waiting for a gate)
 Every step = **write → run → look at the output together → next**. Rules: CLAUDE.md + docs/*_GUIDELINES.md.
+All research scripts in one go: **`make research`** (or `make research-quick`) → attach the one log file from `results/_runs/`.
 
 ```text
 Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
@@ -28,7 +29,7 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | ID | Question | Status | Output |
 |---|---|---|---|
 | R1 | **Net profit after selling collateral** (Stage 2) | ✅ 82% kept (top 5); Base net est. you ≈ $17k | `results/07-stage2-net/` |
-| R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | 🟡 script ready: `tools/market_oracle_check.py` | `results/08-market-checks/` |
+| R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | ✅ all Chainlink PUSH, no SVR; JitoSOL custom | `results/08-market-checks/` |
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
 | R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |

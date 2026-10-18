@@ -23,6 +23,8 @@ CLAUDE.md
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
 │        test_liq_net_stage2.py; test_market_oracle_check.py
+│     make research / make research-quick   ALL research steps in one go → ONE log in results/_runs/ to attach
+│        (Dumidu does not want to run scripts one by one: add every new research script to tools/research_all.sh)
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
 │
@@ -39,6 +41,8 @@ CLAUDE.md
 │        → Base ≈ $17k/month NET (no bid cost yet)
 │        other lines above are still GROSS
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
+│     R2 ✅ (results/08): all top Morpho markets on Base = Chainlink PUSH, no SVR auction → speed race holds
+│        oracle steps: alts ~0.5%, ETH/cbETH ~0.15% (W6.2 triggers) · JitoSOL = custom oracle (check by hand)
 │
 ├── 6. DECISION RULES
 │     PRIORITY (where to spend EXTRA work, not what the bot may take — see RULE 1):
@@ -65,7 +69,7 @@ CLAUDE.md
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
 │     Week 5 executor + safety · Week 6+ live tiny money · HyperEVM (chain #2, right after Week 6)
 │     · Scale · Modules (NFT, Solana) after the gate
-│     Research R1–R8 run next to the weeks (R1 ✅ done; R8 = monthly concentration report)
+│     Research R1–R8 run next to the weeks (R1 ✅ R2 ✅; R8 = monthly concentration report)
 │
 │     When Dumidu types a SHORTCUT, do this:
 │       "week N" / "phase N" / an ID like "W2.3" or "R2"

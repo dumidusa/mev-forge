@@ -12,7 +12,7 @@ Numbers are per 30 days unless written otherwise.
 | 05 | [Backrun](05-backrun/) | Buy the collateral liquidators dump on DEX | $239k/year, but $200k came from 2 crash months; **~$0 now** | ❌ not a strategy |
 | 06 | [L2 arbitrage](06-l2-arbitrage/) | Realized DEX arbitrage on Base, Arbitrum, Optimism (1 day each) | Pie (all bots) Base $123k · OP $26k · ARB $19k. Median arb **$0.00**, many bots lose money after spam. Realistic for you **~$3–8k** | ❌ not now |
 | 07 | [Stage 2 net](07-stage2-net/) | Net profit after selling the collateral on a DEX (Base, top 5 Morpho pairs) | **82% of gross kept** (cbXRP 86%, WETH 97%, SOL 88%; cbLTC 32%, cbDOGE 49%). Base NET est. you **≈ $17k** | ✅ plan holds, now NET |
-| 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | ⏳ not run yet | decides where speed still wins |
+| 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | **All 7 Chainlink markets = PUSH** (0 SVR updates, 0% same-tx liqs); JitoSOL custom oracle | ✅ speed race, plan holds |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
 
 ## Where we are
@@ -37,7 +37,7 @@ L2 DEX arbitrage is not worth a bot of its own now.
 
 ## Next
 Full plan with checkboxes: **[`docs/ROADMAP.md`](../docs/ROADMAP.md)**.
-Now: **R2** SVR / oracle type of the cbXRP, SOL, WETH markets · **W1.4** stage timestamps · then **Week 2**.
+Now: **W1.4** stage timestamps · then **Week 2** (oracle tracker, sorted index, detector). Research in one command: `make research`.
 
 ## How to read numbers
 | Label | Means |
