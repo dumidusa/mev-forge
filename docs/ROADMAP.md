@@ -1,0 +1,98 @@
+# ROADMAP — type the step name in chat ("week 2", "R1", "next") and Claude does that step
+
+Status: ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (waiting for a gate)
+Every step = **write → run → look at the output together → next**. Rules: CLAUDE.md + docs/*_GUIDELINES.md.
+
+```text
+Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► Scale ⬜ ─► Modules ⛔
+   doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   HyperEVM     NFT, Solana
+                                ▲
+        Research R1–R6 run next to the weeks (they decide WHAT to build)
+```
+
+---
+
+## Phase 0 — ready to build ✅
+`liqbot doctor` passes: keys, RPC, contracts, topics, latency baseline. Details: `docs/PHASE0.md`.
+
+## Week 1 — bot core 🟡
+**Goal:** follow Base blocks, keep every borrower position exact.
+- [x] W1.1 follow heads (websocket + poll), reorg undo — `internal/chain`
+- [x] W1.2 Morpho positions: discover → snapshot → follow → drift proof — `liqbot positions`
+- [ ] W1.3 **Aave V3 positions** on Base (same 4 steps; scaled balances × index)
+- [ ] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit)
+
+**Done when:** `liqbot positions` follows Morpho + Aave for 1 hour with 0 drift mismatches.
+
+## Research (run next to the weeks) — decides what is worth building
+| ID | Question | Status | Output |
+|---|---|---|---|
+| R1 | **Net profit after selling collateral** (Stage 2) | 🟡 running | `results/07-stage2-net/` |
+| R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | ⬜ | small script → `results/08-market-checks/` |
+| R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
+| R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
+| R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |
+| R6 | **P(win) vs priority fee** from winners' txs (bid model) | ⬜ | from deep_liqs.csv |
+| R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
+
+**Rule after R1:** update "est. you" in `results/README.md` with **net/gross**; drop markets below the decision rules.
+
+## Week 2 — detect liquidatable positions live (log only, no tx) ⬜
+**Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
+- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory
+- [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan)
+- [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)}
+- [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors
+- [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd)
+- [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner?
+
+**Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
+
+## Week 3 — dry-run on a fork ⬜
+**Goal:** prove the full money path without sending real txs.
+- [ ] W3.1 fork Base at a real past liquidation block (anvil)
+- [ ] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth**
+- [ ] W3.3 replay ≥ 20 past liquidations: our net vs the winner's
+- [ ] W3.4 measure: oracle update → decision → tx built (target p95 in ms)
+
+**Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
+
+## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
+- [ ] W4.1 Foundry project + fork test that reads a Morpho position
+- [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed)
+- [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
+- [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
+- [ ] W4.5 Aave path with flash loan
+- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
+
+**Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
+
+## Week 5 — executor + safety ⬜
+- [ ] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints
+- [ ] W5.2 bid rule from R5/R6 (priority fee), L1 data fee in profit math
+- [ ] W5.3 limits: max size, max gas/day, max loss/day; **kill switch** (N reverts in a row)
+- [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
+- [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
+- [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
+
+**Done when:** dry-run mode on the server for 1 week, alerts fire in tests, kill switch tested.
+
+## Week 6+ — live with tiny money ⬜
+- [ ] W6.1 tiny caps, one market; every lost race → compare with winner (block, tx index, fee)
+- [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx
+- [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
+- [ ] W6.4 raise caps only after 2+ clean weeks
+
+## Scale ⬜
+- [ ] S1 HyperEVM (same adapters, new config)
+- [ ] S2 **collateral exit edge**: hold / unwind off-DEX, with inventory + loss limits (only if R4 says yes)
+- [ ] S3 more chains / protocols from Stage 1 (re-run monthly)
+
+## Modules ⛔ gate: core earns a few $k/month for 2–3 months in a row
+- [ ] M1 NFT module (EVM: Sudoswap arb, listing→bid arb) — plan in the "NFT MEV Plan" doc
+- [ ] M2 Solana memecoin module (cross-pool, multi-hop, backrun, curve vs pool) — needs a Solana chain adapter
+- [ ] M3 Rust hot path — only if pprof proves Go is the bottleneck
+
+## Always on (alpha pipeline)
+- Weekly: Aave / Morpho / Base / Chainlink (SVR) governance + announcements → anything that changes our markets?
+- Monthly: re-run Stage 1 + Stage 2 → markets growing or dying?

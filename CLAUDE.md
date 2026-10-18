@@ -15,6 +15,7 @@ CLAUDE.md
 │     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
+│     docs/ROADMAP.md          THE PLAN: phases, weeks, research steps, checkboxes (shortcuts: section 8)
 │     docs/                    design notes (docs/old/ = early plans)
 │
 ├── 4. HOW TO RUN / TEST
@@ -32,6 +33,7 @@ CLAUDE.md
 │     L2 DEX arb (1 day each): pie Base $123k · Optimism $26k · Arbitrum $19k (all bots)
 │        our share ~$3–8k total; median arb $0.00; many bots lose money after spam → ❌ later
 │     Total measured ≈ $39–57k/month (ESTIMATED) ≈ about half of the target
+│     ⚠️ all of the above is GROSS. Stage 2 (R1, results/07-stage2-net) gives net/gross → update these numbers
 │
 ├── 6. DECISION RULES
 │     per market: est. capture ≥ $2k/mo ✅ · $500–2k ⚠️ · < $500 ❌
@@ -44,16 +46,50 @@ CLAUDE.md
 │     Rust later only for a hot path (arb route search), only if measured too slow
 │     L2 DEX arb: not now (small pie, crowded). Maybe later as an add-on to the bot core
 │
-├── 8. NEXT STEPS (in order)
-│     Week 1  bot core: follow new Base blocks, keep a list of borrower positions (Morpho + Aave)
-│     Week 2  find liquidatable positions live, log only (no trading)
-│     Week 3  simulate liquidation + collateral sale on a fork (dry-run)
-│     Week 4  contract: flash loan → liquidate → swap → repay (Foundry, fork/testnet)
-│     Week 5+ live with tiny money; compare with what rival bots took
-│     measure latency from week 1: oracle update → we see it → our tx would land
-│     later: Euler/Fluid adapters, other chains, why the ETH arb scanner sees 5x more than bots take
+├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)
+│     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
+│     Week 5 executor + safety · Week 6+ live tiny money · Scale · Modules (NFT, Solana) after the gate
+│     Research R1–R7 run next to the weeks (R1 = Stage 2 net, running now)
 │
-└── 9. RULES FOR CHANGES
+│     When Dumidu types a SHORTCUT, do this:
+│       "week N" / "phase N" / an ID like "W2.3" or "R2"
+│                 → read docs/ROADMAP.md, find that step, check what already exists in the repo,
+│                   then start the FIRST unchecked item: small step → he runs it → read output together
+│       "next"    → the first unchecked item in the current week (or the research step it depends on)
+│       "status"  → short table: done / in progress / next 3, from ROADMAP.md + git log
+│       "done"    → tick the finished item in ROADMAP.md (ask before commit/push), say what is next
+│       "explain X" → simple diagram + example for X, at the level the code needs right now
+│       "review"  → check the last change against the guidelines checklist and LESSONS below
+│     Each answer ends with ONE line: "Next: <ID> <what>"
+│
+├── 9. LESSONS (2026-10-19) — apply even if not asked
+│   RESEARCH
+│     Every $ number says GROSS or NET. Net = bonus − collateral sale (DEX @ block) − gas − bid
+│     "est. you" = target AFTER tuning; month 1–2 expect $0 or negative
+│     Ask "how much would MY bot win?" → P(win) vs bid, latency, failed attempts (not only "what existed")
+│     Report median + p10/p90, not only averages (heavy tails, crash waves)
+│     Flag concentration: one market or one month > 50% of a number → say so
+│     Before building for a protocol/market CHECK: OEV auction? (Chainlink SVR on Aave Base since 2026-03 →
+│        bidding game, not speed) · oracle push or pull? · collateral exit: DEX depth or hold/off-DEX?
+│     Chain ordering changes (Base Flashblocks, Arbitrum Timeboost): re-verify from official docs, never assume
+│   ALGORITHMS (edge = doing less work, not a faster language)
+│     Event-driven + dependency index · positions sorted by liquidation price (range lookup, no full scan)
+│     Oracle anticipation (near Chainlink threshold → pre-built, pre-signed tx) · size to DEX depth (concave)
+│     Two-stage check: float pre-filter → exact uint256 on survivors · Rust only after pprof proves Go is slow
+│   STRATEGY
+│     Money levers in order: size to depth · oracle anticipation · collateral exit · new-market watcher ·
+│        more chains with the same adapters
+│     Prefer niches big teams ignore ($2–5k/month markets) over head-on races with top bots
+│     Never sandwich or front-run users. Liquidations, backruns, arbitrage only
+│   ARCHITECTURE
+│     Core engine chain-agnostic; each chain = a Go interface adapter (EVM now, Solana later)
+│     Modules only after the gate (core earns a few $k/month for 2–3 months): NFT (EVM) → Solana memecoin
+│   ALPHA
+│     Weekly governance check (Aave, Morpho, Base, Chainlink); monthly re-run Stage 1 + 2. Edges die → keep a next one
+│   HONESTY
+│     Weak plan or number → say it directly with data, no hype. Correct earlier answers when new data shows they were wrong
+│
+└── 10. RULES FOR CHANGES
       ALWAYS follow docs/ENGINEERING_GUIDELINES.md (low latency, exact math, safety), even if not asked
       ALWAYS follow docs/DEFI_CONTRACT_GUIDELINES.md for every contract / protocol integration
       Verify every topic/selector with keccak before using it

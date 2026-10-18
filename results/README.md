@@ -33,10 +33,8 @@ Build the **Base liquidation bot first, in Go**, and learn DeFi while building i
 L2 DEX arbitrage is not worth a bot of its own now.
 
 ## Next
-1. Week 1: bot core — follow new Base blocks, keep borrower positions (Morpho + Aave)
-2. Week 2: find liquidatable positions live (log only)
-3. Week 3: dry-run liquidation + collateral sale on a fork
-4. Week 4: flash-loan liquidation contract (Foundry) · Week 5+: live with tiny money
+Full plan with checkboxes: **[`docs/ROADMAP.md`](../docs/ROADMAP.md)**.
+Now: **R1** Stage 2 net (study 07) → update the numbers above with net/gross · **W1.3** Aave positions.
 
 ## How to read numbers
 | Label | Means |
