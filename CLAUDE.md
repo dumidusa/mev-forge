@@ -33,12 +33,18 @@ CLAUDE.md
 │     L2 DEX arb (1 day each): pie Base $123k · Optimism $26k · Arbitrum $19k (all bots)
 │        our share ~$3–8k total; median arb $0.00; many bots lose money after spam → ❌ later
 │     Total measured ≈ $39–57k/month (ESTIMATED) ≈ about half of the target
-│     ⚠️ all of the above is GROSS. Stage 2 (R1, results/07-stage2-net) gives net/gross → update these numbers
+│     Stage 2 (R1 ✅, results/07-stage2-net): 82% of gross survives selling the collateral (top 5 Base pairs)
+│        cbXRP 86% · WETH 97% · SOL 88% · cbLTC 32% ❌ · cbDOGE 49% ❌ → Base ≈ $17k/month NET (no bid cost yet)
+│        other lines above are still GROSS
+│     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │
 ├── 6. DECISION RULES
 │     per market: est. capture ≥ $2k/mo ✅ · $500–2k ⚠️ · < $500 ❌
 │     skip if leader > 80% or collateral can't be sold
 │     exclude any number whose oracle price does not match DefiLlama (mock tokens)
+│     use NET (Stage 2) for every market decision; skip markets that keep < 50% of gross after the sale
+│     once live: no single chain > 60% of NET income → add the next chain (HyperEVM first)
+│     stop rule: a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
 │
 ├── 7. DECISIONS (2026-10-13)
 │     Build the Base LIQUIDATION BOT first, in Go (we learn DeFi while building)
@@ -48,8 +54,9 @@ CLAUDE.md
 │
 ├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
-│     Week 5 executor + safety · Week 6+ live tiny money · Scale · Modules (NFT, Solana) after the gate
-│     Research R1–R7 run next to the weeks (R1 = Stage 2 net, running now)
+│     Week 5 executor + safety · Week 6+ live tiny money · HyperEVM (chain #2, right after Week 6)
+│     · Scale · Modules (NFT, Solana) after the gate
+│     Research R1–R8 run next to the weeks (R1 ✅ done; R8 = monthly concentration report)
 │
 │     When Dumidu types a SHORTCUT, do this:
 │       "week N" / "phase N" / an ID like "W2.3" or "R2"
@@ -81,6 +88,10 @@ CLAUDE.md
 │        more chains with the same adapters
 │     Prefer niches big teams ignore ($2–5k/month markets) over head-on races with top bots
 │     Never sandwich or front-run users. Liquidations, backruns, arbitrage only
+│   RISK (single chain / protocol / market)
+│     Rules can change any time: OEV auction on Morpho oracles, Base ordering, curator LLTV / market changes,
+│        calm markets, more bots. We cannot remove this risk, only survive it:
+│        portable core (adapters) · 2–3 chains early · rule-change alerts (W2.7) · R8 monthly · low fixed costs
 │   ARCHITECTURE
 │     Core engine chain-agnostic; each chain = a Go interface adapter (EVM now, Solana later)
 │     Modules only after the gate (core earns a few $k/month for 2–3 months): NFT (EVM) → Solana memecoin

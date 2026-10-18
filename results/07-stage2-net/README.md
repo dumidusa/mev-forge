@@ -18,7 +18,33 @@ python3 tools/liq_net_stage2.py                                      # top 5 Bas
 Input: Stage 1 `liqs.csv` (Base rows, Morpho + Aave). DEXes: Uniswap V3, Aerodrome Slipstream (3 deployments),
 Aerodrome V2; direct and 2-hop routes via WETH / USDC.
 
-**RESULT:** ⏳ not run yet.
+**RESULT** (2026-07-20 .. 2026-10-18, 89 days, per 30 days, all bots together; liqs with bonus ≥ $25)
+
+| Pair (Morpho) | Gross EXACT | **Net, best size** | Kept | DEX disc. median / p90 | Verdict |
+|---|---|---|---|---|---|
+| cbXRP/USDC | $209.8k | **$180.2k** | **86%** | 0.2% / 1.1% | ✅ main |
+| WETH/USDC | $26.9k | $26.2k | 97% | 0.0% / 0.2% | ✅ |
+| SOL/USDC | $23.0k | $20.3k | 88% | 0.2% / 0.6% | ✅ |
+| cbLTC/USDC | $18.9k | $6.1k | **32%** | 0.9% / **57%** | ❌ thin DEX |
+| cbDOGE/USDC | $10.1k | $4.9k | **49%** | 2.0% / 18% | ❌ thin DEX |
+| **Total** | **$288.7k** | **$237.7k** | **82%** | | |
+
+```text
+NET est. you (Base) = Stage 1 est. you x kept          [ESTIMATED]
+  cbXRP $13.4k x 0.86 = $11.5k · SOL $1.5k x 0.88 = $1.3k · WETH $0.8k x 0.97 = $0.8k
+  cbLTC + cbDOGE ~$0.6k · other Base markets $3.9k x ~0.82 (ASSUMED) = $3.2k
+  → Base ≈ $17k / month NET (gas included, priority-fee bidding NOT yet: R6)
+```
+
+- The earlier "cbXRP sells 5–10% below oracle" (study 02/05) was **oracle lag**, not DEX depth: median DEX loss is 0.2%.
+- **Concentration:** cbXRP ≈ 2/3 of Base net; October ≈ half of it.
+- **hold** (sell later) looked good (cbLTC +$25k/30d at 1 day) but that is one crash + **rebound**; WETH 1 h hold
+  **lost** $5.8k/30d. Price risk, not an edge yet → R4.
+- SOL Aug kept 172%: DEX above a lagging oracle (lag works both ways).
+- Partial size helped only a few liqs (cbXRP 9 of 788): pools are deep enough for most.
+
+**VERDICT:** ✅ Base liquidation bot stays the plan, now with a NET number. Markets: cbXRP, SOL, WETH. Skip cbLTC / cbDOGE
+unless R4 finds a safe exit. Single-chain risk → HyperEVM right after Week 6 (ROADMAP).
 
 **TRUST**
 - ✅ Gross bonus: EXACT (Stage 1). DEX quotes: OBSERVED (quoter contracts at that block = real swap math).

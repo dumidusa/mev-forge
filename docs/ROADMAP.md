@@ -4,10 +4,10 @@ Status: ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (waiting 
 Every step = **write → run → look at the output together → next**. Rules: CLAUDE.md + docs/*_GUIDELINES.md.
 
 ```text
-Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► Scale ⬜ ─► Modules ⛔
-   doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   HyperEVM     NFT, Solana
+Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► Scale ⬜ ─► Modules ⛔
+   doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     more chains  NFT, Solana
                                 ▲
-        Research R1–R6 run next to the weeks (they decide WHAT to build)
+        Research R1–R8 run next to the weeks (they decide WHAT to build)
 ```
 
 ---
@@ -19,7 +19,7 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 **Goal:** follow Base blocks, keep every borrower position exact.
 - [x] W1.1 follow heads (websocket + poll), reorg undo — `internal/chain`
 - [x] W1.2 Morpho positions: discover → snapshot → follow → drift proof — `liqbot positions`
-- [ ] W1.3 **Aave V3 positions** on Base (same 4 steps; scaled balances × index)
+- [x] W1.3 **Aave V3 positions** on Base (same 4 steps; scaled balances × index) — PR #4
 - [ ] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit)
 
 **Done when:** `liqbot positions` follows Morpho + Aave for 1 hour with 0 drift mismatches.
@@ -27,15 +27,17 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 ## Research (run next to the weeks) — decides what is worth building
 | ID | Question | Status | Output |
 |---|---|---|---|
-| R1 | **Net profit after selling collateral** (Stage 2) | 🟡 running | `results/07-stage2-net/` |
+| R1 | **Net profit after selling collateral** (Stage 2) | ✅ 82% kept (top 5); Base net est. you ≈ $17k | `results/07-stage2-net/` |
 | R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | ⬜ | small script → `results/08-market-checks/` |
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
 | R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |
 | R6 | **P(win) vs priority fee** from winners' txs (bid model) | ⬜ | from deep_liqs.csv |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
+| R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
 
-**Rule after R1:** update "est. you" in `results/README.md` with **net/gross**; drop markets below the decision rules.
+**After R1 (done 2026-10-19):** build for cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE ❌ for now (thin DEX: 32% / 49% kept)
+unless R4 proves a safe exit. "hold" looked good only because of one crash + rebound → R4 decides, not R1.
 
 ## Week 2 — detect liquidatable positions live (log only, no tx) ⬜
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
@@ -45,6 +47,7 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 - [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors
 - [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd)
 - [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner?
+- [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk)
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
 
@@ -83,8 +86,11 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 - [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
 - [ ] W6.4 raise caps only after 2+ clean weeks
 
+## HyperEVM — chain #2, right after Week 6 ⬜   (diversify early: one chain is the biggest risk)
+- [ ] S1 HyperEVM: same adapters, new config → dry-run 1 week → live tiny $
+- [ ] S1.1 target: no single chain > 60% of NET income (decision rule in CLAUDE.md)
+
 ## Scale ⬜
-- [ ] S1 HyperEVM (same adapters, new config)
 - [ ] S2 **collateral exit edge**: hold / unwind off-DEX, with inventory + loss limits (only if R4 says yes)
 - [ ] S3 more chains / protocols from Stage 1 (re-run monthly)
 
@@ -95,4 +101,4 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 
 ## Always on (alpha pipeline)
 - Weekly: Aave / Morpho / Base / Chainlink (SVR) governance + announcements → anything that changes our markets?
-- Monthly: re-run Stage 1 + Stage 2 → markets growing or dying?
+- Monthly: R8 (Stage 1 + 2 on every live / candidate chain) → markets growing or dying? any chain > 60%?
