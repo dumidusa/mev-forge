@@ -22,6 +22,7 @@ CLAUDE.md
 │     go build -o bin/mevsim ./cmd/mevsim && go test ./...
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
+│        test_liq_net_stage2.py; test_market_oracle_check.py
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
 │
