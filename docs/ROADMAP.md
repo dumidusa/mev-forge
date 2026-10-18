@@ -36,8 +36,8 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
 
-**After R1 (done 2026-10-19):** build for cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE ❌ for now (thin DEX: 32% / 49% kept)
-unless R4 proves a safe exit. "hold" looked good only because of one crash + rebound → R4 decides, not R1.
+**After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
+work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.
 
 ## Week 2 — detect liquidatable positions live (log only, no tx) ⬜
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.

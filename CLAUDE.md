@@ -34,7 +34,8 @@ CLAUDE.md
 │        our share ~$3–8k total; median arb $0.00; many bots lose money after spam → ❌ later
 │     Total measured ≈ $39–57k/month (ESTIMATED) ≈ about half of the target
 │     Stage 2 (R1 ✅, results/07-stage2-net): 82% of gross survives selling the collateral (top 5 Base pairs)
-│        cbXRP 86% · WETH 97% · SOL 88% · cbLTC 32% ❌ · cbDOGE 49% ❌ → Base ≈ $17k/month NET (no bid cost yet)
+│        cbXRP 86% · WETH 97% · SOL 88% · cbLTC 32% · cbDOGE 49% (thin DEX: per-liq check, no extra work)
+│        → Base ≈ $17k/month NET (no bid cost yet)
 │        other lines above are still GROSS
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │
@@ -42,9 +43,11 @@ CLAUDE.md
 │     per market: est. capture ≥ $2k/mo ✅ · $500–2k ⚠️ · < $500 ❌
 │     skip if leader > 80% or collateral can't be sold
 │     exclude any number whose oracle price does not match DefiLlama (mock tokens)
-│     use NET (Stage 2) for every market decision; skip markets that keep < 50% of gross after the sale
-│     once live: no single chain > 60% of NET income → add the next chain (HyperEVM first)
-│     stop rule: a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
+│     RULE 1  every liquidation is checked alone: net > minProfit → do it (best size), else skip that one
+│             every market on an adapter we already have is included (cbLTC, cbDOGE too)
+│             a market that keeps < 50% of gross after the sale gets NO extra work (no special code/infra)
+│     RULE 2  once live: no single chain > 60% of NET income → add the next chain (HyperEVM first)
+│     RULE 3  a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
 │
 ├── 7. DECISIONS (2026-10-13)
 │     Build the Base LIQUIDATION BOT first, in Go (we learn DeFi while building)

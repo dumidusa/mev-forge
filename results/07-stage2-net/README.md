@@ -25,8 +25,8 @@ Aerodrome V2; direct and 2-hop routes via WETH / USDC.
 | cbXRP/USDC | $209.8k | **$180.2k** | **86%** | 0.2% / 1.1% | ✅ main |
 | WETH/USDC | $26.9k | $26.2k | 97% | 0.0% / 0.2% | ✅ |
 | SOL/USDC | $23.0k | $20.3k | 88% | 0.2% / 0.6% | ✅ |
-| cbLTC/USDC | $18.9k | $6.1k | **32%** | 0.9% / **57%** | ❌ thin DEX |
-| cbDOGE/USDC | $10.1k | $4.9k | **49%** | 2.0% / 18% | ❌ thin DEX |
+| cbLTC/USDC | $18.9k | $6.1k | **32%** | 0.9% / **57%** | ⚠️ include, strict per-liq check |
+| cbDOGE/USDC | $10.1k | $4.9k | **49%** | 2.0% / 18% | ⚠️ include, strict per-liq check |
 | **Total** | **$288.7k** | **$237.7k** | **82%** | | |
 
 ```text
@@ -43,8 +43,8 @@ NET est. you (Base) = Stage 1 est. you x kept          [ESTIMATED]
 - SOL Aug kept 172%: DEX above a lagging oracle (lag works both ways).
 - Partial size helped only a few liqs (cbXRP 9 of 788): pools are deep enough for most.
 
-**VERDICT:** ✅ Base liquidation bot stays the plan, now with a NET number. Markets: cbXRP, SOL, WETH. Skip cbLTC / cbDOGE
-unless R4 finds a safe exit. Single-chain risk → HyperEVM right after Week 6 (ROADMAP).
+**VERDICT:** ✅ Base liquidation bot stays the plan, now with a NET number. Focus: cbXRP, SOL, WETH. cbLTC / cbDOGE are
+included (same code) but every liquidation must pass a net check: selling all of it blindly loses money (cbLTC −$42k/30d). Single-chain risk → HyperEVM right after Week 6 (ROADMAP).
 
 **TRUST**
 - ✅ Gross bonus: EXACT (Stage 1). DEX quotes: OBSERVED (quoter contracts at that block = real swap math).
