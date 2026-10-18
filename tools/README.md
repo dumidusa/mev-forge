@@ -15,6 +15,7 @@ Outputs go to `results/<study>/` (each script has `--out-dir`); see `results/REA
 | `backrun_study.py` | Buying the collateral liquidators dump on DEX (oracle-free dump impact) | `ENVIO_API_TOKEN` | `results/05-backrun/` |
 | `arb_bribes.py` | What ETH arb bots really pay builders (BigQuery traces) | BigQuery | `results/01-eth-v2-arbitrage/` |
 | `base_morpho_deep.py` | 1 year: months, waves, how winners win (speed after oracle update) | `ALCHEMY_KEY` (archive), `ENVIO_API_TOKEN` | `results/02-base-morpho-deep/` |
+| **`liq_net_stage2.py`** | **Stage 2: NET profit after selling the collateral on a DEX (quoter @ block − 1), best partial size, sell-later; corrects Stage 1 with net/gross** | `ALCHEMY_KEY` (archive) + Stage 1 `liqs.csv` | `results/07-stage2-net/` |
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
@@ -27,6 +28,9 @@ python3 tools/test_liq_stage1.py                              # offline tests
 python3 tools/l2_arb_scan.py --chains base --days 1       # L2 arbitrage (1 day sample)
 python3 tools/test_l2_arb_scan.py                         # offline tests
 python3 tools/liq_stage1.py --chains hyperevm,monad --days 90   # newer chains
+python3 tools/liq_net_stage2.py --check                   # Stage 2: do all DEX quoters answer?
+python3 tools/liq_net_stage2.py --pairs cbXRP/USDC --max-liqs 100   # quick look
+python3 tools/test_liq_net_stage2.py                      # offline tests
 ```
 
 Labels in every report: **OBSERVED** (on-chain), **EXACT** (oracle price at that block),

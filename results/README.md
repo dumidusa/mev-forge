@@ -11,6 +11,7 @@ Numbers are per 30 days unless written otherwise.
 | 04 | [Stage 1 lending](04-stage1-lending/) | 6 lending protocols × 24 chains, exact bonus | Realistic for you **~$28–34k**: **Base ~$17.5k**, HyperEVM ~$3k; Euler/Fluid and most new chains ~$0 | ✅ main strategy |
 | 05 | [Backrun](05-backrun/) | Buy the collateral liquidators dump on DEX | $239k/year, but $200k came from 2 crash months; **~$0 now** | ❌ not a strategy |
 | 06 | [L2 arbitrage](06-l2-arbitrage/) | Realized DEX arbitrage on Base, Arbitrum, Optimism (1 day each) | Pie (all bots) Base $123k · OP $26k · ARB $19k. Median arb **$0.00**, many bots lose money after spam. Realistic for you **~$3–8k** | ❌ not now |
+| 07 | [Stage 2 net](07-stage2-net/) | Net profit after selling the collateral on a DEX (Base) | ⏳ not run yet | decides the real Base number |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
 
 ## Where we are
