@@ -2,7 +2,8 @@
 //
 // `doctor` (Phase 0) proves the machine, keys, RPC, indexer,
 // contract addresses and event topics are ready before Week 1 code is built
-// on top of them. `heads` (Week 1) follows new blocks. Nothing sends a transaction.
+// on top of them. `heads` (Week 1) follows new blocks; `positions` keeps
+// every Morpho + Aave borrower exact, live. Nothing sends a transaction.
 package main
 
 import (
@@ -16,8 +17,8 @@ func usage() {
       read-only readiness check: env keys, RPC, HyperSync, contracts, event topics, latency
   liqbot heads [--duration 2m] [--poll 100ms] [--quiet]
       follow new blocks (websocket + polling), handle reorgs/gaps, measure which is faster
-  liqbot positions [--duration 10m] [--drift 1m] [--sample 200]
-      every Morpho borrower: discover, exact snapshot, follow live, drift-check against chain`)
+  liqbot positions [--protocols morpho,aave] [--duration 10m] [--drift 1m] [--sample 200] [--aave-sample 100]
+      every Morpho + Aave borrower: discover, exact snapshot, follow live, drift-check against chain`)
 	os.Exit(2)
 }
 

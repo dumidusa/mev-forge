@@ -23,6 +23,17 @@ const (
 	SigUserEModeSet                    = "UserEModeSet(address,uint8)"
 )
 
+// Other logs the position tracker reads (not in Events, so `doctor` does
+// not expect them every day). DeficitCreated is from aave-v3-origin v3.3+
+// IPool.sol; Transfer is emitted by aTokens / variable debt tokens on every
+// mint, burn and transfer (ScaledBalanceTokenBase.sol, AToken.sol);
+// Upgraded is the proxy event (OpenZeppelin BaseUpgradeabilityProxy).
+const (
+	SigDeficitCreated = "DeficitCreated(address,address,uint256)"
+	SigTransfer       = "Transfer(address,address,uint256)"
+	SigUpgraded       = "Upgraded(address)"
+)
+
 // View functions used to cross-check config addresses on chain.
 const (
 	SigGetPool        = "getPool()"        // PoolAddressesProvider
@@ -39,6 +50,9 @@ var (
 	TopicReserveUsedAsCollateralEnabled  = topic(SigReserveUsedAsCollateralEnabled)
 	TopicReserveUsedAsCollateralDisabled = topic(SigReserveUsedAsCollateralDisabled)
 	TopicUserEModeSet                    = topic(SigUserEModeSet)
+	TopicDeficitCreated                  = topic(SigDeficitCreated)
+	TopicTransfer                        = topic(SigTransfer)
+	TopicUpgraded                        = topic(SigUpgraded)
 
 	SelectorGetPool        = selector(SigGetPool)
 	SelectorGetPriceOracle = selector(SigGetPriceOracle)
