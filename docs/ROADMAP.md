@@ -4,8 +4,8 @@ Status: ✅ done · 🟡 in progress · ⬜ not started · ⛔ blocked (waiting 
 Every step = **write → run → look at the output together → next**. Rules: CLAUDE.md + docs/*_GUIDELINES.md.
 
 ```text
-Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► Scale ⬜ ─► Modules ⛔
-   doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     more chains  NFT, Solana
+Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
+   doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     strategy #2  more chains  NFT, Solana
                                 ▲
         Research R1–R8 run next to the weeks (they decide WHAT to build)
 ```
@@ -88,7 +88,12 @@ work) with a strict per-liquidation net check — selling everything blindly the
 
 ## HyperEVM — chain #2, right after Week 6 ⬜   (diversify early: one chain is the biggest risk)
 - [ ] S1 HyperEVM: same adapters, new config → dry-run 1 week → live tiny $
-- [ ] S1.1 target: no single chain > 60% of NET income (decision rule in CLAUDE.md)
+- [ ] S1.1 target: no single chain > 80% of NET income (RULE 2a in CLAUDE.md)
+
+## 2nd strategy — Ethereum arbitrage ⬜   (RULE 2b: different business, different risks)
+- [ ] A1 fix the ETH arb study with real builder payments (= R7) → is ~$8–16k/month still real?
+- [ ] A2 reuse the core: graph search + exact pool math (internal/graph, route, optimize from mev-sim)
+- [ ] A3 private bundles to builders, bid model from A1, dry-run → tiny money
 
 ## Scale ⬜
 - [ ] S2 **collateral exit edge**: hold / unwind off-DEX, with inventory + loss limits (only if R4 says yes)

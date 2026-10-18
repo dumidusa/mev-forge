@@ -48,7 +48,11 @@ CLAUDE.md
 │     RULE 1  every liquidation is checked alone: net > minProfit → do it (best size), else skip that one
 │             every market on an adapter we already have is included (cbLTC, cbDOGE too)
 │             a market that keeps < 50% of gross after the sale gets NO extra work (no special code/infra)
-│     RULE 2  once live: no single chain > 60% of NET income → add the next chain (HyperEVM first)
+│     RULE 2  don't depend on one source (once live):
+│             2a  no single chain > 80% of NET income → add the next chain (HyperEVM, Arbitrum, Avalanche)
+│                 (60% is impossible with liquidations alone: Base ≈ 77% even with all 4 chains)
+│             2b  when the Base bot is stable → add a 2nd STRATEGY (Ethereum arbitrage first),
+│                 so a quiet market for liquidations does not mean $0 everywhere
 │     RULE 3  a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
 │
 ├── 7. DECISIONS (2026-10-13)
@@ -96,7 +100,8 @@ CLAUDE.md
 │   RISK (single chain / protocol / market)
 │     Rules can change any time: OEV auction on Morpho oracles, Base ordering, curator LLTV / market changes,
 │        calm markets, more bots. We cannot remove this risk, only survive it:
-│        portable core (adapters) · 2–3 chains early · rule-change alerts (W2.7) · R8 monthly · low fixed costs
+│        portable core (adapters) · 2–3 chains early · 2nd strategy (ETH arb) · rule-change alerts (W2.7)
+│        · R8 monthly · low fixed costs
 │   ARCHITECTURE
 │     Core engine chain-agnostic; each chain = a Go interface adapter (EVM now, Solana later)
 │     Modules only after the gate (core earns a few $k/month for 2–3 months): NFT (EVM) → Solana memecoin
