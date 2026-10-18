@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -66,8 +67,23 @@ func cmdPositions(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	rpc := eth.NewClient(httpURL)
+	// Two clients to the same node. On a 429 a client pauses ALL its
+	// requests (up to 30 s by default) - fine for bulk work, deadly for the
+	// hot path. So new blocks use their own client with short waits.
+	rpc := eth.NewClient(httpURL) // bulk: discovery, snapshot, drift, poll backup
 	rpc.MaxRetries = 3
+	hot := eth.NewClient(httpURL) // hot path: headers + logs of new blocks
+	hot.MaxRetries, hot.MaxThrottleRetries = 3, 20
+	hot.BaseThrottleWait, hot.MaxThrottleWait = 100*time.Millisecond, time.Second
+	var throttleLog atomic.Int64
+	onThrottle := func(name string) func(string, time.Duration) {
+		return func(method string, wait time.Duration) {
+			if throttleLog.Add(1) <= 10 { // first few only; totals are in the summary
+				logf("      rpc 429 (%s client) on %s: pausing %s", name, method, wait.Round(10*time.Millisecond))
+			}
+		}
+	}
+	rpc.OnThrottle, hot.OnThrottle = onThrottle("bulk"), onThrottle("hot")
 	morphoAddr := cfg.Addr("morpho_blue")
 
 	// ---- 1+2. pick snapshot block T and discover up to T. A long discovery
@@ -109,9 +125,19 @@ func cmdPositions(args []string) int {
 	y := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: cfg.Addr("multicall3"),
 		Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) {
-			c, cancel := context.WithTimeout(c, 5*time.Second)
-			defer cancel()
-			return rpc.LogsByBlockHash(c, hash, []string{morphoAddr})
+			// a timeout must not kill the bot: try again a few times
+			var err error
+			for try := 0; try < 4 && c.Err() == nil; try++ {
+				c1, cancel := context.WithTimeout(c, 5*time.Second)
+				var logs []eth.Log
+				logs, err = hot.LogsByBlockHash(c1, hash, []string{morphoAddr})
+				cancel()
+				if err == nil {
+					return logs, nil
+				}
+				logf("      logs of %s failed (try %d/4): %v", hash[:10], try+1, err)
+			}
+			return nil, err
 		}}
 	t0 := time.Now()
 	lastPct := -1
@@ -138,18 +164,30 @@ func cmdPositions(args []string) int {
 	tracker := chain.NewTracker(keep, func(c context.Context, hash string) (chain.Header, error) {
 		c, cancel := context.WithTimeout(c, 3*time.Second)
 		defer cancel()
-		return chain.HeaderBy(c, rpc, "eth_getBlockByHash", hash)
+		return chain.HeaderBy(c, hot, "eth_getBlockByHash", hash)
 	})
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
 	go ws.Run(ctx)
-	go chain.Poll(ctx, rpc, 250*time.Millisecond, headCh, logf)
+	// backup only (websocket won 60/60 blocks in `liqbot heads`); 1 s keeps
+	// it from eating the node's rate limit
+	go chain.Poll(ctx, rpc, time.Second, headCh, logf)
 
 	var lat []time.Duration // head seen -> its logs applied (only once caught up)
 	var caughtUp bool
 	var catchUpBlocks int
 	followStart := time.Now()
+	type driftResult struct {
+		n     int
+		block uint64
+		bad   []morphosync.Mismatch
+		err   error
+		took  time.Duration
+	}
+	driftCh := make(chan driftResult, 1)
+	driftBusy := false
+	slow := 0
 	driftT := time.NewTicker(*driftEvery)
 	statusT := time.NewTicker(30 * time.Second)
 	defer driftT.Stop()
@@ -161,7 +199,9 @@ loop:
 		case <-ctx.Done():
 			break loop
 		case h := <-headCh:
+			tDeq := time.Now()
 			ch, err := tracker.Add(ctx, h)
+			tAdd := time.Now()
 			if err != nil {
 				if ctx.Err() != nil {
 					break loop
@@ -192,7 +232,13 @@ loop:
 						catchUpBlocks, time.Since(followStart).Round(time.Second))
 				}
 			} else if len(ch.Applied) > 0 {
-				lat = append(lat, time.Since(h.SeenAt))
+				l := time.Since(h.SeenAt)
+				lat = append(lat, l)
+				if l > time.Second { // show where the time went
+					slow++
+					fmt.Printf("SLOW   block %d: %s total = queue %s + headers %s + logs/apply %s (%d blocks)\n",
+						h.Number, ms(l), ms(tDeq.Sub(h.SeenAt)), ms(tAdd.Sub(tDeq)), ms(time.Since(tAdd)), len(ch.Applied))
+				}
 			}
 			if len(ch.Applied) > 0 {
 				if tip := tracker.Tip().Number; tip > keep {
@@ -200,18 +246,34 @@ loop:
 				}
 			}
 		case <-driftT.C:
-			keys := driftSample(y, *sample)
-			c, cancel := context.WithTimeout(ctx, 20*time.Second)
-			bad, err := y.DriftCheck(c, keys, tracker.Tip().Hash)
-			cancel()
+			if driftBusy {
+				continue // previous check still running
+			}
+			// copy our values now (state at the tip), do the RPC + compare in
+			// the background so new blocks are never held up by it
+			driftBusy = true
+			job, tip := y.PrepareDrift(driftSample(y, *sample), tracker.Tip().Hash), tracker.Tip().Number
+			go func() {
+				c, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				t0 := time.Now()
+				bad, err := job.Run(c)
+				driftCh <- driftResult{job.Keys(), tip, bad, err, time.Since(t0)}
+			}()
+		case r := <-driftCh:
+			driftBusy = false
 			switch {
-			case err != nil && ctx.Err() == nil:
-				logf("drift check: %v", err)
-			case err == nil && len(bad) == 0:
-				fmt.Printf("DRIFT  %d positions at block %d: all exact ✓\n", len(keys), tracker.Tip().Number)
-			case err == nil:
-				fmt.Printf("DRIFT  %d positions at block %d: %d MISMATCH ✗\n", len(keys), tracker.Tip().Number, len(bad))
-				for i, m := range bad {
+			case r.err != nil && ctx.Err() == nil:
+				logf("drift check: %v", r.err)
+			case r.err == nil:
+				y.Stats.DriftChecked += r.n
+				y.Stats.DriftBad += len(r.bad)
+				if len(r.bad) == 0 {
+					fmt.Printf("DRIFT  %d positions at block %d: all exact ✓  [%s]\n", r.n, r.block, ms(r.took))
+					break
+				}
+				fmt.Printf("DRIFT  %d positions at block %d: %d MISMATCH ✗\n", r.n, r.block, len(r.bad))
+				for i, m := range r.bad {
 					if i == 5 {
 						break
 					}
@@ -237,7 +299,34 @@ loop:
 		p50, p95, max := pct(lat)
 		fmt.Printf("%-28s p50 %s  p95 %s  max %s (OBSERVED; includes 1 eth_getLogs)\n", "head seen -> state updated", ms(p50), ms(p95), ms(max))
 	}
-	if y.Stats.DriftBad > 0 {
+	fmt.Printf("%-28s %d blocks over 1 s; rpc 429s: hot %d, bulk %d; websocket reconnects %d (OBSERVED)\n", "hiccups",
+		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load())
+
+	// one verdict, so one run answers "is step 2b done?"
+	p95 := time.Duration(0)
+	if len(lat) > 0 {
+		_, p95, _ = pct(lat)
+	}
+	checks := []struct {
+		name string
+		ok   bool
+		got  string
+	}{
+		{"exact (drift mismatches = 0)", y.Stats.DriftChecked > 0 && y.Stats.DriftBad == 0,
+			fmt.Sprintf("%d / %d", y.Stats.DriftBad, y.Stats.DriftChecked)},
+		{"caught up with the head", caughtUp, fmt.Sprint(caughtUp)},
+		{"latency p95 < 1 s", len(lat) > 0 && p95 < time.Second, ms(p95)},
+	}
+	pass := true
+	fmt.Printf("\n== verdict\n")
+	for _, c := range checks {
+		mark := "PASS"
+		if !c.ok {
+			mark, pass = "FAIL", false
+		}
+		fmt.Printf("%-5s %-30s %s\n", mark, c.name, c.got)
+	}
+	if !pass {
 		return 1
 	}
 	return 0
