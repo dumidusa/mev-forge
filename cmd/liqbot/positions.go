@@ -70,31 +70,40 @@ func cmdPositions(args []string) int {
 	rpc.MaxRetries = 3
 	morphoAddr := cfg.Addr("morpho_blue")
 
-	// ---- 1. pick snapshot block T: both RPC and HyperSync must have it
-	head, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", "latest")
-	if err != nil {
-		return fail("rpc head", err)
-	}
-	hsH, _, err := hsHeight(ctx, cfg.HyperSync.URL, token)
-	if err != nil {
-		return fail("hypersync height", err)
-	}
-	snapN := min(head.Number, hsH) - 2
-	snap, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(snapN))
-	if err != nil {
-		return fail("snapshot header", err)
-	}
-	fmt.Printf("snapshot block %d (%s)\n", snap.Number, snap.Hash[:10])
-
-	// ---- 2. discover markets and collateral owners
-	t0 := time.Now()
-	disc, pairs, err := discover(ctx, cfg.ChainID, rpc, hypersync.New(cfg.HyperSync.URL, token), morphoAddr, *cachePath, snapN, logf)
-	if err != nil {
-		return fail("discover", err)
+	// ---- 1+2. pick snapshot block T and discover up to T. A long discovery
+	// (first run) leaves T far behind the head, and the live loop would then
+	// spend its time catching up; so repeat with a fresh T until a pass is
+	// quick (later passes only read the new blocks, thanks to the cache).
+	hs := hypersync.New(cfg.HyperSync.URL, token)
+	var snap chain.Header
+	var disc *morphosync.Discovery
+	var pairs []morpho.PosKey
+	for pass := 1; ; pass++ {
+		head, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", "latest")
+		if err != nil {
+			return fail("rpc head", err)
+		}
+		hsH, _, err := hsHeight(ctx, cfg.HyperSync.URL, token)
+		if err != nil {
+			return fail("hypersync height", err)
+		}
+		snapN := min(head.Number, hsH) - 2
+		if snap, err = chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(snapN)); err != nil {
+			return fail("snapshot header", err)
+		}
+		t0 := time.Now()
+		if disc, pairs, err = discover(ctx, cfg.ChainID, rpc, hs, morphoAddr, *cachePath, snapN, logf); err != nil {
+			return fail("discover", err)
+		}
+		took := time.Since(t0)
+		fmt.Printf("discover  %d markets, %d (market, owner) pairs up to block %d  [%s, OBSERVED]\n",
+			len(disc.CreateLogs), len(pairs), snapN, took.Round(time.Second))
+		if took < time.Minute || pass == 3 {
+			break
+		}
 	}
 	createLogs := disc.CreateLogs
-	fmt.Printf("discover  %d markets, %d (market, owner) pairs  [%s, OBSERVED]\n",
-		len(createLogs), len(pairs), time.Since(t0).Round(time.Second))
+	fmt.Printf("snapshot block %d (%s)\n", snap.Number, snap.Hash[:10])
 
 	// ---- 3. snapshot exact state at T
 	y := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: cfg.Addr("multicall3"),
@@ -104,7 +113,7 @@ func cmdPositions(args []string) int {
 			defer cancel()
 			return rpc.LogsByBlockHash(c, hash, []string{morphoAddr})
 		}}
-	t0 = time.Now()
+	t0 := time.Now()
 	lastPct := -1
 	err = y.Snapshot(ctx, createLogs, pairs, snap.Hash, func(done, total int) {
 		if pct := 100 * done / total; pct/10 != lastPct/10 {
@@ -137,7 +146,10 @@ func cmdPositions(args []string) int {
 	go ws.Run(ctx)
 	go chain.Poll(ctx, rpc, 250*time.Millisecond, headCh, logf)
 
-	var lat []time.Duration // head seen -> its logs applied
+	var lat []time.Duration // head seen -> its logs applied (only once caught up)
+	var caughtUp bool
+	var catchUpBlocks int
+	followStart := time.Now()
 	driftT := time.NewTicker(*driftEvery)
 	statusT := time.NewTicker(30 * time.Second)
 	defer driftT.Stop()
@@ -172,8 +184,17 @@ loop:
 					return fail("apply", err)
 				}
 			}
-			if len(ch.Applied) > 0 {
+			if !caughtUp {
+				// the first heads bring the blocks mined during the snapshot
+				catchUpBlocks += len(ch.Applied)
+				if caughtUp = len(ch.Applied) <= 2 && catchUpBlocks > 0; caughtUp {
+					fmt.Printf("caught up %d blocks behind the head in %s; latency measured from now\n",
+						catchUpBlocks, time.Since(followStart).Round(time.Second))
+				}
+			} else if len(ch.Applied) > 0 {
 				lat = append(lat, time.Since(h.SeenAt))
+			}
+			if len(ch.Applied) > 0 {
 				if tip := tracker.Tip().Number; tip > keep {
 					y.S.Forget(tip - keep)
 				}
@@ -209,6 +230,9 @@ loop:
 	fmt.Printf("%-28s %d markets, %d borrowers with debt, %d collateral-only\n", "state", len(y.S.Markets), b, c)
 	fmt.Printf("%-28s blocks %d, logs %d, repairs %d, reorg undo %d (OBSERVED)\n", "live", y.Stats.Blocks, y.Stats.Logs, y.Stats.Repairs, y.Stats.Reverted)
 	fmt.Printf("%-28s %d positions checked, %d mismatches (OBSERVED)\n", "drift checks", y.Stats.DriftChecked, y.Stats.DriftBad)
+	if !caughtUp {
+		fmt.Printf("%-28s NOT caught up: %d blocks applied, still behind the head\n", "catch-up", catchUpBlocks)
+	}
 	if len(lat) > 0 {
 		p50, p95, max := pct(lat)
 		fmt.Printf("%-28s p50 %s  p95 %s  max %s (OBSERVED; includes 1 eth_getLogs)\n", "head seen -> state updated", ms(p50), ms(p95), ms(max))
