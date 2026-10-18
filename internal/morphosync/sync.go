@@ -230,33 +230,77 @@ type Mismatch struct {
 	Ours, Want string
 }
 
-// DriftCheck re-reads the given positions and their markets at blockHash and
-// compares them with our copy. An empty result proves those are exact.
+// DriftCheck re-reads keys (and their markets) from the chain at blockHash
+// and compares them with our state, field by field.
 func (y *Syncer) DriftCheck(ctx context.Context, keys []morpho.PosKey, blockHash string) ([]Mismatch, error) {
+	bad, err := y.PrepareDrift(keys, blockHash).Run(ctx)
+	if err == nil {
+		y.Stats.DriftChecked += len(keys)
+		y.Stats.DriftBad += len(bad)
+	}
+	return bad, err
+}
+
+// DriftJob is a drift check split in two: PrepareDrift copies our values
+// (fast, on the main loop); Run does the RPC and the compare and may run
+// in another goroutine, so a slow eth_call never delays new blocks.
+type DriftJob struct {
+	y         *Syncer
+	blockHash string
+	keys      []morpho.PosKey
+	ids       []morpho.ID
+	markets   []*morpho.Market // our copies; nil = missing
+	positions []morpho.Position
+}
+
+func (y *Syncer) PrepareDrift(keys []morpho.PosKey, blockHash string) *DriftJob {
+	j := &DriftJob{y: y, blockHash: blockHash, keys: keys}
 	idset := map[morpho.ID]bool{}
 	for _, k := range keys {
-		idset[k.Market] = true
-	}
-	ids := make([]morpho.ID, 0, len(idset))
-	calls := []multicall.Call{}
-	for id := range idset {
-		ids = append(ids, id)
-		calls = append(calls, multicall.Call{Target: y.Morpho, Data: morpho.MarketCall(id)})
+		if !idset[k.Market] {
+			idset[k.Market] = true
+			j.ids = append(j.ids, k.Market)
+			var m *morpho.Market
+			if ours := y.S.Markets[k.Market]; ours != nil {
+				c := *ours
+				m = &c
+			}
+			j.markets = append(j.markets, m)
+		}
 	}
 	for _, k := range keys {
+		var p morpho.Position
+		if ours := y.S.Positions[k]; ours != nil {
+			p = *ours
+		}
+		j.positions = append(j.positions, p)
+	}
+	return j
+}
+
+// Keys is how many positions the job checks.
+func (j *DriftJob) Keys() int { return len(j.keys) }
+
+func (j *DriftJob) Run(ctx context.Context) ([]Mismatch, error) {
+	y := j.y
+	calls := make([]multicall.Call, 0, len(j.ids)+len(j.keys))
+	for _, id := range j.ids {
+		calls = append(calls, multicall.Call{Target: y.Morpho, Data: morpho.MarketCall(id)})
+	}
+	for _, k := range j.keys {
 		calls = append(calls, multicall.Call{Target: y.Morpho, Data: morpho.PositionCall(k)})
 	}
-	res, err := y.batch(ctx, calls, blockHash, nil)
+	res, err := y.batch(ctx, calls, j.blockHash, nil)
 	if err != nil {
 		return nil, err
 	}
 	var bad []Mismatch
-	for i, id := range ids {
+	for i, id := range j.ids {
 		var chainM morpho.Market
 		if err := morpho.ParseMarketTotals(res[i].Data, &chainM); err != nil {
 			return nil, err
 		}
-		ours := y.S.Markets[id]
+		ours := j.markets[i]
 		if ours == nil {
 			bad = append(bad, Mismatch{"market " + id.String(), "missing", "exists"})
 			continue
@@ -281,15 +325,12 @@ func (y *Syncer) DriftCheck(ctx context.Context, keys []morpho.PosKey, blockHash
 			}
 		}
 	}
-	for j, k := range keys {
-		chainP, err := morpho.ParsePosition(res[len(ids)+j].Data)
+	for i, k := range j.keys {
+		chainP, err := morpho.ParsePosition(res[len(j.ids)+i].Data)
 		if err != nil {
 			return nil, err
 		}
-		var ours morpho.Position
-		if p := y.S.Positions[k]; p != nil {
-			ours = *p
-		}
+		ours := j.positions[i]
 		a, b := ours.BorrowShares.Bytes32(), chainP.BorrowShares.Bytes32()
 		c, d := ours.Collateral.Bytes32(), chainP.Collateral.Bytes32()
 		if !bytes.Equal(a[:], b[:]) || !bytes.Equal(c[:], d[:]) {
@@ -297,7 +338,5 @@ func (y *Syncer) DriftCheck(ctx context.Context, keys []morpho.PosKey, blockHash
 				ours.BorrowShares.Dec() + "/" + ours.Collateral.Dec(), chainP.BorrowShares.Dec() + "/" + chainP.Collateral.Dec()})
 		}
 	}
-	y.Stats.DriftChecked += len(keys)
-	y.Stats.DriftBad += len(bad)
 	return bad, nil
 }
