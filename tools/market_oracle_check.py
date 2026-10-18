@@ -43,6 +43,7 @@ SEL_TRANSMIT = "0xb1dc65a4"      # transmit(bytes32[3],bytes,bytes32[],bytes32[]
 SEL_SECONDARY = "0xba0cb29e"     # transmitSecondary(bytes32[3],bytes,bytes32[],bytes32[],bytes32) Chainlink SVR
 SEL_PYTH_ID = "0x31189334"       # priceId()        Pyth Chainlink-compatible adapter
 SEL_REDSTONE_ID = "0xc8337760"   # getDataFeedId()  RedStone Chainlink-compatible adapter
+SEL_FORWARD = "0x6fadcf72"       # forward(address,bytes)  Chainlink AuthorizedForwarder: real call is inside
 SAME_TX_AUCTION = 0.20           # >= 20% of liquidations bundled with the oracle update -> auction / pull signs
 OUT = []
 
@@ -53,14 +54,35 @@ def say(s=""):
 
 
 # ======================================================================== pure helpers (tested offline)
+def inner_call(inp):
+    """forward(address to, bytes data) calldata -> data (hex with 0x), or None.
+    Layout: selector | to | offset (0x40) | length | data..."""
+    h = (inp or "").lower()
+    if not h.startswith(SEL_FORWARD) or len(h) < 10 + 64 * 3:
+        return None
+    body = h[10:]
+    off = int(body[64:128], 16) * 2
+    if off + 64 > len(body):
+        return None
+    n = int(body[off:off + 64], 16) * 2
+    return "0x" + body[off + 64:off + 64 + n]
+
+
 def tx_kind(inp):
-    """How an oracle update tx was sent, from its input selector."""
-    sel = (inp or "")[:10].lower()
+    """How an oracle update tx was sent, from its input selector (unwraps Chainlink forward())."""
+    h = (inp or "").lower()
+    via = ""
+    if h.startswith(SEL_FORWARD):
+        inner = inner_call(h)
+        if inner is None:
+            return "forward:?"
+        h, via = inner, " (via forwarder)"
+    sel = h[:10]
     if sel == SEL_TRANSMIT:
-        return "transmit"
+        return "transmit" + via
     if sel == SEL_SECONDARY:
-        return "transmitSecondary"
-    return "other:" + (sel or "none")
+        return "transmitSecondary" + via
+    return "other:" + (sel or "none") + via
 
 
 def pctl(xs, p):
@@ -88,6 +110,11 @@ def feed_stats(ups):
     return out
 
 
+def count_kind(kinds, name):
+    """Updates of one kind, with or without the ' (via forwarder)' suffix."""
+    return sum(v for k, v in kinds.items() if k == name or k.startswith(name + " "))
+
+
 def same_tx_share(liq_txs, update_txs):
     """Share of liquidation txs that also contain an oracle update of the market."""
     if not liq_txs:
@@ -99,7 +126,7 @@ def verdict(feeds, kinds, same_share):
     """feeds: [dict(kind='push'|'pull-pyth'|'pull-redstone')], kinds: Counter of update tx kinds."""
     if not feeds:
         return "CUSTOM oracle -> check by hand (not a standard Morpho Chainlink oracle)"
-    if kinds.get("transmitSecondary"):
+    if any(k.startswith("transmitSecondary") for k in kinds):
         return "AUCTION: Chainlink SVR updates seen -> bidding game, most bonus goes to the protocol"
     if any(f["kind"].startswith("pull") for f in feeds):
         return "PULL oracle: a liquidator can push the price itself -> possible edge (verify the adapter)"
@@ -129,6 +156,16 @@ def feed_kind(rpc, proxy):
     return "push"
 
 
+def probe_oracle(rpc, oracle):
+    """For CUSTOM oracles: which standard getters answer (helps reading it by hand)."""
+    out = []
+    for name, sel in (("price()", deep.SEL["price"]), ("BASE_FEED_1()", deep.SEL["BASE_FEED_1"]),
+                      ("BASE_VAULT()", "0xeaa2d7b4"), ("priceId()", SEL_PYTH_ID), ("getDataFeedId()", SEL_REDSTONE_ID)):
+        r = deep.call(rpc, oracle, sel)
+        out.append(f"{name}={'revert' if r in (None, '0x') else ('0' if int(r, 16) == 0 else 'yes')}")
+    return " ".join(out)
+
+
 def oracle_updates(token, sources, start, end):
     """AnswerUpdated logs of all sources + the input of the tx that emitted them."""
     q = {"logs": [{"address": sorted(sources), "topics": [[deep.T_ANSWER]]}],
@@ -140,7 +177,7 @@ def oracle_updates(token, sources, start, end):
         for b in bt.get("blocks") or []:
             ts[m.ih(b["number"])] = m.ih(b.get("timestamp") or 0)
         for t in bt.get("transactions") or []:
-            tx_in[t["hash"].lower()] = (t.get("input") or "")[:10]
+            tx_in[t["hash"].lower()] = (t.get("input") or "")[:10 + 64 * 4 + 8]   # enough to unwrap forward()
         for lg in bt.get("logs") or []:
             raw = int(lg["topic1"], 16)
             if raw >= 2 ** 255:
@@ -192,7 +229,10 @@ def main():
         sym_c, _ = tok.info(info["coll"])
         for f in info["feeds"]:
             f["kind"] = feed_kind(rpc, f["proxy"])
-        markets.append(dict(id=mid, pair=f"{sym_c}/{sym_l}", info=info))
+        mk = dict(id=mid, pair=f"{sym_c}/{sym_l}", info=info)
+        if not info["feeds"]:
+            mk["probe"] = probe_oracle(rpc, info["oracle"])
+        markets.append(mk)
 
     sources = {s for mk in markets for f in mk["info"]["feeds"] for s in f["sources"]}
     say(f"reading oracle updates of {len(sources)} feed contracts...")
@@ -222,9 +262,12 @@ def main():
             frows.append(dict(market=mk["id"], pair=mk["pair"], role=f["role"], desc=f["desc"], proxy=f["proxy"],
                               aggregator=f["aggregator"], kind=f["kind"], updates=st["n"], gap_med_s=st["gap_med"],
                               heartbeat_s=st["heartbeat"], dev_step=st["dev_step"],
-                              transmit=st["kinds"].get("transmit", 0),
-                              transmit_secondary=st["kinds"].get("transmitSecondary", 0),
-                              other=sum(v for k, v in st["kinds"].items() if k.startswith("other"))))
+                              transmit=count_kind(st["kinds"], "transmit"),
+                              transmit_secondary=count_kind(st["kinds"], "transmitSecondary"),
+                              other=sum(v for k, v in st["kinds"].items()
+                                        if not k.startswith(("transmit", "transmitSecondary")))))
+        if mk.get("probe"):
+            say(f"   oracle probe: {mk['probe']}   (read the contract on basescan: {info['oracle']})")
         share = same_tx_share(liq_txs.get(mk["id"], set()), upd_txs)
         v = verdict(feeds, all_kinds, share)
         say(f"   liquidations in the same tx as an oracle update: "
@@ -232,7 +275,8 @@ def main():
         say(f"   VERDICT: {v}")
         mrows.append(dict(market=mk["id"], pair=mk["pair"], liqs=counts.get(mk["id"], 0), lltv=info["lltv"],
                           incentive=info["lif"] - 1, oracle=info["oracle"], feeds=len(feeds),
-                          secondary_updates=all_kinds.get("transmitSecondary", 0), same_tx_share=share, verdict=v))
+                          secondary_updates=count_kind(all_kinds, "transmitSecondary"), same_tx_share=share,
+                          probe=mk.get("probe", ""), verdict=v))
 
     say("\nHOW TO READ")
     say("  PUSH      Chainlink pushes the price; bots race to liquidate after it  -> our plan works as designed")

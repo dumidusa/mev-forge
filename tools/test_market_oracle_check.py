@@ -24,6 +24,7 @@ class TestSelectors(unittest.TestCase):
         self.assertEqual(o.SEL_SECONDARY, sel("transmitSecondary(bytes32[3],bytes,bytes32[],bytes32[],bytes32)"))
         self.assertEqual(o.SEL_PYTH_ID, sel("priceId()"))
         self.assertEqual(o.SEL_REDSTONE_ID, sel("getDataFeedId()"))
+        self.assertEqual(o.SEL_FORWARD, sel("forward(address,bytes)"))
 
 
 class TestTxKind(unittest.TestCase):
@@ -32,6 +33,25 @@ class TestTxKind(unittest.TestCase):
         self.assertEqual(o.tx_kind("0xBA0CB29E" + "00" * 100), "transmitSecondary")   # case-insensitive
         self.assertEqual(o.tx_kind("0x12345678abcd"), "other:0x12345678")
         self.assertEqual(o.tx_kind(None), "other:none")
+
+    def fwd(self, inner_hex):
+        """forward(to, data) calldata built by hand: selector | to | 0x40 | len | data (padded)."""
+        to = "00" * 12 + "ab" * 20
+        n = len(inner_hex) // 2
+        pad = inner_hex + "0" * ((-len(inner_hex)) % 64)
+        return o.SEL_FORWARD + to + f"{0x40:064x}" + f"{n:064x}" + pad
+
+    def test_unwraps_forwarder(self):
+        self.assertEqual(o.tx_kind(self.fwd("b1dc65a4" + "11" * 40)), "transmit (via forwarder)")
+        self.assertEqual(o.tx_kind(self.fwd("ba0cb29e" + "11" * 40)), "transmitSecondary (via forwarder)")
+        self.assertEqual(o.tx_kind(self.fwd("deadbeef")), "other:0xdeadbeef (via forwarder)")
+        self.assertEqual(o.tx_kind(o.SEL_FORWARD + "00" * 10), "forward:?")   # truncated
+
+    def test_count_kind(self):
+        from collections import Counter
+        k = Counter({"transmit": 2, "transmit (via forwarder)": 3, "transmitSecondary (via forwarder)": 4})
+        self.assertEqual(o.count_kind(k, "transmit"), 5)
+        self.assertEqual(o.count_kind(k, "transmitSecondary"), 4)
 
 
 class TestFeedStats(unittest.TestCase):
@@ -62,6 +82,8 @@ class TestVerdict(unittest.TestCase):
 
     def test_svr(self):
         self.assertTrue(o.verdict(self.push, Counter(transmit=9, transmitSecondary=1), 0.0).startswith("AUCTION:"))
+        self.assertTrue(o.verdict(self.push, Counter({"transmitSecondary (via forwarder)": 1}), 0.0)
+                        .startswith("AUCTION:"))
 
     def test_pull(self):
         self.assertTrue(o.verdict([dict(kind="pull-pyth")], Counter(), 0.9).startswith("PULL"))
