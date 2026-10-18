@@ -41,8 +41,9 @@ CLAUDE.md
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │
 ├── 6. DECISION RULES
-│     per market: est. capture ≥ $2k/mo ✅ · $500–2k ⚠️ · < $500 ❌
-│     skip if leader > 80% or collateral can't be sold
+│     PRIORITY (where to spend EXTRA work, not what the bot may take — see RULE 1):
+│        est. NET capture ≥ $2k/mo = focus ✅ · $500–2k = cheap add-on only ⚠️ · < $500 = no extra work ❌
+│        no extra work if leader > 80% or collateral can't be sold at all
 │     exclude any number whose oracle price does not match DefiLlama (mock tokens)
 │     RULE 1  every liquidation is checked alone: net > minProfit → do it (best size), else skip that one
 │             every market on an adapter we already have is included (cbLTC, cbDOGE too)
