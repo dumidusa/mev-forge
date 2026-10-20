@@ -119,5 +119,5 @@ CLAUDE.md
       ALWAYS follow docs/DEFI_CONTRACT_GUIDELINES.md for every contract / protocol integration
       Verify every topic/selector with keccak before using it
       Add an offline test for every new adapter (hand-computed numbers)
-      Never commit or push without asking; never print or store keys
+      Never commit or push without asking; never print or store keys; never ask Dumidu to paste keys (env only)
       Never copy the 12 GB scan db (Downloads/mev-sim 6/data/mainnet-7d.db); read it in place
