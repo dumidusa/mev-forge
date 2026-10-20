@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/oracle"
@@ -85,5 +86,34 @@ func TestFindTransmissionSlot(t *testing.T) {
 		if err != nil || base != c.base || round != 7 || answer.Uint64() != 3500e8 || how != c.how {
 			t.Errorf("base %d: got base %d round %d answer %s how %q err %v", c.base, base, round, answer.Dec(), how, err)
 		}
+	}
+}
+
+func TestClassifyFlash(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	u := &upd{block: 100, txi: 40, fb: 3, seen: t0}
+	for _, c := range []struct {
+		block, txi uint64
+		piece      int
+		known      bool
+		best       *upd
+		want       string
+	}{
+		{100, 42, 3, true, u, "SAME-PIECE-NEXT-TX"}, // 2 txs later, same 200 ms piece: the winner was waiting
+		{100, 90, 3, true, u, "SAME-PIECE"},
+		{100, 95, 5, true, u, "LATER-PIECE(+2)"}, // a reactive bot had ~400 ms
+		{101, 5, 1, true, u, "NEXT-BLOCK"},
+		{104, 5, 1, true, u, "LATER-BLOCK"},
+		{100, 50, -1, true, u, "SAME-BLOCK (piece unknown)"},
+		{100, 50, 3, true, nil, "NO-RECENT-UPDATE"},
+		{100, 50, 3, false, u, "FEEDS-UNKNOWN"},
+	} {
+		got := classifyFlash(c.block, c.txi, c.piece, t0.Add(400*time.Millisecond), c.known, c.best)
+		if got.class != c.want {
+			t.Errorf("block %d txi %d piece %d: %s, want %s", c.block, c.txi, c.piece, got.class, c.want)
+		}
+	}
+	if c := classifyFlash(100, 95, 5, t0.Add(400*time.Millisecond), true, u); c.dTime != 400*time.Millisecond || c.gap != 55 {
+		t.Errorf("later piece timing %+v", c)
 	}
 }

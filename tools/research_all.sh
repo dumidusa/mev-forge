@@ -67,6 +67,24 @@ if [ "$ok" -eq 1 ]; then
 
   # 4. R2 oracle check
   run "R2 oracle check (top 8 markets, 30 days)" "$PY" tools/market_oracle_check.py
+
+  # 5. R5 same-block race: the full-year study 02 data (if present) + R3 recent 60 days WITH failed attempts
+  DEEP="results/02-base-morpho-deep/deep_liqs.csv"
+  if [ -f "$DEEP" ]; then
+    run "R5 same-block study (study 02, full year)" "$PY" tools/sameblock_study.py --liqs "$DEEP"
+  else
+    skip "R5 same-block study (study 02, full year)" "no $DEEP (run base_morpho_deep.py once, see results/11-same-block)"
+  fi
+  if [ "$MODE" = "full" ]; then
+    RECENT="results/11-same-block/deep_recent"
+    mkdir -p "$RECENT"
+    START="$(date -u -d '60 days ago' +%F 2>/dev/null || date -u -v-60d +%F)"
+    if run "R3 deep study, last 60 days, with failed attempts" "$PY" tools/base_morpho_deep.py --start "$START" --end "$(date -u +%F)" --out-dir "$RECENT"; then
+      run "R5 same-block study (last 60 days)" "$PY" tools/sameblock_study.py --liqs "$RECENT/deep_liqs.csv" --out-dir "$RECENT"
+    fi
+  else
+    skip "R3 deep study (60 days, failed attempts)" "full mode only (slow)"
+  fi
 fi
 
 say ""
@@ -74,5 +92,6 @@ say "════════ SUMMARY ════════"
 for i in "${!NAMES[@]}"; do say "$(printf '  %-45s %s' "${NAMES[$i]}" "${STATUS[$i]}")"; done
 say ""
 say "Reports:  results/04-stage1-lending/base/report.txt · results/07-stage2-net/stage2_report.txt"
-say "          results/08-market-checks/oracle_report.txt"
+say "          results/08-market-checks/oracle_report.txt · results/11-same-block/sameblock_report.txt"
+say "          results/11-same-block/deep_recent/{deep_report.txt,sameblock_report.txt}"
 say "Attach this ONE file in chat:  $LOG"
