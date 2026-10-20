@@ -401,45 +401,70 @@ loop:
 		select {
 		case <-ctx.Done():
 			break loop
-		case h := <-headCh:
-			ch, err := tracker.Add(ctx, h)
-			if err != nil {
-				if ctx.Err() != nil {
-					break loop
+		case h0 := <-headCh:
+			// take every head already waiting: when we are behind, the blocks
+			// in between are applied together (logs in parallel, oracle poll
+			// only at the newest one) instead of one full round each
+			heads := []chain.Header{h0}
+			for more := true; more; {
+				select {
+				case h2 := <-headCh:
+					heads = append(heads, h2)
+				default:
+					more = false
 				}
-				if errors.Is(err, chain.ErrTooDeep) {
-					return fail("tracker", fmt.Errorf("%w: restart", err))
-				}
-				logf("tracker: %v", err)
-				continue
 			}
-			if len(ch.Reverted) > 0 {
-				msy.Revert(ch.Reverted)
-				if as != nil {
-					as.Revert(ch.Reverted)
-				}
-				osy.Revert(ch.Reverted)
-				idx.Rebuild(msy.S)
-				out.Printf("REORG  undo %d blocks (positions, prices, index rebuilt)\n", len(ch.Reverted))
-			}
-			if len(ch.Applied) == 0 {
-				continue
-			}
+			var applied []chain.Header
+			h := h0
 			tApply := time.Now()
-			for _, b := range ch.Applied {
-				if err := d.applyBlock(ctx, b, caughtUp); err != nil {
+			for _, hh := range heads {
+				ch, err := tracker.Add(ctx, hh)
+				if err != nil {
 					if ctx.Err() != nil {
 						break loop
 					}
-					return fail("apply", err)
+					if errors.Is(err, chain.ErrTooDeep) {
+						return fail("tracker", fmt.Errorf("%w: restart", err))
+					}
+					logf("tracker: %v", err)
+					continue
+				}
+				if len(ch.Reverted) > 0 {
+					if err := d.applyBlocks(ctx, applied, caughtUp); err != nil { // state must be at the fork's old tip first
+						if ctx.Err() != nil {
+							break loop
+						}
+						return fail("apply", err)
+					}
+					applied = nil
+					msy.Revert(ch.Reverted)
+					if as != nil {
+						as.Revert(ch.Reverted)
+					}
+					osy.Revert(ch.Reverted)
+					idx.Rebuild(msy.S)
+					out.Printf("REORG  undo %d blocks (positions, prices, index rebuilt)\n", len(ch.Reverted))
+				}
+				if len(ch.Applied) > 0 {
+					applied = append(applied, ch.Applied...)
+					h = hh
 				}
 			}
-			tip := ch.Applied[len(ch.Applied)-1]
+			if len(applied) == 0 {
+				continue
+			}
+			if err := d.applyBlocks(ctx, applied, caughtUp); err != nil {
+				if ctx.Err() != nil {
+					break loop
+				}
+				return fail("apply", err)
+			}
+			tip := applied[len(applied)-1]
 			tScan := time.Now()
 			s := d.scan(ctx, tip, h.SeenAt, caughtUp)
 			if !caughtUp {
-				catchUp += len(ch.Applied)
-				if caughtUp = len(ch.Applied) <= 2; caughtUp {
+				catchUp += len(applied)
+				if caughtUp = len(applied) <= 2; caughtUp {
 					caughtUpAt = time.Now()
 					d.firstLive = tip.Number
 					out.Printf("caught up %d blocks behind the head in %s; latency and W2.6 counted from block %d\n",
@@ -452,7 +477,7 @@ loop:
 				st.add(s)
 				if total := s.decided.Sub(s.seen); total > time.Second {
 					slow++
-					out.Printf("SLOW   block %d: seen -> decided %s (apply %s, morpho %s, aave %s)\n", tip.Number, ms(total),
+					out.Printf("SLOW   block %d: seen -> decided %s (%d blocks applied; apply %s, morpho %s, aave %s)\n", tip.Number, ms(total), len(applied),
 						ms(s.scanStart.Sub(s.applyStart)), ms(s.morphoDone.Sub(s.scanStart)), ms(s.decided.Sub(s.morphoDone)))
 				}
 			}
@@ -619,6 +644,11 @@ loop:
 		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
 		fmt.Fprintf(w, "%-34s median %d gas over %d real liquidation txs (OBSERVED; NET uses it from 5 on)\n", "winners' gas", s[len(s)/2], len(s))
 	}
+	if osy.Stats.Polls > 0 {
+		fmt.Fprintf(w, "%-34s logs avg %s per fetch (%d) · oracle poll avg %s (%d polls, %d skipped in catch-up) · %d blocks applied in catch-up batches (OBSERVED)\n",
+			"apply: where the time goes", ms(logs.fetchTime/time.Duration(max(1, logs.fetches))), logs.fetches,
+			ms(osy.Stats.PollTime/time.Duration(osy.Stats.Polls)), osy.Stats.Polls, osy.Stats.PollSkipped, d.batched)
+	}
 	if len(st.total) > 0 {
 		st.print(w)
 		fmt.Fprintf(w, "%-34s avg per block: %.0f markets, %.1f survivors -> %.2f unhealthy (morpho); %.0f aave borrowers -> %.1f candidates -> %.2f exact calls\n",
@@ -746,8 +776,10 @@ type detector struct {
 	rateCh     chan rateRefresh
 
 	// 3c: exact AdaptiveCurveIrm rate (proven IRMs only; others keep the last known rate)
-	rates       *liq.Rates
-	irmDemoted  int
+	rates      *liq.Rates
+	irmDemoted int
+
+	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
 
 	// C3: Aave full pass only when a price moved (or every aaveFullEvery blocks); else touched accounts only
@@ -890,6 +922,28 @@ func priceFloat(p *uint256.Int, coll, loan tokenMeta) float64 {
 // applyBlock brings positions and prices to the end of block b, and handles
 // the per-block events (W2.5 new markets, W2.6 real liquidations, W2.7 rule
 // changes). live = we are past the catch-up.
+// applyBlocks applies blocks in order; with more than one (we were behind),
+// their logs are fetched in parallel and oracles are polled at the last one only.
+func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool) error {
+	if len(bs) > 1 {
+		hs := make([]string, len(bs))
+		for i, b := range bs {
+			hs[i] = b.Hash
+		}
+		d.logs.prefetch(ctx, hs)
+		d.batched += len(bs) - 1
+	}
+	for i, b := range bs {
+		d.osy.SkipPoll = i < len(bs)-1
+		err := d.applyBlock(ctx, b, live)
+		d.osy.SkipPoll = false
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) error {
 	all, err := d.allLogs(ctx, b.Hash)
 	if err != nil {

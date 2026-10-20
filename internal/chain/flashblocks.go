@@ -14,16 +14,31 @@ import (
 	"github.com/dumidu/mev-sim/internal/keccak"
 )
 
-// Flashblock is one ~200 ms piece of a Base block (eth_subscribe
-// "newFlashblocks", docs.base.org Flashblocks API, read 2026-10-20).
-// Index 0 carries only system txs and the block header ("base"); user txs
-// start at index 1. All pieces of one block share PayloadID.
+// Flashblock is one ~200 ms piece of a Base block. Two wire forms:
+//   - infrastructure stream (docs.base.org Flashblocks API, read 2026-10-20):
+//     payload_id / index / diff; index 0 = system txs + header ("base"),
+//     user txs from index 1; all pieces of one block share PayloadID
+//   - RPC eth_subscribe("newFlashblocks") on a node/provider (what we use):
+//     the pending block so far; turned into diffs by differ (see Accumulated)
 type Flashblock struct {
 	PayloadID string
 	Index     int
 	Block     uint64   // from base.block_number (index 0) or metadata.block_number; 0 = unknown
 	TxHashes  []string // keccak256 of each raw (EIP-2718) tx in diff.transactions, in order
 	SeenAt    time.Time
+
+	// Accumulated: the message was a pending BLOCK (TxHashes = every tx of the
+	// block so far), not a Flashblock diff. Base's RPC newFlashblocks sends
+	// that form (base/base crates/execution/flashblocks rpc/pubsub.rs:
+	// get_latest_block(true); test: 2nd message = 1 + 9 txs, same number);
+	// only the infrastructure stream sends payload_id/index/diff.
+	Accumulated bool
+}
+
+// pendingBlock is the RPC form: a normal block object with full txs (or hashes).
+type pendingBlock struct {
+	Number       string            `json:"number"`
+	Transactions []json.RawMessage `json:"transactions"`
 }
 
 type rawFlashblock struct {
@@ -49,7 +64,7 @@ func ParseFlashblock(b []byte, seen time.Time) (Flashblock, error) {
 		return Flashblock{}, err
 	}
 	if r.PayloadID == "" {
-		return Flashblock{}, fmt.Errorf("flashblock without payload_id")
+		return parsePendingBlock(b, seen)
 	}
 	f := Flashblock{PayloadID: r.PayloadID, Index: r.Index, SeenAt: seen}
 	switch {
@@ -128,6 +143,7 @@ func (w *WSFlashblocks) session(ctx context.Context) error {
 		return fmt.Errorf("subscribe: %w", err)
 	}
 	subID := ""
+	var df differ
 	for {
 		rctx, cancel := context.WithTimeout(ctx, w.Stale)
 		_, data, err := conn.Read(rctx)
@@ -152,6 +168,10 @@ func (w *WSFlashblocks) session(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("flashblock: %w", err)
 			}
+			f, ok := df.apply(f)
+			if !ok {
+				continue
+			}
 			select {
 			case w.Out <- f:
 			case <-ctx.Done():
@@ -159,4 +179,64 @@ func (w *WSFlashblocks) session(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func parsePendingBlock(b []byte, seen time.Time) (Flashblock, error) {
+	var p pendingBlock
+	if err := json.Unmarshal(b, &p); err != nil {
+		return Flashblock{}, err
+	}
+	if p.Number == "" {
+		return Flashblock{}, fmt.Errorf("neither a Flashblock (payload_id) nor a pending block (number): %.120s", b)
+	}
+	n, err := strconv.ParseUint(strings.TrimPrefix(p.Number, "0x"), 16, 64)
+	if err != nil {
+		return Flashblock{}, fmt.Errorf("number: %w", err)
+	}
+	f := Flashblock{PayloadID: "block:" + strconv.FormatUint(n, 10), Block: n, SeenAt: seen, Accumulated: true}
+	for _, t := range p.Transactions {
+		var h string
+		if json.Unmarshal(t, &h) != nil { // full tx object
+			var o struct {
+				Hash string `json:"hash"`
+			}
+			if err := json.Unmarshal(t, &o); err != nil || o.Hash == "" {
+				return f, fmt.Errorf("tx without hash: %.80s", t)
+			}
+			h = o.Hash
+		}
+		f.TxHashes = append(f.TxHashes, strings.ToLower(h))
+	}
+	return f, nil
+}
+
+// differ turns accumulated pending blocks into per-piece diffs: the txs not
+// in the previous message of the same block. Index = message number within
+// the block as WE saw it (0 = first message we got; a skipped message merges
+// two pieces), so it is ESTIMATED, unlike the infrastructure stream's index.
+type differ struct {
+	block uint64
+	n     int // txs already emitted for block
+	idx   int
+}
+
+func (d *differ) apply(f Flashblock) (Flashblock, bool) {
+	if !f.Accumulated {
+		return f, true
+	}
+	if f.Block != d.block {
+		if f.Block < d.block { // an old block arriving late: ignore
+			return f, false
+		}
+		d.block, d.n, d.idx = f.Block, 0, 0
+	} else {
+		d.idx++
+	}
+	if len(f.TxHashes) < d.n { // reorg of the pending block: start again
+		d.n = 0
+	}
+	f.TxHashes = f.TxHashes[d.n:]
+	d.n += len(f.TxHashes)
+	f.Index = d.idx
+	return f, true
 }

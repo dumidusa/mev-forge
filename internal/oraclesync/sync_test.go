@@ -251,6 +251,17 @@ func TestLoadFollowDriftRepairRevert(t *testing.T) {
 	if err != nil || res.PollErr == nil || y.Stats.PollFailed != 1 {
 		t.Fatalf("failed poll: %v %v", err, res.PollErr)
 	}
+
+	// catch-up: SkipPoll applies logs only (no eth_call at that block, so an
+	// unknown block cannot fail), polled values stay, and staleness is kept
+	logs["0xe"] = nil
+	y.SkipPoll = true
+	before := o2.Price.Uint64()
+	res, err = y.ApplyBlock(ctx, chain.Header{Number: 13, Hash: "0xe"})
+	y.SkipPoll = false
+	if err != nil || res.PollErr != nil || y.Stats.PollSkipped != 1 || y.Stats.PollFailed != 1 || o2.Price.Uint64() != before || !y.pollStale {
+		t.Fatalf("skip poll: %v %v skipped %d failed %d o2 %d stale %v", err, res.PollErr, y.Stats.PollSkipped, y.Stats.PollFailed, o2.Price.Uint64(), y.pollStale)
+	}
 }
 
 // The real Morpho markets give 4 feed getters + 2 vaults per oracle; make

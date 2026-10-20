@@ -75,3 +75,44 @@ func TestBlockLogsFetchOnceAndFilter(t *testing.T) {
 		t.Fatal("4 failed tries must return the error")
 	}
 }
+
+// Catch-up (detect 2026-10-20 fell 19 s behind): N blocks are fetched in
+// parallel by hash, each used once from the cache; a block whose prefetch
+// failed is fetched again by of().
+func TestBlockLogsPrefetch(t *testing.T) {
+	var calls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Params []map[string]any `json:"params"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		calls.Add(1)
+		hash := req.Params[0]["blockHash"].(string)
+		if hash == "0xbad" && calls.Load() <= 3 {
+			w.WriteHeader(500)
+			return
+		}
+		w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":[{"address":"0xbbbb","topics":[],"data":"0x","blockNumber":"0x1","blockHash":"` + hash +
+			`","transactionHash":"0x01","transactionIndex":"0x0","logIndex":"0x0"}]}`))
+	}))
+	defer srv.Close()
+	hot := eth.NewClient(srv.URL)
+	hot.MaxRetries = 0
+	b := &blockLogs{hot: hot, logf: func(string, ...any) {}, addrs: []func() []string{func() []string { return []string{"0xbbbb"} }}}
+	ctx := context.Background()
+	b.prefetch(ctx, []string{"0xb1", "0xb2", "0xbad"})
+	if calls.Load() != 3 || len(b.ahead) != 2 {
+		t.Fatalf("prefetch: %d calls, %d cached (want 3, 2)", calls.Load(), len(b.ahead))
+	}
+	for _, h := range []string{"0xb1", "0xb2"} {
+		if l, err := b.of(ctx, h, "0xbbbb"); err != nil || len(l) != 1 || l[0].BlockHash != h {
+			t.Fatalf("%s: %v %v", h, l, err)
+		}
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("cached blocks must not be fetched again: %d calls", calls.Load())
+	}
+	if l, err := b.of(ctx, "0xbad", "0xbbbb"); err != nil || len(l) != 1 || calls.Load() != 4 {
+		t.Fatalf("failed prefetch must be fetched again: %v %v calls %d", l, err, calls.Load())
+	}
+}

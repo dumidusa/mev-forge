@@ -1,6 +1,8 @@
 package chain
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,6 +26,59 @@ func TestParseFlashblock(t *testing.T) {
 		t.Errorf("%+v %v", f, err)
 	}
 	if _, err := ParseFlashblock([]byte(`{"index":1}`), time.Now()); err == nil {
-		t.Error("missing payload_id must fail")
+		t.Error("no payload_id and no number must fail")
+	}
+}
+
+// Base RPC form (base/base flashblocks_rpc.rs test): every message is the
+// pending BLOCK so far; 2nd message of the same number = 1 + 9 txs. The
+// differ must emit only the new txs, with a growing piece index.
+func TestPendingBlockForm(t *testing.T) {
+	msg := func(n string, hashes ...string) []byte {
+		b := `{"number":"` + n + `","hash":"0xaa","parentHash":"0xbb","transactions":[`
+		for i, h := range hashes {
+			if i > 0 {
+				b += ","
+			}
+			if i%2 == 0 { // full tx object
+				b += `{"hash":"` + h + `","nonce":"0x1"}`
+			} else { // hash only
+				b += `"` + h + `"`
+			}
+		}
+		return []byte(b + `]}`)
+	}
+	var d differ
+	steps := []struct {
+		raw      []byte
+		emit     bool
+		idx      int
+		newTxs   []string
+		blockNum uint64
+	}{
+		{msg("0x10", "0xA1"), true, 0, []string{"0xa1"}, 16},
+		{msg("0x10", "0xA1", "0xa2", "0xa3"), true, 1, []string{"0xa2", "0xa3"}, 16},
+		{msg("0x11", "0xb1"), true, 0, []string{"0xb1"}, 17},
+		{msg("0x10", "0xA1", "0xa2", "0xa3", "0xa4"), false, 0, nil, 16}, // late message of an old block
+		{msg("0x11", "0xb1", "0xb2"), true, 1, []string{"0xb2"}, 17},
+	}
+	for i, s := range steps {
+		f, err := ParseFlashblock(s.raw, time.Now())
+		if err != nil || !f.Accumulated || f.Block != s.blockNum {
+			t.Fatalf("step %d: %+v %v", i, f, err)
+		}
+		g, ok := d.apply(f)
+		if ok != s.emit {
+			t.Fatalf("step %d: emit %v, want %v", i, ok, s.emit)
+		}
+		if !ok {
+			continue
+		}
+		if g.Index != s.idx || strings.Join(g.TxHashes, ",") != strings.Join(s.newTxs, ",") || g.PayloadID != "block:"+strconv.FormatUint(s.blockNum, 10) {
+			t.Errorf("step %d: index %d txs %v id %s", i, g.Index, g.TxHashes, g.PayloadID)
+		}
+	}
+	if _, err := ParseFlashblock([]byte(`{"foo":1}`), time.Now()); err == nil {
+		t.Error("unknown shape must fail")
 	}
 }

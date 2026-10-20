@@ -43,6 +43,11 @@ type Syncer struct {
 	Stats     Stats
 	plan      *poll // calls re-read every block; nil = rebuild
 	pollStale bool  // the last block's poll failed: polled values are one block old
+
+	// SkipPoll: apply only the logs of the next block, no price() poll. For a
+	// caller that is behind and applies several blocks at once: polled values
+	// are read at the newest block only (they are a current value, not a history).
+	SkipPoll bool
 }
 
 // Read runs view calls at one block with the bulk client (chunked, in order).
@@ -52,7 +57,7 @@ func (y *Syncer) Read(ctx context.Context, calls []multicall.Call, blockHash str
 
 type Stats struct {
 	Blocks, Logs, FeedUpdates, Repriced, Reverted int
-	Polls, PollFailed                             int
+	Polls, PollFailed, PollSkipped                int
 	PollTime                                      time.Duration
 	Demoted                                       int // oracles / feeds switched to polling after a drift finding
 }
@@ -440,9 +445,10 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) (BlockResult, e
 	var pollErr error
 	done := make(chan struct{})
 	t0 := time.Now()
+	poll := len(p.calls) > 0 && !y.SkipPoll
 	go func() {
 		defer close(done)
-		if len(p.calls) == 0 {
+		if !poll {
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -454,9 +460,11 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) (BlockResult, e
 	if err != nil {
 		return out, fmt.Errorf("logs of block %d: %w", h.Number, err)
 	}
-	if len(p.calls) > 0 {
+	if poll {
 		y.Stats.Polls++
 		y.Stats.PollTime += time.Since(t0)
+	} else if len(p.calls) > 0 {
+		y.Stats.PollSkipped++
 	}
 
 	y.S.BeginBlock(h.Number)
@@ -471,7 +479,9 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) (BlockResult, e
 		}
 		out.Updates = append(out.Updates, ups...)
 	}
-	y.pollStale = pollErr != nil
+	if poll {
+		y.pollStale = pollErr != nil
+	}
 	if pollErr != nil {
 		y.Stats.PollFailed++
 		out.PollErr = pollErr

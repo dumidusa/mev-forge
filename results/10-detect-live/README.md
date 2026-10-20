@@ -41,4 +41,23 @@ EARLY         before our first live block (not counted)
 | DEX quotes | OBSERVED (quoter contracts at that block) |
 | gas | base fee OBSERVED × gas used: ASSUMED 600k until 5 real liquidation txs are seen, then their median (OBSERVED) + L1 fee from GasPriceOracle; priority fee 0 (bid = R5/R6) |
 
-Results: _none yet._
+## Result 1 — `detect`, Base, 2026-10-20 15:52 UTC, 1 h 21 min live (stopped with Ctrl-C), Mac in Sri Lanka
+
+| Check | Result | Label | Verdict |
+|---|---|---|---|
+| positions exact | Morpho 0 / 9,200 · Aave 0 / 4,600 mismatches | OBSERVED | ✅ |
+| exact interest (3c) | 1 IRM proven, 1,051 of 1,078 markets exact, 0 demoted | EXACT | ✅ |
+| Aave local HF (B6) | v3.4+ floor/ceil; 520,212 users decided locally, 0 eth_call; re-proof 4,700 / 0 mismatches | EXACT | ✅ |
+| how feeds were updated | 227 × `transmit`, 0 × `transmitSecondary` (no SVR) | OBSERVED | ✅ |
+| checks (the algorithm) | Morpho p95 4 ms · Aave p95 93 ms | OBSERVED | ✅ |
+| **seen → decided** | **p50 19.3 s, p95 574 s**; 1,330 of 1,427 blocks over 1 s; all of it in "seen → state applied" | OBSERVED | ❌ fell behind |
+| oracle drift | 16 / 48,162 prices differed (switched to polling) | OBSERVED | ❌ which feeds: not in the report (console only) |
+| real liquidations | 0 live (2 before the first live block) | OBSERVED | ⚠️ calm market, W2.6 not exercised |
+| winners' gas | 195,931 gas, 1 tx (vs ASSUMED 600k) | OBSERVED | note: rivals ~200k gas → our W4 contract must be ≤ that |
+
+**Cause of the lag (first read):** the per-block loop did a full round (logs RPC + oracle `price()` poll + apply) for every
+block one after another; from a Mac ~250 ms RTT from the RPC (ASSUMED) a slow block makes it fall behind and it never
+catches up. **Fix (after this run):** blocks waiting in the queue are applied together — their logs fetched in parallel,
+oracles polled at the newest block only — and the report shows where the apply time goes. Re-run to verify.
+
+Results: next run below.
