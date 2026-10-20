@@ -24,6 +24,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/morphosync"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/oraclesync"
+	"github.com/dumidu/mev-sim/internal/pricecheck"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/validity"
 	"github.com/holiman/uint256"
@@ -45,6 +46,7 @@ func cmdValidityCheck(args []string) int {
 	path := fs.String("config", "config/base.json", "chain config")
 	sample := fs.Int("sample", 200, "Morpho positions whose storage slot is checked")
 	nearest := fs.Int("nearest", 15, "positions closest to liquidation to show triggers for")
+	minDebt := fs.Float64("min-debt-usd", 100, "hide waiting positions with less debt than this (USD, DefiLlama; ASSUMED cut)")
 	ping := fs.Bool("ping-sequencer", false, "also check the sequencer accepts the method (sends an invalid 0x00 tx; it must be rejected)")
 	sequencer := fs.String("sequencer", "https://mainnet-sequencer.base.org", "sequencer endpoint (docs.base.org Connect to Base)")
 	outDir := fs.String("out-dir", "results/11-same-block", "report folder")
@@ -132,6 +134,22 @@ func cmdValidityCheck(args []string) int {
 		toks = append(toks, oracle.Addr(m.Params.CollateralToken), oracle.Addr(m.Params.LoanToken))
 	}
 	readMeta(ctx, osy.Read, toks, snap.Hash, meta)
+	llama := map[oracle.Addr]pricecheck.Price{}
+	{
+		ts := make([]pricecheck.Addr, len(toks))
+		for i, t := range toks {
+			ts[i] = pricecheck.Addr(t)
+		}
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ps, err := pricecheck.New(cfg.Chain).Current(c, ts)
+		cancel()
+		if err != nil {
+			logf("      DefiLlama prices: %v (no dust / mock filter)", err)
+		}
+		for a, p := range ps {
+			llama[oracle.Addr(a)] = p
+		}
+	}
 	fmt.Fprintf(w, "validity-check  Base block %d (%s UTC) · %d markets with debt · %d oracles\n\n", snap.Number, stamp, len(refs), len(osy.S.Oracles))
 
 	// ---- 1. feeds: where does each aggregator keep its answer?
@@ -250,19 +268,33 @@ func cmdValidityCheck(args []string) int {
 		}
 	}
 	sort.Slice(waiting, func(i, j int) bool { return waiting[i].move > waiting[j].move })
-	fmt.Fprintf(w, "A. waiting: the next positions a price update would make liquidatable (closest first)\n")
-	for i, n := range waiting {
-		if i >= *nearest {
-			break
-		}
+	fmt.Fprintf(w, "A. waiting: the next positions a price update would make liquidatable (closest first; debt >= $%.0f, oracle checked vs DefiLlama)\n", *minDebt)
+	shown, dust, mock := 0, 0, 0
+	for _, n := range waiting {
 		m := ms.S.Markets[n.k.Market]
+		coll, loan := meta[oracle.Addr(m.Params.CollateralToken)], meta[oracle.Addr(m.Params.LoanToken)]
+		cp, okC := llama[oracle.Addr(m.Params.CollateralToken)]
+		lp, okL := llama[oracle.Addr(m.Params.LoanToken)]
+		if v := pricecheck.Check(priceFloat(&osy.Markets[n.k.Market].Price, coll, loan), cp, lp, okC, okL); !v.OK && len(llama) > 0 {
+			mock++
+			continue
+		}
 		a, _ := morpho.Accrued(m, &m.PrevBorrowRate, snap.Timestamp)
 		h, _ := morpho.CheckHealth(ms.S.Positions[n.k], &a, &osy.Markets[n.k.Market].Price)
-		loan := meta[oracle.Addr(m.Params.LoanToken)]
-		fmt.Fprintf(w, "   %-18s %s · debt %s %s · trigger: %s <= %s (now %s) · feed must fall %.3f%%\n", n.pair, short(n.k.User),
-			f6(amount(&h.Borrowed, loan.decimals)), loan.symbol, orAddr(n.feed.Desc, n.feed.Proxy),
+		debtUSD := amount(&h.Borrowed, loan.decimals) * lp.USD
+		if okL && debtUSD < *minDebt {
+			dust++
+			continue
+		}
+		if shown >= *nearest {
+			continue
+		}
+		shown++
+		fmt.Fprintf(w, "   %-18s %s · debt %s %s (%s) · trigger: %s <= %s (now %s) · feed must fall %.3f%%\n", n.pair, short(n.k.User),
+			f6(amount(&h.Borrowed, loan.decimals)), loan.symbol, usd(debtUSD, okL), orAddr(n.feed.Desc, n.feed.Proxy),
 			f6(liq.Float(&n.t.Answer)/math.Pow10(int(n.feed.Decimals))), f6(liq.Float(&n.feed.Answer)/math.Pow10(int(n.feed.Decimals))), -n.move)
 	}
+	fmt.Fprintf(w, "   (hidden: %d dust under $%.0f, %d in markets whose oracle does not match DefiLlama)\n", dust, *minDebt, mock)
 	fmt.Fprintf(w, "B. stuck: liquidatable NOW but nobody liquidates them: %d positions (dust, no DEX exit, fake or mispriced token)\n", len(stuck))
 	for i, n := range stuck {
 		if i >= 5 {

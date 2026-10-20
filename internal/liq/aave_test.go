@@ -72,3 +72,43 @@ func TestReserveBits(t *testing.T) {
 		t.Error("bits")
 	}
 }
+
+// Hand-computed with plain Python integers (same formulas): 0.98 scaled WETH
+// at income index 1.02 (3%/yr), 2400 USDC scaled debt at index 1.05 (6%/yr),
+// both 1 h since the last update, WETH $3000 LT 83%.
+func TestAaveHFExactBothVariants(t *testing.T) {
+	s := aave.NewState()
+	var weth, usdc, user aave.Addr
+	weth[0], usdc[0], user[0] = 1, 2, 9
+	s.SetReserve(aave.Reserve{Asset: weth, ID: 0, Config: cfgWord(8300, 10500, 18, 1000),
+		LiquidityIndex: *uint256.MustFromDecimal("1020000000000000000000000000"), LiquidityRate: *uint256.MustFromDecimal("30000000000000000000000000"),
+		VariableBorrowIndex: *uint256.MustFromDecimal("1000000000000000000000000000"), LastUpdate: 1000})
+	s.SetReserve(aave.Reserve{Asset: usdc, ID: 1, Config: cfgWord(7800, 10450, 6, 1000),
+		LiquidityIndex:      *uint256.MustFromDecimal("1000000000000000000000000000"),
+		VariableBorrowIndex: *uint256.MustFromDecimal("1050000000000000000000000000"), VariableBorrowRate: *uint256.MustFromDecimal("60000000000000000000000000"), LastUpdate: 1000})
+	var cfg uint256.Int
+	cfg.SetUint64(0b0110)
+	s.SetUser(user, aave.User{Config: cfg,
+		Coll: []aave.Bal{{ID: 0, Scaled: *uint256.MustFromDecimal("980000000000000000")}},
+		Debt: []aave.Bal{{ID: 1, Scaled: *uint256.NewInt(2400e6)}}})
+	px := map[aave.Addr]*uint256.Int{weth: uint256.NewInt(3000e8), usdc: uint256.NewInt(1e8)}
+	price := func(a aave.Addr) (*uint256.Int, bool) { p, ok := px[a]; return p, ok }
+	for _, c := range []struct {
+		v    AaveMath
+		want string
+	}{{AaveV34, "987696617203369227"}, {AaveLegacy, "987696617593801719"}} {
+		hf, ok := AaveHF(s, s.Users[user], 1000+3600, nil, price, c.v)
+		if !ok || hf.Dec() != c.want {
+			t.Errorf("%s: hf %s ok %v, want %s", c.v, hf.Dec(), ok, c.want)
+		}
+	}
+	// no debt -> max; eMode user with unknown category -> not exact
+	if hf, ok := AaveHF(s, &aave.User{Config: cfg}, 1000, nil, price, AaveV34); !ok || !hf.Eq(maxUint256) {
+		t.Error("no debt must be max")
+	}
+	u := *s.Users[user]
+	u.EMode = 3
+	if _, ok := AaveHF(s, &u, 1000, nil, price, AaveV34); ok {
+		t.Error("unknown eMode category must not be exact")
+	}
+}

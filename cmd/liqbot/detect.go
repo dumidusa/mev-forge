@@ -302,7 +302,12 @@ func cmdDetect(args []string) int {
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
 		aStuck: map[aave.Addr]bool{}, minGross: *minGross,
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
-		gasCh: make(chan uint64, 64), rateCh: make(chan map[morpho.ID]uint256.Int, 1)}
+		gasCh: make(chan uint64, 64), rateCh: make(chan map[morpho.ID]uint256.Int, 1), aaveProofCh: make(chan aaveProof, 1)}
+	if as != nil {
+		v, why := aaveSelfTest(ctx, d, snap.Hash, snap.Timestamp, 300)
+		d.aaveMath = v
+		fmt.Printf("aave math %s -> stage 2 = %s\n", why, map[bool]string{true: "LOCAL exact (no RPC)", false: "getUserAccountData eth_call"}[v != liq.AaveNone])
+	}
 	nOK, nBad, reasons := 0, 0, map[string]int{}
 	for _, r := range refs {
 		if v := d.verdict(r.ID, msy.S.Markets[r.ID]); v.OK {
@@ -454,6 +459,13 @@ loop:
 			}
 		case c := <-d.aaveCls:
 			d.recordAaveClass(c)
+		case p := <-d.aaveProofCh:
+			d.aaveProofN += p.n
+			d.aaveProofBad += p.bad
+			if p.bad > 0 && d.aaveMath != liq.AaveNone {
+				d.alert("DRIFT", p.block, fmt.Sprintf("local Aave HF (%s) differs from getUserAccountData for %d of %d users (%s): back to eth_call", d.aaveMath, p.bad, p.n, p.firstBad))
+				d.aaveMath = liq.AaveNone
+			}
 		case g := <-d.gasCh:
 			d.recordGas(g)
 		case rs := <-d.rateCh:
@@ -497,6 +509,7 @@ loop:
 					aJob = as.PrepareDrift(aaveSample(as, 100), tip.Hash)
 				}
 				d.refreshRates(ctx, tip.Hash)
+				d.proveAaveMath(ctx, tip)
 				go func() {
 					c, cancel := context.WithTimeout(ctx, 60*time.Second)
 					defer cancel()
@@ -587,6 +600,8 @@ loop:
 	if d.as != nil {
 		fmt.Fprintf(w, "%-34s %d blocks where the exact Aave check failed (RPC); passes: %d full (price moved / every 30 blocks), %d touched-only\n",
 			"aave check", d.aaveExactFail, d.aaveFull, d.aavePartial)
+		fmt.Fprintf(w, "%-34s %s · stage 2: %d users local, %d by eth_call · proof: %d compared, %d mismatches (EXACT)\n",
+			"aave math", d.aaveMath, d.aaveLocal, d.aaveRPC, d.aaveProofN, d.aaveProofBad)
 	}
 	fmt.Fprintf(w, "%-34s %d oracle prices checked, %d mismatches (OBSERVED)\n", "oracle drift", dOracles, dBad)
 	fmt.Fprintf(w, "%-34s morpho %d checked, %d mismatches · aave %d checked, %d mismatches (OBSERVED)\n", "position drift", pDriftM, pDriftMBad, pDriftA, pDriftABad)
@@ -728,6 +743,73 @@ type detector struct {
 	aaveLastFull uint64
 	aaveFull     int // full passes
 	aavePartial  int // touched-only passes
+
+	// B6: exact local Aave HF (variant chosen by the self-test; AaveNone = eth_call)
+	aaveMath                 liq.AaveMath
+	aaveLocal, aaveRPC       int // stage-2 users decided locally / by eth_call
+	aaveProofCh              chan aaveProof
+	aaveProofN, aaveProofBad int
+}
+
+type aaveProof struct {
+	block    uint64
+	n, bad   int
+	firstBad string
+}
+
+// aavePriceExact is the AaveOracle price of an asset at the tip (base units).
+func (d *detector) aavePriceExact(a aave.Addr) (*uint256.Int, bool) {
+	p := d.osy.S.Aave[oracle.Addr(a)]
+	return p, p != nil
+}
+
+// aaveSelfTest compares our exact HF (each variant) with the Pool's
+// getUserAccountData for up to n borrowers at one block; it returns the
+// variant that matches ALL of them (AaveNone if none does or too few users).
+func aaveSelfTest(ctx context.Context, d *detector, blockHash string, now uint64, n int) (liq.AaveMath, string) {
+	var users []aave.Addr
+	for a, u := range d.as.S.Users {
+		if u.Borrowing() {
+			users = append(users, a)
+			if len(users) >= n {
+				break
+			}
+		}
+	}
+	if len(users) < 30 {
+		return liq.AaveNone, fmt.Sprintf("only %d borrowers to test", len(users))
+	}
+	calls := make([]multicall.Call, len(users))
+	for i, u := range users {
+		calls[i] = multicall.Call{Target: d.pool, Data: aave.UserAccountDataCall(u)}
+	}
+	res, err := d.osy.Read(ctx, calls, blockHash)
+	if err != nil {
+		return liq.AaveNone, "getUserAccountData: " + err.Error()
+	}
+	report := ""
+	for _, v := range []liq.AaveMath{liq.AaveV34, liq.AaveLegacy} {
+		match, tested := 0, 0
+		for i, u := range users {
+			chain, err := aave.ParseHealthFactor(res[i].Data)
+			if !res[i].OK || err != nil {
+				continue
+			}
+			ours, ok := liq.AaveHF(d.as.S, d.as.S.Users[u], now, d.emodes, d.aavePriceExact, v)
+			if !ok {
+				continue // e.g. unknown eMode category: always decided by eth_call
+			}
+			tested++
+			if ours.Eq(&chain) {
+				match++
+			}
+		}
+		report += fmt.Sprintf("%s %d/%d · ", v, match, tested)
+		if tested >= 30 && match == tested {
+			return v, report + "EXACT"
+		}
+	}
+	return liq.AaveNone, report + "no variant matches every user -> eth_call"
 }
 
 func (d *detector) alert(kind string, block uint64, what string) {
@@ -1132,33 +1214,55 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		var aKeys []aave.Addr
 		var aHits []aaveHit
 		if len(d.est) > 0 {
-			calls := make([]multicall.Call, len(d.est))
-			for i, e := range d.est {
-				calls[i] = multicall.Call{Target: d.pool, Data: aave.UserAccountDataCall(e.User)}
-			}
-			c, cancel := context.WithTimeout(ctx, 2*time.Second)
-			var res []multicall.Result
-			var err error
-			for at := 0; at < len(calls) && err == nil; at += 200 { // big multicalls hit the node's eth_call limits
-				var r []multicall.Result
-				r, err = multicall.Do(c, d.hot, d.mc, calls[at:min(at+200, len(calls))], map[string]any{"blockHash": tip.Hash})
-				res = append(res, r...)
-			}
-			cancel()
-			if err != nil {
-				d.aaveExactFail++
-			} else {
-				for i, r := range res {
-					if !r.OK {
-						continue
+			// B6: local exact HF when the start-up self-test proved a variant; the
+			// Pool's getUserAccountData (1 eth_call) only for users we cannot compute
+			var ask []int
+			for i := range d.est {
+				if d.aaveMath != liq.AaveNone {
+					if u := d.as.S.Users[d.est[i].User]; u != nil {
+						if hf, ok := liq.AaveHF(d.as.S, u, tip.Timestamp, d.emodes, d.aavePriceExact, d.aaveMath); ok {
+							d.aaveLocal++
+							if hf.Lt(uint256.NewInt(1e18)) {
+								h := aaveHit{Est: d.est[i], HF: liq.Float(&hf) / 1e18}
+								h.Best = liq.BestAave(&h.Est, h.HF, liq.Float(&d.osy.AaveUnit))
+								aKeys, aHits = append(aKeys, h.Est.User), append(aHits, h)
+							}
+							continue
+						}
 					}
-					hf, err := aave.ParseHealthFactor(r.Data)
-					if err != nil || !hf.Lt(uint256.NewInt(1e18)) {
-						continue
+				}
+				ask = append(ask, i)
+			}
+			if len(ask) > 0 {
+				calls := make([]multicall.Call, len(ask))
+				for j, i := range ask {
+					calls[j] = multicall.Call{Target: d.pool, Data: aave.UserAccountDataCall(d.est[i].User)}
+				}
+				c, cancel := context.WithTimeout(ctx, 2*time.Second)
+				var res []multicall.Result
+				var err error
+				for at := 0; at < len(calls) && err == nil; at += 200 { // big multicalls hit the node's eth_call limits
+					var r []multicall.Result
+					r, err = multicall.Do(c, d.hot, d.mc, calls[at:min(at+200, len(calls))], map[string]any{"blockHash": tip.Hash})
+					res = append(res, r...)
+				}
+				cancel()
+				if err != nil {
+					d.aaveExactFail++
+				} else {
+					d.aaveRPC += len(ask)
+					for j, r := range res {
+						if !r.OK {
+							continue
+						}
+						hf, err := aave.ParseHealthFactor(r.Data)
+						if err != nil || !hf.Lt(uint256.NewInt(1e18)) {
+							continue
+						}
+						h := aaveHit{Est: d.est[ask[j]], HF: liq.Float(&hf) / 1e18}
+						h.Best = liq.BestAave(&h.Est, h.HF, liq.Float(&d.osy.AaveUnit))
+						aKeys, aHits = append(aKeys, h.Est.User), append(aHits, h)
 					}
-					h := aaveHit{Est: d.est[i], HF: liq.Float(&hf) / 1e18}
-					h.Best = liq.BestAave(&h.Est, h.HF, liq.Float(&d.osy.AaveUnit))
-					aKeys, aHits = append(aKeys, h.Est.User), append(aHits, h)
 				}
 			}
 		}
@@ -1579,4 +1683,59 @@ func avg(v []float64) float64 {
 		s += x
 	}
 	return s / float64(len(v))
+}
+
+// proveAaveMath re-checks the local Aave HF against the chain for up to 100
+// borrowers at the tip, in the background (every drift tick). Any mismatch
+// switches stage 2 back to eth_call.
+func (d *detector) proveAaveMath(ctx context.Context, tip chain.Header) {
+	if d.as == nil || d.aaveMath == liq.AaveNone {
+		return
+	}
+	type pick struct {
+		u    aave.Addr
+		ours uint256.Int
+	}
+	var picks []pick
+	for a, u := range d.as.S.Users { // ours computed now, in the state owner goroutine
+		if !u.Borrowing() {
+			continue
+		}
+		if hf, ok := liq.AaveHF(d.as.S, u, tip.Timestamp, d.emodes, d.aavePriceExact, d.aaveMath); ok {
+			picks = append(picks, pick{a, hf})
+		}
+		if len(picks) >= 100 {
+			break
+		}
+	}
+	calls := make([]multicall.Call, len(picks))
+	for i, p := range picks {
+		calls[i] = multicall.Call{Target: d.pool, Data: aave.UserAccountDataCall(p.u)}
+	}
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		r := aaveProof{block: tip.Number}
+		res, err := d.osy.Read(c, calls, tip.Hash)
+		if err != nil {
+			return
+		}
+		for i, x := range res {
+			chain, err := aave.ParseHealthFactor(x.Data)
+			if !x.OK || err != nil {
+				continue
+			}
+			r.n++
+			if !chain.Eq(&picks[i].ours) {
+				r.bad++
+				if r.firstBad == "" {
+					r.firstBad = fmt.Sprintf("%s ours %s chain %s", picks[i].u, picks[i].ours.Dec(), chain.Dec())
+				}
+			}
+		}
+		select {
+		case d.aaveProofCh <- r:
+		case <-ctx.Done():
+		}
+	}()
 }
