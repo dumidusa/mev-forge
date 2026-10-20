@@ -101,6 +101,53 @@ def reachable(s):
             ("+ validity tx (all of it)", sum(v["per30"] for v in s.values()), 0.0)]
 
 
+def regime_check(rows, liqs_path, say):
+    """Same-block share fell to 0 in some months: real change or a data gap? Uses deep_oracle.csv (same
+    folder): oracle updates per month (a gap = artifact), switch date, and where the winners sit in the
+    block (top of the next block = updates landing at the END of their block)."""
+    ora_path = os.path.join(os.path.dirname(liqs_path) or ".", "deep_oracle.csv")
+    say("\n== Regime check: did the same-block race really stop, or is it a data gap?")
+    same_days = sorted(r["_day"] for r in rows if r["_class"].startswith("SAME"))
+    if same_days:
+        later = [r for r in rows if r["_day"] > same_days[-1]]
+        say(f"   last same-block win: {same_days[-1]} · liquidations after it: {len(later)} "
+            f"({money(sum(r['_bonus'] for r in later))} GROSS) - all won 1+ blocks after the update  [OBSERVED]")
+    ups = []
+    if os.path.exists(ora_path):
+        with open(ora_path) as fh:
+            for u in csv.DictReader(fh):
+                ts, b, ti = num(u.get("ts"), int), num(u.get("block"), int), num(u.get("txi"), int)
+                if ts and b is not None:
+                    ups.append((b, ti, dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m"), u.get("agg", "")))
+        per_m = defaultdict(int)
+        for _, _, mth, _ in ups:
+            per_m[mth] += 1
+        say("   oracle updates per month in deep_oracle.csv (a month near 0 = DATA GAP, not a real change):")
+        say("   " + "  ".join(f"{k} {v}" for k, v in sorted(per_m.items())))
+    else:
+        say(f"   ({ora_path} not found: cannot check for an oracle data gap)")
+    # where do winners sit? per period: liquidation tx index, and the update's tx index in its block
+    upd_txi = defaultdict(list)
+    for b, ti, _, _ in ups:
+        if ti is not None:
+            upd_txi[b].append(ti)
+    cut = same_days[-1] if same_days else "9999"
+    for label, sel in (("while same-block existed", [r for r in rows if r["_day"] <= cut]),
+                       ("after the last same-block win", [r for r in rows if r["_day"] > cut])):
+        nb = [r for r in sel if r["_class"] == "NEXT-BLOCK"]
+        if not nb:
+            say(f"   {label}: no NEXT-BLOCK liquidations")
+            continue
+        liq_txi = [num(r.get("txi"), int) for r in nb]
+        liq_txi = [x for x in liq_txi if x is not None]
+        u_txi = [max(upd_txi[num(r["block"], int) - 1]) for r in nb
+                 if num(r.get("block"), int) is not None and upd_txi.get(num(r["block"], int) - 1)]
+        say(f"   {label}: NEXT-BLOCK winners at tx index p10 {pct(liq_txi, 10)} median {pct(liq_txi, 50)} p90 {pct(liq_txi, 90)} "
+            f"· the update in the block before at tx index median {pct(u_txi, 50)} p90 {pct(u_txi, 90)}  [OBSERVED]")
+    say("   READ: winners at a SMALL tx index of the next block = updates now land at the END of their block")
+    say("         (nobody can backrun inside it) -> the race is 'top of the next block' (validity tx / fastest bot).")
+
+
 def money(x):
     return "-" if x is None else f"${x:,.0f}"
 
@@ -180,6 +227,8 @@ def main():
             f"gap median {pct(gaps, 50)} p90 {pct(gaps, 90)}")
     if len(post) < 30:
         say("        (after-Cobalt sample is small: re-run base_morpho_deep.py monthly, R8)")
+
+    regime_check(rows, path, say)
 
     say("\n== Who wins SAME-NEXT (waiting txs) - top 10 by GROSS $")
     by_bot = defaultdict(lambda: [0, 0.0, set()])
