@@ -42,3 +42,18 @@ would take it), or updates now sit at the very end of their block (then the race
 decides which. If the spot is free: a validity tx (promoted right after the update) would today have **no rival there**
 (ESTIMATED, until R6 measures it live after Cobalt). Re-check monthly: if same-block wins come back, others use validity txs too.
 
+## Result 3 — `flashwatch` run 2 (2026-10-20, ~68 min, 2,037 blocks): stream works, method changed after it
+
+| Check | Result | Label |
+|---|---|---|
+| Flashblocks received (`newFlashblocks`, after the pending-block parser fix) | 13,766 messages, ~6.8 per block | OBSERVED |
+| liquidations seen | 3: 2 × NO-RECENT-UPDATE (not after a price update), 1 × FEEDS-UNKNOWN (yoUSD oracle) — calm hour, no price-driven race to measure | OBSERVED |
+| problems | reconnect ("unexpected EOF") about once a minute; long RPC timeouts while `detect` ran at the same time | OBSERVED |
+
+**Why it changed:** `newFlashblocks` sends the WHOLE pending block with full txs again in every ~200 ms piece (Base code
+`get_latest_block(true)`), so it is heavy (ESTIMATED several Mbit/s — the next run measures MB/h), and after every reconnect
+the first message re-counted a whole block as one piece (wrong piece numbers). Also the loop waited on slow RPC calls
+without reading the stream. **Now:** `pendingLogs` with our 3 topics (price updates, Morpho Liquidate, Aave LiquidationCall)
+= only the logs we need, from the newest piece; finished-block RPC calls run in a worker; report shows MB in, dropped
+messages, coverage of our logs. "piece" = burst number (logs of one Flashblock arrive together; ESTIMATED, not the index).
+

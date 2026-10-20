@@ -1,0 +1,119 @@
+package chain
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/dumidu/mev-sim/internal/eth"
+)
+
+// PendingLog is one log from eth_subscribe("pendingLogs", filter) on a Flashblocks-aware node:
+// a log of the NEWEST Flashblock only (base/base crates/execution/flashblocks rpc/pubsub.rs
+// pending_logs_stream -> get_latest_flashblock_logs, read 2026-10-20), one log per message.
+// Compared with "newFlashblocks" (the whole pending block with full txs again in every piece)
+// it carries only what we filter for: a few hundred bytes instead of the whole block.
+type PendingLog struct {
+	Log    eth.Log
+	SeenAt time.Time
+}
+
+// WSPendingLogs streams pendingLogs for the given topic filter, reconnecting on its own.
+type WSPendingLogs struct {
+	URL        string
+	Topics     [][]string // eth_getLogs-style topic filter (position 0 = event signatures)
+	Out        chan<- PendingLog
+	Logf       func(format string, a ...any) // must not block; caller redacts secrets
+	Stale      time.Duration                 // no message for this long = dead connection
+	Reconnects atomic.Int64
+	Bytes      atomic.Int64 // bytes received (OBSERVED: what the stream costs)
+	Dropped    atomic.Int64 // logs dropped because the consumer was too slow (should stay 0)
+	Err        atomic.Value // last session error (string)
+}
+
+func (w *WSPendingLogs) Run(ctx context.Context) {
+	wait := 500 * time.Millisecond
+	for first := true; ctx.Err() == nil; first = false {
+		if !first {
+			w.Reconnects.Add(1)
+		}
+		start := time.Now()
+		err := w.session(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		w.Err.Store(err.Error())
+		if time.Since(start) > time.Minute {
+			wait = 500 * time.Millisecond
+		}
+		w.Logf("pendingLogs websocket: %v; reconnect in %s", err, wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 10*time.Second)
+	}
+}
+
+func (w *WSPendingLogs) subscribeRequest() ([]byte, error) {
+	return json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "eth_subscribe",
+		"params": []any{"pendingLogs", map[string]any{"topics": w.Topics}}})
+}
+
+func (w *WSPendingLogs) session(ctx context.Context) error {
+	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	conn, _, err := websocket.Dial(dctx, w.URL, nil)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("dial: %w", err)
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(1 << 20)
+	sub, err := w.subscribeRequest()
+	if err != nil {
+		return err
+	}
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = conn.Write(wctx, websocket.MessageText, sub)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("subscribe: %w", err)
+	}
+	subID := ""
+	for {
+		rctx, cancel := context.WithTimeout(ctx, w.Stale)
+		_, data, err := conn.Read(rctx)
+		seen := time.Now()
+		cancel()
+		if err != nil {
+			return fmt.Errorf("read: %w", err)
+		}
+		w.Bytes.Add(int64(len(data)))
+		var m wsMsg
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		switch {
+		case m.Error != nil:
+			return fmt.Errorf("rpc error: %s", m.Error.Message)
+		case m.ID == 1 && subID == "":
+			if err := json.Unmarshal(m.Result, &subID); err != nil || subID == "" {
+				return fmt.Errorf("bad subscribe answer: %.200s", data)
+			}
+		case m.Params != nil && m.Params.Subscription == subID:
+			l, err := eth.ParseLogJSON(m.Params.Result)
+			if err != nil {
+				return fmt.Errorf("pending log: %w", err)
+			}
+			select {
+			case w.Out <- PendingLog{Log: l, SeenAt: seen}:
+			default: // never block the reader (a stalled reader gets the connection dropped); counted
+				w.Dropped.Add(1)
+			}
+		}
+	}
+}

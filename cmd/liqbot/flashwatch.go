@@ -26,10 +26,14 @@ import (
 // in WHICH Flashblock does each Chainlink price update land, and in which
 // one does the winning liquidation land? Read-only.
 //
-//	newFlashblocks  every ~200 ms piece of the block: tx hash -> (block, piece, time seen)
+//	pendingLogs     our logs (AnswerUpdated, Morpho Liquidate, Aave LiquidationCall) of each
+//	                ~200 ms Flashblock as it is built: tx hash -> (piece, time seen)
 //	newHeads        when the finished block reaches us
-//	per block       eth_getLogs (AnswerUpdated, Morpho Liquidate, Aave LiquidationCall)
+//	per block       eth_getLogs of the same topics (a worker, never blocking the stream)
 //	                -> join on tx hash
+//
+// "piece" = burst number: the logs of one Flashblock arrive back to back, the next piece
+// ~200 ms later. Equal = same Flashblock; it is not the Flashblock's index (ESTIMATED).
 //
 // It answers:
 //   - lead: how much earlier the Flashblock stream shows a price update than the finished block
@@ -41,7 +45,6 @@ func cmdFlashwatch(args []string) int {
 	path := fs.String("config", "config/base.json", "chain config")
 	dur := fs.Duration("duration", time.Hour, "how long to watch")
 	outDir := fs.String("out-dir", "results/11-same-block", "CSV + report folder")
-	coverEvery := fs.Int("cover-every", 10, "every N blocks, check that every tx of the block was seen in the stream")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
@@ -79,8 +82,8 @@ func cmdFlashwatch(args []string) int {
 	stamp := time.Now().UTC().Format("20060102-1504")
 	csvs := map[string]*csv.Writer{}
 	for name, header := range map[string][]string{
-		"updates":      {"block", "tx", "aggregator", "flashblock", "txi", "lead_ms"},
-		"liquidations": {"proto", "block", "tx", "flashblock", "txi", "class", "update_flashblock", "gap_txs", "delta_ms", "delay_blocks"},
+		"updates":      {"block", "tx", "aggregator", "piece_burst", "txi", "lead_ms"},
+		"liquidations": {"proto", "block", "tx", "piece_burst", "txi", "class", "update_piece_burst", "gap_txs", "delta_ms", "delay_blocks"},
 	} {
 		f, err := os.Create(filepath.Join(*outDir, fmt.Sprintf("flashwatch_%s_%s.csv", stamp, name)))
 		if err != nil {
@@ -94,160 +97,101 @@ func cmdFlashwatch(args []string) int {
 		csvs[name] = w
 	}
 
-	fbCh := make(chan chain.Flashblock, 512)
+	// pendingLogs: only OUR logs (price updates + liquidations) from the newest Flashblock, one per message
+	// (base/base rpc/pubsub.rs pending_logs_stream). "newFlashblocks" was dropped: it re-sends the whole
+	// pending block with full txs in every piece (run 2026-10-20: heavy, and every reconnect re-counted a block).
+	topics := [][]string{{oracle.TopicAnswerUpdated, morpho.TopicLiquidate, aave.TopicLiquidationCall}}
+	plCh := make(chan chain.PendingLog, 4096)
 	headCh := make(chan chain.Header, 256)
-	fw := &chain.WSFlashblocks{URL: wsURL, Out: fbCh, Stale: 10 * time.Second, Logf: logf}
+	pl := &chain.WSPendingLogs{URL: wsURL, Topics: topics, Out: plCh, Stale: 30 * time.Second, Logf: logf}
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
-	go fw.Run(ctx)
+	go pl.Run(ctx)
 	go ws.Run(ctx)
 
-	type fbPos struct {
-		block uint64
-		index int
-		seen  time.Time
+	// finished blocks are fetched by ONE worker, in order (lastUpd needs block order), so the stream
+	// is never left unread while an RPC call is slow
+	type blockRes struct {
+		h     chain.Header
+		logs  []eth.Log
+		feeds map[int][]string // log position -> aggregators read by that liquidation
+		err   error
 	}
-	pos := map[string]fbPos{}      // tx hash -> where/when the stream showed it
-	payload := map[string]uint64{} // payload_id -> block number (from index 0)
-	headSeen := map[uint64]time.Time{}
-	lastUpd := map[string]upd{} // aggregator -> its latest update
+	procCh := make(chan chain.Header, 1024)
+	resCh := make(chan blockRes, 64)
 	feeds := &feedResolver{rpc: rpc, mc: mc, morpho: morphoAddr, aaveOracle: aaveOracle, cache: map[string][]string{}}
-	procCh := make(chan chain.Header, 256)
-	var fbCount, fbTx, blocks, covBlocks, covTx, covSeen int
-	var leads []time.Duration
-	classes := map[string]int{}
-	var gaps, deltaFb []int
-	var deltaMs []time.Duration
+	go func() {
+		for {
+			var h chain.Header
+			select {
+			case h = <-procCh:
+			case <-ctx.Done():
+				return
+			}
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			logs, err := rpc.GetLogs(c, eth.LogFilter{FromBlock: h.Number, ToBlock: h.Number, Topics: topics})
+			cancel()
+			r := blockRes{h: h, logs: logs, err: err, feeds: map[int][]string{}}
+			sort.Slice(r.logs, func(i, j int) bool { return r.logs[i].LogIndex < r.logs[j].LogIndex })
+			for i, l := range r.logs {
+				t0 := strings.ToLower(l.Topics[0])
+				switch {
+				case t0 == morpho.TopicLiquidate && l.Address == morphoAddr:
+					r.feeds[i] = feeds.of(ctx, l, "morpho")
+				case t0 == aave.TopicLiquidationCall && l.Address == pool:
+					r.feeds[i] = feeds.of(ctx, l, "aave")
+				}
+			}
+			select {
+			case resCh <- r:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 
-	fmt.Printf("flashwatch: watching Flashblocks + heads for %s (Ctrl-C to stop)\n", *dur)
+	st := newFlashState(morphoAddr, pool)
+	var blocks, logFail int
+	fmt.Printf("flashwatch: watching pendingLogs (price updates + liquidations) + heads for %s (Ctrl-C to stop)\n", *dur)
 	statusT := time.NewTicker(time.Minute)
 	defer statusT.Stop()
+	started := time.Now()
 loop:
 	for {
 		select {
 		case <-ctx.Done():
 			break loop
-		case f := <-fbCh:
-			fbCount++
-			if f.Index == 0 && f.Block != 0 {
-				payload[f.PayloadID] = f.Block
-			}
-			b := f.Block
-			if b == 0 {
-				b = payload[f.PayloadID]
-			}
-			for _, h := range f.TxHashes {
-				fbTx++
-				if _, ok := pos[h]; !ok {
-					pos[h] = fbPos{b, f.Index, f.SeenAt}
-				}
-			}
+		case p := <-plCh:
+			st.onLog(p)
 		case h := <-headCh:
-			headSeen[h.Number] = h.SeenAt
+			st.headSeen[h.Number] = h.SeenAt
 			hh := h
-			time.AfterFunc(1500*time.Millisecond, func() { // logs + last pieces settle
+			time.AfterFunc(1500*time.Millisecond, func() { // logs settle
 				select {
 				case procCh <- hh:
 				case <-ctx.Done():
 				}
 			})
-		case h := <-procCh:
+		case r := <-resCh:
 			blocks++
-			c, cancel := context.WithTimeout(ctx, 10*time.Second)
-			logs, err := rpc.GetLogs(c, eth.LogFilter{FromBlock: h.Number, ToBlock: h.Number,
-				Topics: [][]string{{oracle.TopicAnswerUpdated, morpho.TopicLiquidate, aave.TopicLiquidationCall}}})
-			cancel()
-			if err != nil {
-				logf("logs of block %d: %v", h.Number, err)
+			if r.err != nil {
+				logFail++
+				logf("logs of block %d: %v", r.h.Number, r.err)
 				continue
 			}
-			sort.Slice(logs, func(i, j int) bool { return logs[i].LogIndex < logs[j].LogIndex })
-			for _, l := range logs {
-				t0 := strings.ToLower(l.Topics[0])
-				p, inStream := pos[strings.ToLower(l.TxHash)]
-				switch {
-				case t0 == oracle.TopicAnswerUpdated:
-					u := upd{block: h.Number, txi: l.TxIndex, fb: -1}
-					lead := ""
-					if inStream {
-						u.fb, u.seen = p.index, p.seen
-						if hs, ok := headSeen[h.Number]; ok {
-							leads = append(leads, hs.Sub(p.seen))
-							lead = fmt.Sprint(hs.Sub(p.seen).Milliseconds())
-						}
-					}
-					lastUpd[l.Address] = u
-					csvs["updates"].Write([]string{fmt.Sprint(h.Number), l.TxHash, l.Address, fmt.Sprint(u.fb), fmt.Sprint(l.TxIndex), lead})
-				case (t0 == morpho.TopicLiquidate && l.Address == morphoAddr) || (t0 == aave.TopicLiquidationCall && l.Address == pool):
-					proto := "morpho"
-					if t0 == aave.TopicLiquidationCall {
-						proto = "aave"
-					}
-					aggs := feeds.of(ctx, l, proto)
-					// the latest update of this liquidation's feeds, before it
-					var best *upd
-					for _, a := range aggs {
-						if u, ok := lastUpd[a]; ok && (u.block < h.Number || u.txi < l.TxIndex) && (best == nil || u.block > best.block || (u.block == best.block && u.txi > best.txi)) {
-							uu := u
-							best = &uu
-						}
-					}
-					fbL := -1
-					if inStream {
-						fbL = p.index
-					}
-					c := classifyFlash(h.Number, l.TxIndex, fbL, p.seen, len(aggs) > 0, best)
-					cls, gap, dfb, dms, delay := c.class, "", "", "", ""
-					if c.sameBlock {
-						gap, dfb = fmt.Sprint(c.gap), fmt.Sprint(best.fb)
-						gaps, deltaFb = append(gaps, c.gap), append(deltaFb, c.dPiece)
-					}
-					if c.dPiece > 0 {
-						deltaMs = append(deltaMs, c.dTime)
-						dms = fmt.Sprint(c.dTime.Milliseconds())
-					}
-					if c.delay > 0 {
-						delay = fmt.Sprint(c.delay)
-					}
-					key := cls
-					if strings.HasPrefix(cls, "LATER-PIECE") {
-						key = "LATER-PIECE"
-					}
-					classes[key]++
-					fmt.Printf("LIQ    %-6s block %d piece %d tx#%d: %s (update piece %s, +%s txs, %s ms after it)  tx %s\n",
-						proto, h.Number, fbL, l.TxIndex, cls, orDash(dfb), orDash(gap), orDash(dms), l.TxHash)
-					csvs["liquidations"].Write([]string{proto, fmt.Sprint(h.Number), l.TxHash, fmt.Sprint(fbL), fmt.Sprint(l.TxIndex), cls, dfb, gap, dms, delay})
-				}
+			ups, liqs := st.onBlock(r.h, r.logs, r.feeds)
+			for _, u := range ups {
+				csvs["updates"].Write(u)
 			}
-			if *coverEvery > 0 && blocks%*coverEvery == 0 { // prove the stream saw every tx of the block
-				var blk struct {
-					Transactions []string `json:"transactions"`
-				}
-				c, cancel := context.WithTimeout(ctx, 10*time.Second)
-				if err := rpc.Call(c, "eth_getBlockByHash", []any{h.Hash, false}, &blk); err == nil {
-					covBlocks++
-					for _, t := range blk.Transactions {
-						covTx++
-						if _, ok := pos[strings.ToLower(t)]; ok {
-							covSeen++
-						}
-					}
-				}
-				cancel()
+			for _, x := range liqs {
+				fmt.Printf("LIQ    %-6s block %d tx#%d: %s (seen in stream %v; update tx#%s, +%s txs, %s ms after it)  tx %s\n",
+					x.proto, x.block, x.txi, x.class, x.inStream, orDash(x.updTxi), orDash(x.gap), orDash(x.dms), x.tx)
+				csvs["liquidations"].Write(x.csv)
 			}
-			if h.Number > 600 { // keep ~20 min of history
-				for k, p := range pos {
-					if p.block != 0 && p.block+600 < h.Number {
-						delete(pos, k)
-					}
-				}
-				for n := range headSeen {
-					if n+600 < h.Number {
-						delete(headSeen, n)
-					}
-				}
+			if blocks%100 == 0 {
+				st.prune(r.h.Number)
 			}
 		case <-statusT.C:
-			fmt.Printf("status blocks %d · flashblocks %d (%d txs) · liquidations %v\n", blocks, fbCount, fbTx, classes)
+			fmt.Printf("status blocks %d · stream logs %d (%.1f MB) · liquidations %v\n", blocks, st.plCount, float64(pl.Bytes.Load())/1e6, st.classes)
 		}
 	}
 	for _, w := range csvs {
@@ -262,36 +206,37 @@ loop:
 		w = io.MultiWriter(os.Stdout, rf)
 	}
 	fmt.Fprintf(w, "\n== flashwatch summary (Base, %s UTC)\n", stamp)
-	fmt.Fprintf(w, "%-40s %d blocks, %d flashblocks, %d txs in the stream; ws reconnects heads %d, flashblocks %d (OBSERVED)\n",
-		"watched", blocks, fbCount, fbTx, ws.Reconnects.Load(), fw.Reconnects.Load())
-	if fbCount == 0 {
-		e, _ := fw.Err.Load().(string)
-		fmt.Fprintf(w, "FAIL  no Flashblock received: does this provider support eth_subscribe(\"newFlashblocks\")? last error: %s\n", e)
+	hours := max(time.Since(started).Hours(), 1e-9)
+	fmt.Fprintf(w, "%-40s %d blocks (%d without logs: RPC failed), %d stream logs, %.1f MB in (%.1f MB/h), dropped %d; ws reconnects heads %d, stream %d (OBSERVED)\n",
+		"watched", blocks, logFail, st.plCount, float64(pl.Bytes.Load())/1e6, float64(pl.Bytes.Load())/1e6/hours, pl.Dropped.Load(), ws.Reconnects.Load(), pl.Reconnects.Load())
+	if st.plCount == 0 {
+		e, _ := pl.Err.Load().(string)
+		fmt.Fprintf(w, "FAIL  no pending log received: does this provider support eth_subscribe(\"pendingLogs\")? last error: %s\n", e)
 	}
-	if covTx > 0 {
-		fmt.Fprintf(w, "%-40s %d / %d txs of %d checked blocks were in the stream (%.1f%%; proves the tx-hash join)\n",
-			"stream coverage", covSeen, covTx, covBlocks, 100*float64(covSeen)/float64(covTx))
+	if st.covTx > 0 {
+		fmt.Fprintf(w, "%-40s %d / %d price-update + liquidation logs of finished blocks were seen in the stream first (%.1f%%)\n",
+			"stream coverage", st.covSeen, st.covTx, 100*float64(st.covSeen)/float64(st.covTx))
 	}
-	if len(leads) > 0 {
-		p50, p95, mx := pct(leads)
-		fmt.Fprintf(w, "%-40s p50 %s  p95 %s  max %s over %d updates (OBSERVED)\n", "price update: stream -> finished block lead", ms(p50), ms(p95), ms(mx), len(leads))
+	if len(st.leads) > 0 {
+		p50, p95, mx := pct(st.leads)
+		fmt.Fprintf(w, "%-40s p50 %s  p95 %s  max %s over %d updates (OBSERVED)\n", "price update: stream -> finished block lead", ms(p50), ms(p95), ms(mx), len(st.leads))
 	}
 	var keys []string
 	n := 0
-	for k, v := range classes {
+	for k, v := range st.classes {
 		keys = append(keys, k)
 		n += v
 	}
 	sort.Strings(keys)
 	fmt.Fprintf(w, "liquidations %d (OBSERVED):\n", n)
 	for _, k := range keys {
-		fmt.Fprintf(w, "   %-28s %4d  (%.0f%%)\n", k, classes[k], 100*float64(classes[k])/float64(max(n, 1)))
+		fmt.Fprintf(w, "   %-28s %4d  (%.0f%%)\n", k, st.classes[k], 100*float64(st.classes[k])/float64(max(n, 1)))
 	}
-	if len(deltaMs) > 0 {
-		p50, p95, mx := pct(deltaMs)
+	if len(st.deltaMs) > 0 {
+		p50, p95, mx := pct(st.deltaMs)
 		fmt.Fprintf(w, "%-40s p50 %s  p95 %s  max %s (time a reactive bot had)\n", "LATER-PIECE: update seen -> liq seen", ms(p50), ms(p95), ms(mx))
 	}
-	if len(gaps) > 0 {
+	if gaps := st.gaps; len(gaps) > 0 {
 		sort.Ints(gaps)
 		fmt.Fprintf(w, "%-40s median %d, p10 %d, p90 %d\n", "same block: txs between update and liq", gaps[len(gaps)/2], gaps[len(gaps)/10], gaps[len(gaps)*9/10])
 	}
@@ -348,6 +293,147 @@ func classifyFlash(block, txi uint64, piece int, seen time.Time, feedsKnown bool
 		c.dTime = seen.Sub(best.seen)
 	}
 	return c
+}
+
+// flashState joins the pendingLogs stream (when each tx was first seen, in which burst) with the
+// finished blocks' logs, and classifies every liquidation. No I/O: the main loop feeds it.
+type flashState struct {
+	morphoAddr, pool string
+	pos              map[string]fbPos // tx hash -> where/when the stream showed it first
+	headSeen         map[uint64]time.Time
+	lastUpd          map[string]upd // aggregator -> its latest update
+	burst            int
+	lastMsg          time.Time
+	plCount          int
+	covTx, covSeen   int
+	leads            []time.Duration
+	classes          map[string]int
+	gaps, deltaFb    []int
+	deltaMs          []time.Duration
+}
+
+type fbPos struct {
+	piece int // burst number: logs of one Flashblock arrive back to back; a new piece >= ~200 ms later
+	seen  time.Time
+}
+
+// burstGap: pieces are ~200 ms apart, logs of one piece arrive < 1 ms apart (ASSUMED).
+const burstGap = 60 * time.Millisecond
+
+type liqRow struct {
+	proto, class, tx, gap, dms, updTxi string
+	block, txi                         uint64
+	inStream                           bool
+	csv                                []string
+}
+
+func newFlashState(morphoAddr, pool string) *flashState {
+	return &flashState{morphoAddr: morphoAddr, pool: pool, pos: map[string]fbPos{}, headSeen: map[uint64]time.Time{},
+		lastUpd: map[string]upd{}, classes: map[string]int{}}
+}
+
+func (s *flashState) onLog(p chain.PendingLog) {
+	s.plCount++
+	if p.SeenAt.Sub(s.lastMsg) > burstGap {
+		s.burst++
+	}
+	s.lastMsg = p.SeenAt
+	if _, ok := s.pos[p.Log.TxHash]; !ok {
+		s.pos[p.Log.TxHash] = fbPos{s.burst, p.SeenAt}
+	}
+}
+
+// onBlock handles one finished block's logs (sorted by log index); feeds[i] = aggregators of the
+// liquidation at logs[i]. Returns the CSV rows of the price updates and the liquidations.
+func (s *flashState) onBlock(h chain.Header, logs []eth.Log, feeds map[int][]string) (ups [][]string, liqs []liqRow) {
+	for i, l := range logs {
+		if len(l.Topics) == 0 {
+			continue
+		}
+		t0 := strings.ToLower(l.Topics[0])
+		p, inStream := s.pos[l.TxHash]
+		isLiq := (t0 == morpho.TopicLiquidate && l.Address == s.morphoAddr) || (t0 == aave.TopicLiquidationCall && l.Address == s.pool)
+		if t0 != oracle.TopicAnswerUpdated && !isLiq {
+			continue
+		}
+		s.covTx++
+		if inStream {
+			s.covSeen++
+		}
+		if t0 == oracle.TopicAnswerUpdated {
+			u := upd{block: h.Number, txi: l.TxIndex, fb: -1}
+			lead := ""
+			if inStream {
+				u.fb, u.seen = p.piece, p.seen
+				if hs, ok := s.headSeen[h.Number]; ok {
+					s.leads = append(s.leads, hs.Sub(p.seen))
+					lead = fmt.Sprint(hs.Sub(p.seen).Milliseconds())
+				}
+			}
+			s.lastUpd[l.Address] = u
+			ups = append(ups, []string{fmt.Sprint(h.Number), l.TxHash, l.Address, fmt.Sprint(u.fb), fmt.Sprint(l.TxIndex), lead})
+			continue
+		}
+		proto := "morpho"
+		if t0 == aave.TopicLiquidationCall {
+			proto = "aave"
+		}
+		aggs := feeds[i]
+		var best *upd // the latest update of this liquidation's feeds, before it
+		for _, a := range aggs {
+			if u, ok := s.lastUpd[a]; ok && (u.block < h.Number || u.txi < l.TxIndex) && (best == nil || u.block > best.block || (u.block == best.block && u.txi > best.txi)) {
+				uu := u
+				best = &uu
+			}
+		}
+		fbL := -1
+		if inStream {
+			fbL = p.piece
+		}
+		c := classifyFlash(h.Number, l.TxIndex, fbL, p.seen, len(aggs) > 0, best)
+		x := liqRow{proto: proto, class: c.class, tx: l.TxHash, block: h.Number, txi: l.TxIndex, inStream: inStream, updTxi: bestTxi(best)}
+		dfb, delay := "", ""
+		if c.sameBlock {
+			x.gap, dfb = fmt.Sprint(c.gap), fmt.Sprint(best.fb)
+			s.gaps, s.deltaFb = append(s.gaps, c.gap), append(s.deltaFb, c.dPiece)
+		}
+		if c.dPiece > 0 {
+			s.deltaMs = append(s.deltaMs, c.dTime)
+			x.dms = fmt.Sprint(c.dTime.Milliseconds())
+		}
+		if c.delay > 0 {
+			delay = fmt.Sprint(c.delay)
+		}
+		key := c.class
+		if strings.HasPrefix(key, "LATER-PIECE") {
+			key = "LATER-PIECE"
+		}
+		s.classes[key]++
+		x.csv = []string{proto, fmt.Sprint(h.Number), l.TxHash, fmt.Sprint(fbL), fmt.Sprint(l.TxIndex), c.class, dfb, x.gap, x.dms, delay}
+		liqs = append(liqs, x)
+	}
+	return ups, liqs
+}
+
+// prune keeps ~20 min of history.
+func (s *flashState) prune(tip uint64) {
+	for k, p := range s.pos {
+		if time.Since(p.seen) > 20*time.Minute {
+			delete(s.pos, k)
+		}
+	}
+	for n := range s.headSeen {
+		if n+600 < tip {
+			delete(s.headSeen, n)
+		}
+	}
+}
+
+func bestTxi(u *upd) string {
+	if u == nil {
+		return ""
+	}
+	return fmt.Sprint(u.txi)
 }
 
 func orDash(s string) string {

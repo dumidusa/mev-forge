@@ -271,6 +271,21 @@ type rawLog struct {
 	Removed     bool     `json:"removed"`
 }
 
+// ParseLogJSON decodes one log object, e.g. a websocket "pendingLogs" message. A pending log
+// may not carry every block field yet: missing numbers are read as 0, a missing hash as "".
+func ParseLogJSON(b []byte) (Log, error) {
+	var r rawLog
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Log{}, err
+	}
+	for _, f := range []*string{&r.BlockNumber, &r.TxIndex, &r.LogIndex} {
+		if *f == "" {
+			*f = "0x0"
+		}
+	}
+	return r.parse()
+}
+
 func (r rawLog) parse() (Log, error) {
 	var l Log
 	var err error
