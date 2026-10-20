@@ -47,6 +47,7 @@ func cmdPositions(args []string) int {
 	batch := fs.Int("batch", 400, "view calls per multicall")
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
+	stageLog := fs.Bool("stage-log", false, "print one STAGES line (seen, decided + time per stage) for every block")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
@@ -238,6 +239,7 @@ func cmdPositions(args []string) int {
 	go chain.Poll(ctx, rpc, time.Second, headCh, logf)
 
 	var lat []time.Duration // head seen -> its logs applied (only heads seen after the catch-up)
+	var stages stageStats   // the same heads, split per stage (W1.4)
 	var caughtUp bool
 	var caughtUpAt time.Time
 	var catchUpBlocks int
@@ -322,12 +324,17 @@ loop:
 				}
 			} else if len(ch.Applied) > 0 && h.SeenAt.After(caughtUpAt) {
 				// heads seen during the catch-up waited in the queue: not latency
-				l := time.Since(h.SeenAt)
+				st := stamps{block: h.Number, ts: h.Timestamp, seen: h.SeenAt, dequeued: tDeq, headersDone: tAdd,
+					morphoDone: tAdd.Add(tMorpho), decided: tAdd.Add(tMorpho + tAave)}
+				l := st.decided.Sub(h.SeenAt)
 				lat = append(lat, l)
-				if l > time.Second { // show where the time went
+				stages.add(st)
+				switch {
+				case l > time.Second: // show where the time went
 					slow++
-					fmt.Printf("SLOW   block %d: %s total = queue %s + headers %s + logs+morpho %s + aave %s (%d blocks)\n",
-						h.Number, ms(l), ms(tDeq.Sub(h.SeenAt)), ms(tAdd.Sub(tDeq)), ms(tMorpho), ms(tAave), len(ch.Applied))
+					fmt.Printf("SLOW   %s (%d blocks applied)\n", st.line(), len(ch.Applied))
+				case *stageLog:
+					fmt.Println(st.line())
 				}
 			}
 			if len(ch.Applied) > 0 {
@@ -465,6 +472,7 @@ loop:
 		fmt.Printf("%-28s p50 %s  p95 %s  max %s over %d blocks (OBSERVED; includes 1 eth_getLogs + Aave re-reads)\n",
 			"head seen -> state updated", ms(p50), ms(p95), ms(max), len(lat))
 	}
+	stages.print(os.Stdout)
 	fmt.Printf("%-28s %d blocks over 1 s; rpc 429s: hot %d, bulk %d; websocket reconnects %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load())
 
