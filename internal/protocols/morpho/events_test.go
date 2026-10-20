@@ -48,3 +48,11 @@ func TestSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnerTopics(t *testing.T) { // pycryptodome, 2026-10-20
+	if TopicEnableLltv != "0x297b80e7a896fad470c630f6575072d609bde997260ff3db851939405ec29139" ||
+		TopicEnableIrm != "0x590e04cdebeccba40f566186b9746ad295a4cd358ea4fefaaea6ce79630d96c0" ||
+		TopicLiquidate != "0xa4946ede45d0c6f06a0f5ce92c9ad3b4751452d2fe0e25010783bcab57a67e41" {
+		t.Error("owner / Liquidate topics")
+	}
+}

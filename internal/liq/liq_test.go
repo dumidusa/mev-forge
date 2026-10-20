@@ -203,3 +203,21 @@ func BenchmarkScan(b *testing.B) {
 		hits, _ = ScanMorpho(s, x, 2000, pf, hits[:0])
 	}
 }
+
+// Same formula as R1 net_usd: (out - repaid)/10^dec * px - gas.
+// 100%: (9500 - 9000) USDC - $0.5 = 499.5; 50%: (4900 - 4500) - 0.5 = 399.5 -> 100% wins.
+// Thin pool: 100% sells for 8800 -> -200.5; 50% (4800) -> +299.5 wins.
+func TestPickNet(t *testing.T) {
+	u := func(n uint64) *uint256.Int { return uint256.NewInt(n * 1e6) }
+	sizes := []NetSize{{Bps: 10000, Repaid: *u(9000), Out: u(9500)}, {Bps: 5000, Repaid: *u(4500), Out: u(4900)}, {Bps: 2500, Repaid: *u(2250)}}
+	if b := PickNet(sizes, 6, 1, 0.5); b != 0 || sizes[0].NetUSD != 499.5 || sizes[1].NetUSD != 399.5 {
+		t.Fatalf("best %d %+v", b, sizes)
+	}
+	sizes[0].Out, sizes[1].Out = u(8800), u(4800)
+	if b := PickNet(sizes, 6, 1, 0.5); b != 1 || sizes[0].NetUSD != -200.5 || sizes[1].NetUSD != 299.5 {
+		t.Fatalf("thin pool: best %d %+v", b, sizes)
+	}
+	if b := PickNet(sizes[2:], 6, 1, 0.5); b != -1 {
+		t.Fatal("no quote -> -1")
+	}
+}

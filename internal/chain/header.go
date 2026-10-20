@@ -16,6 +16,7 @@ type Header struct {
 	Hash      string // lowercase 0x..
 	Parent    string // lowercase 0x..
 	Timestamp uint64 // unix seconds
+	BaseFee   uint64 // wei per gas (EIP-1559 baseFeePerGas; 0 if the node did not send it)
 	SeenAt    time.Time
 }
 
@@ -24,6 +25,7 @@ type rawHeader struct {
 	Hash       string `json:"hash"`
 	ParentHash string `json:"parentHash"`
 	Timestamp  string `json:"timestamp"`
+	BaseFee    string `json:"baseFeePerGas"`
 }
 
 // ParseHeader decodes a JSON-RPC block header (newHeads result or
@@ -44,8 +46,14 @@ func ParseHeader(b []byte, seen time.Time) (Header, error) {
 	if err != nil {
 		return Header{}, fmt.Errorf("timestamp: %w", err)
 	}
+	var fee uint64
+	if r.BaseFee != "" {
+		if fee, err = qty(r.BaseFee); err != nil {
+			return Header{}, fmt.Errorf("baseFeePerGas: %w", err)
+		}
+	}
 	return Header{Number: n, Hash: strings.ToLower(r.Hash), Parent: strings.ToLower(r.ParentHash),
-		Timestamp: ts, SeenAt: seen}, nil
+		Timestamp: ts, BaseFee: fee, SeenAt: seen}, nil
 }
 
 func qty(s string) (uint64, error) {

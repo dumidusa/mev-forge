@@ -26,14 +26,14 @@ type MorphoHit struct {
 
 // ScanStats measures one scan (W2.4: how much work each stage did).
 type ScanStats struct {
-	Markets    int // markets with debt checked
-	NoPrice    int // markets with debt but no usable oracle price (price() reverts / not tracked)
-	Survivors  int // positions that passed the float pre-filter
-	Unhealthy  int // positions the exact check found unhealthy
-	NoColl     int // unhealthy with 0 collateral: nothing to seize, cannot be liquidated
-	MathErr    int // exact math failed (overflow / rounding edge); position skipped
-	Stage1     time.Duration
-	Stage2     time.Duration
+	Markets   int // markets with debt checked
+	NoPrice   int // markets with debt but no usable oracle price (price() reverts / not tracked)
+	Survivors int // positions that passed the float pre-filter
+	Unhealthy int // positions the exact check found unhealthy
+	NoColl    int // unhealthy with 0 collateral: nothing to seize, cannot be liquidated
+	MathErr   int // exact math failed (overflow / rounding edge); position skipped
+	Stage1    time.Duration
+	Stage2    time.Duration
 }
 
 // PriceFunc gives a market's current oracle price (1e36 scale).

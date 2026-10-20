@@ -20,7 +20,10 @@ func usage() {
   liqbot positions [--protocols morpho,aave] [--duration 10m] [--drift 1m] [--sample 200] [--aave-sample 100]
       every Morpho + Aave borrower: discover, exact snapshot, follow live, drift-check against chain
   liqbot oracles [--duration 30m] [--drift 1m] [--aave] [--top 15] [--quiet]
-      price of every Morpho market with debt (+ Aave assets): load, follow AnswerUpdated live, prove == price()`)
+      price of every Morpho market with debt (+ Aave assets): load, follow AnswerUpdated live, prove == price()
+  liqbot detect [--duration 30m] [--aave] [--net-min-usd 1] [--gas-used 600000] [--out-dir results/10-detect-live] [--quiet]
+      Week 2: liquidatable positions live (log only, no tx): NEW/GONE + GROSS/NET, new markets,
+      every real liquidation SEEN / SAME-BLOCK / MISSED, rule-change alerts`)
 	os.Exit(2)
 }
 
@@ -37,6 +40,8 @@ func main() {
 		os.Exit(cmdPositions(os.Args[2:]))
 	case "oracles":
 		os.Exit(cmdOracles(os.Args[2:]))
+	case "detect":
+		os.Exit(cmdDetect(os.Args[2:]))
 	default:
 		usage()
 	}

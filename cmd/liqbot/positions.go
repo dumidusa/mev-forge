@@ -585,6 +585,14 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 	return out, nil
 }
 
+// all returns every followed log of the block (fetched once, like of).
+func (b *blockLogs) all(ctx context.Context, hash string) ([]eth.Log, error) {
+	if _, err := b.of(ctx, hash); err != nil {
+		return nil, err
+	}
+	return b.logs, nil
+}
+
 // scanHyperSync runs ONE HyperSync query over [from, to]. Each page goes to
 // add (which returns a short progress text) as it arrives; save runs every
 // 30 s, so Ctrl-C (or a crash) keeps what was already scanned.

@@ -35,6 +35,42 @@
     "aave_v3_protocol_data_provider": {
       "address": "0x0F43731EB8d45A581f4a36DD74F5f358bc90C73A",
       "source": "bgd-labs/aave-address-book src/AaveV3Base.sol AAVE_PROTOCOL_DATA_PROVIDER"
+    },
+    "weth": {
+      "address": "0x4200000000000000000000000000000000000006",
+      "source": "Base predeploy WETH9 (docs.base.org); same as tools/liq_net_stage2.py"
+    },
+    "usdc": {
+      "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "source": "native USDC on Base; same as tools/base_morpho_check.py + liq_net_stage2.py"
+    },
+    "univ3_quoter_v2": {
+      "address": "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): docs.uniswap.org/contracts/v3/reference/deployments/base-deployments QuoterV2"
+    },
+    "slipstream_quoter": {
+      "address": "0x254cf9e1e6e233aa1ac962cb9b05b2cfeaae15b0",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): github.com/aerodrome-finance/slipstream README, Initial Deployment QuoterV2"
+    },
+    "slipstream_caps_quoter": {
+      "address": "0x3d4c22254f86f64b7ec90ab8f7aec1fbfd271c6c",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): github.com/aerodrome-finance/slipstream README, Gauge Caps Deployment Quoter"
+    },
+    "slipstream_g3_quoter": {
+      "address": "0x514c8b5f54112481e28028f1166bd78501089259",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): github.com/aerodrome-finance/slipstream README, Gauges V3 Deployment Quoter"
+    },
+    "aerodrome_router": {
+      "address": "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): github.com/aerodrome-finance/contracts README Router"
+    },
+    "aerodrome_pool_factory": {
+      "address": "0x420dd381b31aef6683db6b902084cb0ffece40da",
+      "source": "tools/liq_net_stage2.py VENUES (R1, study 07): github.com/aerodrome-finance/contracts README PoolFactory"
+    },
+    "op_gas_price_oracle": {
+      "address": "0x420000000000000000000000000000000000000F",
+      "source": "OP Stack predeploy GasPriceOracle (specs.optimism.io predeploys); getL1FeeUpperBound = Fjord"
     }
   }
 }

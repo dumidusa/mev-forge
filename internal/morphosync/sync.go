@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -28,6 +29,9 @@ type Syncer struct {
 
 	Stats   Stats
 	Touched []morpho.PosKey // positions changed by recent blocks (newest last, capped), for drift checks
+
+	BlockTouched []morpho.PosKey // positions the last ApplyBlock changed (the detector re-sorts only these)
+	BlockCreated []morpho.ID     // markets created by the last ApplyBlock (W2.5 new-market watcher)
 }
 
 const maxTouched = 1000
@@ -132,6 +136,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 		return fmt.Errorf("logs of block %d: %w", h.Number, err)
 	}
 	y.S.BeginBlock(h.Number)
+	y.BlockTouched, y.BlockCreated = y.BlockTouched[:0], y.BlockCreated[:0]
 	touched := map[morpho.ID]map[morpho.PosKey]bool{}
 	broken := map[morpho.ID]bool{}
 	for _, l := range logs {
@@ -142,7 +147,15 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 		if touched[id] == nil {
 			touched[id] = map[morpho.PosKey]bool{}
 		}
+		if len(l.Topics) > 0 && strings.EqualFold(l.Topics[0], morpho.TopicCreateMarket) {
+			if _, known := y.S.Markets[id]; !known {
+				y.BlockCreated = append(y.BlockCreated, id)
+			}
+		}
 		if hasPos {
+			if !touched[id][k] {
+				y.BlockTouched = append(y.BlockTouched, k)
+			}
 			touched[id][k] = true
 			y.Touched = append(y.Touched, k)
 			if len(y.Touched) > maxTouched {

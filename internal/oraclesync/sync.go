@@ -548,3 +548,49 @@ func (y *Syncer) batch(ctx context.Context, rpc multicall.Caller, calls []multic
 	wg.Wait()
 	return out, firstErr
 }
+
+// Track adds a market whose oracle was not loaded at start (W2.5: a new
+// market, or one that got its first borrower later). An oracle already
+// tracked is shared; a new one is read with price() every block (exact by
+// definition, one call per block).
+func (y *Syncer) Track(ctx context.Context, m MarketRef, blockHash string) (*oracle.Oracle, error) {
+	if y.Markets == nil {
+		y.Markets = map[[32]byte]*oracle.Oracle{}
+	}
+	if o := y.Markets[m.ID]; o != nil {
+		return o, nil
+	}
+	if o := y.S.Oracles[m.Oracle]; o != nil {
+		y.Markets[m.ID] = o
+		o.Markets++
+		return o, nil
+	}
+	if m.Oracle.IsZero() {
+		return nil, fmt.Errorf("market has no oracle")
+	}
+	res, err := y.batch(ctx, y.RPC, []multicall.Call{{Target: m.Oracle.String(), Data: oracle.SelPrice}}, blockHash)
+	if err != nil {
+		return nil, err
+	}
+	o := &oracle.Oracle{Addr: m.Oracle, Kind: oracle.KindPolled, Markets: 1}
+	if res[0].OK {
+		if p, err := oracle.Word(res[0].Data, 0); err == nil {
+			o.Polled, o.PolledOK = *p, true
+		}
+	}
+	y.S.AddOracle(o)
+	y.Markets[m.ID] = o
+	y.plan = nil
+	return o, nil
+}
+
+// TrackAaveAsset adds a new Aave reserve to the per-block price read.
+func (y *Syncer) TrackAaveAsset(a oracle.Addr) {
+	for _, x := range y.AaveAssets {
+		if x == a {
+			return
+		}
+	}
+	y.AaveAssets = append(y.AaveAssets, a)
+	y.plan = nil
+}
