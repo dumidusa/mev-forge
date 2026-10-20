@@ -67,12 +67,15 @@ CLAUDE.md
 │     Chain #2 = HyperEVM (same protocols: Morpho + Aave forks → same adapters)
 │     Rust later only for a hot path (arb route search), only if measured too slow
 │     L2 DEX arb: not now (small pie, crowded). Maybe later as an add-on to the bot core
+│     2026-10-20: ⚡ validity-tx FAST PATH first (ROADMAP top): W2 proof → W3 fork → W4 Morpho contract (gas!)
+│        → W5.1b validity sender → W6. Aave extras later. New research: R9 arb with validity txs, R10 CEX–DEX
+│        Honest target: year 1 ≈ $30–50k/month; $100k needs top-3 share on Base + R9/R10 positive
 │
 ├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
 │     Week 5 executor + safety · Week 6+ live tiny money · HyperEVM (chain #2, right after Week 6)
 │     · Scale · Modules (NFT, Solana) after the gate
-│     Research R1–R8 run next to the weeks (R1 ✅ R2 ✅; R8 = monthly concentration report)
+│     Research R1–R10 run next to the weeks (R1 ✅ R2 ✅ R5 🟡; R6 urgent; R8 monthly; R9 R10 new)
 │
 │     When Dumidu types a SHORTCUT, do this:
 │       "week N" / "phase N" / an ID like "W2.3" or "R2"

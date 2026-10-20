@@ -5,11 +5,22 @@ Every step = **write → run → look at the output together → next**. Rules: 
 All research scripts in one go: **`make research`** (or `make research-quick`) → attach the one log file from `results/_runs/`.
 
 ```text
-Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
+Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 🟡 ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
    doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     strategy #2  more chains  NFT, Solana
                                 ▲
-        Research R1–R8 run next to the weeks (they decide WHAT to build)
+        Research R1–R10 run next to the weeks (they decide WHAT to build)
 ```
+
+## ⚡ PRIORITY (decided 2026-10-20): the validity-tx fast path
+Why: Base changed the same-block race on **2026-09-30** (validity txs, R5). Early bots take the share before it
+becomes a crowded per-gas fee auction → **build speed is the edge now**. Order of work until Week 6:
+
+```text
+W1.4 + W2 live proof (your runs) ─► W3.1–3.3 + W3.5 fork (Morpho only) ─► W4.1–4.4 + W4.7 contract (Morpho only, gas-optimised)
+   ─► W5.1b validity sender (Sepolia first) + W5.2 bid + W5.3/W5.4 safety ─► W6 live tiny $
+later (not on the fast path): W4.5 Aave flash-loan path · Aave local exact math · W5.5/W5.6 beyond the minimum · Week 2 polish
+```
+Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs a top-3 share on Base **and** R9/R10 positive.
 
 ---
 
@@ -33,9 +44,11 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
 | R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | 🟡 research done: **validity txs** (Base Cobalt, 2026-09-30) let a liquidation wait inside the sequencer and land right after the price update; tools built, your runs pending | `docs/BASE_ORDERING.md` · `results/11-same-block/` |
-| R6 | **P(win) vs priority fee** from winners' txs (bid model) | ⬜ | from deep_liqs.csv |
+| R6 | **P(win) vs priority fee** from winners' txs (bid model) — ⚡ urgent: bids **after 2026-09-30** decide real profit | ⬜ | from deep_liqs.csv (`deep_recent/`) |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
+| R9 | **Base DEX arb with validity txs** (backrun only): study 06 said ❌ because spam ate profit (gas = 29% of gross); a validity tx that loses costs $0 → does the arb pie become worth it? | ⬜ | `results/12-arb-validity/` |
+| R10 | **CEX–DEX arbitrage on Base** (price gap Coinbase/Binance vs Base DEXes): how big is the pie, who takes it, capital needed? measure only, no money | ⬜ | `results/13-cex-dex/` |
 
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.
@@ -51,7 +64,7 @@ work) with a strict per-liquidation net check — selling everything blindly the
 - [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched)
 
 Known limits (fix later, written down so we don't forget):
-- Aave stage 2 = `getUserAccountData` eth_call (EXACT, but an RPC in the decision): Aave rounding differs per version → local exact copy before W5. Aave Base = SVR auction (R2), so speed matters less there.
+- Aave stage 2 = `getUserAccountData` eth_call (EXACT, but an RPC in the decision): Aave rounding differs per version → local exact copy **later** (off the fast path: Aave Base = SVR auction, R2, so speed matters less there).
 - Morpho interest between market updates uses the last borrow rate (ESTIMATED, ~1e-6 of debt per hour).
 - **SAME-BLOCK risk** (study 02: 61% cbXRP / 90% WETH of big liqs, OBSERVED): block-by-block data is too late for those → answer = **validity txs** (R5, `docs/BASE_ORDERING.md`); W2.6 + `liqbot flashwatch` + `tools/sameblock_study.py` measure how much.
 
@@ -63,6 +76,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth**
 - [ ] W3.3 replay ≥ 20 past liquidations: our net vs the winner's
 - [ ] W3.4 measure: oracle update → decision → tx built (target p95 in ms)
+- [ ] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner
 
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
 
@@ -72,7 +86,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
 - [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
 - [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy
-- [ ] W4.5 Aave path with flash loan
+- [ ] W4.5 Aave path with flash loan — later (not on the fast path: Aave Base = SVR auction)
 - [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
 
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
