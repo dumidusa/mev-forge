@@ -42,13 +42,18 @@ work) with a strict per-liquidation net check — selling everything blindly the
 
 ## Week 2 — detect liquidatable positions live (log only, no tx) 🟡
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
-- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`)
-- [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan)
-- [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)}
-- [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors
-- [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd)
-- [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner?
-- [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk)
+- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`) · code ✅, live proof: 30 min with drift 0
+- [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan) — `internal/liq/index.go`: sorted by borrowShares/collateral (interest never re-sorts it) · code ✅
+- [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)} — `liqbot detect` · Morpho math EXACT (`protocols/morpho/liquidate.go`), NET = R1 quotes in Go (`internal/dexquote`) · code ✅, live run pending
+- [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors — random test: two-stage == full scan; bench 0.23 ms/block for 60k borrowers (OBSERVED, offline) · code ✅
+- [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd) — MARKET alert + oracle tracked from that block · code ✅
+- [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner? — every Morpho Liquidate / Aave LiquidationCall → SEEN / SAME-BLOCK / MISSED / UNEXPLAINED + lead in blocks and ms · code ✅, needs live liquidations
+- [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched)
+
+Known limits (fix later, written down so we don't forget):
+- Aave stage 2 = `getUserAccountData` eth_call (EXACT, but an RPC in the decision): Aave rounding differs per version → local exact copy before W5. Aave Base = SVR auction (R2), so speed matters less there.
+- Morpho interest between market updates uses the last borrow rate (ESTIMATED, ~1e-6 of debt per hour).
+- **SAME-BLOCK risk:** if most real liquidations land in the same block as the price update, block-by-block data is too late → Flashblocks / pre-confirmations needed (R5). W2.6 measures exactly this.
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
 

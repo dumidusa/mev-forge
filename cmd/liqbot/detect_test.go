@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dumidu/mev-sim/internal/aavesync"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/liq"
@@ -151,4 +152,83 @@ func dec(s string) *uint256.Int {
 		panic(err)
 	}
 	return x
+}
+
+// downRPC answers every call with an error (no node): the code must still
+// alert, just without the extra data.
+type downRPC struct{}
+
+func (downRPC) Call(context.Context, string, []any, any) error { return context.DeadlineExceeded }
+
+func testDetector(t *testing.T) (*detector, *blockLogs, string) {
+	s := morpho.NewState()
+	logs := &blockLogs{}
+	ms := &morphosync.Syncer{S: s, Morpho: morphoA, Logs: func(c context.Context, h string) ([]eth.Log, error) { return logs.of(c, h, morphoA) }}
+	osy := &oraclesync.Syncer{S: oracle.NewState(), RPC: downRPC{}, Batch: 50, Markets: map[[32]byte]*oracle.Oracle{},
+		Logs: func(context.Context, string) ([]eth.Log, error) { return nil, nil }}
+	dir := t.TempDir()
+	out, err := newAsyncOut(dir, "test", map[string][]string{"hits": nil, "net": nil, "liquidations": nil, "alerts": nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &detector{ms: ms, osy: osy, idx: liq.NewIndex(), meta: map[oracle.Addr]tokenMeta{}, morphoAddr: morphoA, out: out, logs: logs,
+		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](300), aTr: liq.NewTracker[aave.Addr, aaveHit](300),
+		quiet: true, classes: map[string]int{}}, logs, dir
+}
+
+// W2.5: a CreateMarket log -> the market exists in our state, one MARKET
+// alert, and one try to price it (the node is down here: "no oracle").
+func TestNewMarketAlert(t *testing.T) {
+	d, logs, dir := testDetector(t)
+	var p morpho.MarketParams
+	p.LoanToken[19], p.CollateralToken[19], p.Oracle[19], p.IRM[19] = 1, 2, 3, 4
+	p.LLTV = *dec("860000000000000000")
+	id := p.ID()
+	raw := make([]byte, 0, 160)
+	for _, a := range []morpho.Addr{p.LoanToken, p.CollateralToken, p.Oracle, p.IRM} {
+		var w [32]byte
+		copy(w[12:], a[:])
+		raw = append(raw, w[:]...)
+	}
+	raw = append(raw, word(&p.LLTV)...)
+	h := chain.Header{Number: 200, Hash: "0xc200", Timestamp: 5000}
+	logs.hash, logs.logs = h.Hash, []eth.Log{{Address: morphoA, Topics: []string{morpho.TopicCreateMarket, eth.Hex(id[:])}, Data: raw}}
+	if err := d.applyBlock(context.Background(), h, true); err != nil {
+		t.Fatal(err)
+	}
+	d.out.Close()
+	if d.ms.S.Markets[id] == nil || d.newMarkets != 1 || d.alerts != 1 || !d.tried[id] {
+		t.Fatalf("market %v newMarkets %d alerts %d tried %v", d.ms.S.Markets[id] != nil, d.newMarkets, d.alerts, d.tried[id])
+	}
+	b, _ := os.ReadFile(dir + "/detect_test_alerts.csv")
+	if !strings.Contains(string(b), "MARKET") || !strings.Contains(string(b), "LLTV 86.0%") || !strings.Contains(string(b), "bonus 4.38%") {
+		t.Errorf("alerts.csv:\n%s", b)
+	}
+}
+
+// W2.7: Aave price-source change, Aave risk-config change, Morpho new LLTV.
+func TestRuleAlerts(t *testing.T) {
+	d, _, dir := testDetector(t)
+	const conf, aor = "0x00000000000000000000000000000000000000cf", "0x00000000000000000000000000000000000000a0"
+	d.as = &aavesync.Syncer{Configurator: conf}
+	d.aaveOracle = aor
+	asset := topicOf([]byte{0x11})
+	cfgData := append(append(word(uint256.NewInt(7500)), word(uint256.NewInt(8000))...), word(uint256.NewInt(10750))...)
+	all := []eth.Log{
+		{Address: aor, Topics: []string{aave.TopicAssetSourceUpdated, asset, topicOf([]byte{0x5c})}},
+		{Address: conf, Topics: []string{aave.TopicCollateralConfigChg, asset}, Data: cfgData},
+		{Address: conf, Topics: []string{topicOf([]byte{0xee}), asset}}, // other configurator event: no alert
+		{Address: morphoA, Topics: []string{morpho.TopicEnableLltv}, Data: word(dec("915000000000000000"))},
+	}
+	d.rules(context.Background(), all, chain.Header{Number: 300})
+	d.out.Close()
+	if d.alerts != 3 {
+		t.Fatalf("alerts %d, want 3", d.alerts)
+	}
+	b, _ := os.ReadFile(dir + "/detect_test_alerts.csv")
+	for _, want := range []string{"price source", "liquidation threshold 8000, bonus 10750", "new LLTV 91.50%"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %q in alerts.csv:\n%s", want, b)
+		}
+	}
 }
