@@ -77,7 +77,7 @@ If a rule cannot be followed, say so and explain why. When in doubt: **correct f
 - Every component restarts cleanly and rebuilds state from DB + chain.
 - Graceful shutdown (finish or cancel in-flight work, flush logs).
 - Health checks + alerts: no new block in X seconds, RPC errors, low gas balance, reverts, missed liquidations.
-- Config per chain (`config/base.yaml`), no addresses hard-coded in Go.
+- Config per chain (`config/base.json`), no addresses hard-coded in Go.
 - Docker + simple deploy; metrics in Prometheus/Grafana.
 
 ## 7. Code quality

@@ -37,7 +37,7 @@ L2 DEX arbitrage is not worth a bot of its own now.
 
 ## Next
 Full plan with checkboxes: **[`docs/ROADMAP.md`](../docs/ROADMAP.md)**.
-Now: **W1.4** stage timestamps · then **Week 2** (oracle tracker, sorted index, detector). Research in one command: `make research`.
+Now: **W1.4** stage timestamps (code merged, PR #5) → 1-hour `liqbot positions` run with 0 drift = Week 1 done · then **Week 2** (oracle tracker, sorted index, detector). Research in one command: `make research`.
 
 ## How to read numbers
 | Label | Means |
