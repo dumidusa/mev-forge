@@ -43,3 +43,8 @@ __pycache__/
 
 # one-command research run logs (attach in chat; not needed in git)
 /results/_runs/
+
+# foundry
+contracts/lib/
+contracts/out/
+contracts/cache/

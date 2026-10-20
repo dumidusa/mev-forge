@@ -82,11 +82,11 @@ Known limits (fix later, written down so we don't forget):
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
 
 ## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
-- [ ] W4.1 Foundry project + fork test that reads a Morpho position
+- [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅ (compiles, solc 0.8.28), `forge test` run pending
 - [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed)
 - [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
 - [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
-- [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy
+- [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
 - [ ] W4.5 Aave path with flash loan — later (not on the fast path: Aave Base = SVR auction)
 - [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
 
