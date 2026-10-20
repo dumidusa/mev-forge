@@ -23,7 +23,9 @@ func usage() {
       price of every Morpho market with debt (+ Aave assets): load, follow AnswerUpdated live, prove == price()
   liqbot detect [--duration 30m] [--aave] [--net-min-usd 1] [--gas-used 600000] [--out-dir results/10-detect-live] [--quiet]
       Week 2: liquidatable positions live (log only, no tx): NEW/GONE + GROSS/NET, new markets,
-      every real liquidation SEEN / SAME-BLOCK / MISSED, rule-change alerts`)
+      every real liquidation SEEN / SAME-BLOCK / MISSED, rule-change alerts
+  liqbot validity-check [--sample 200] [--nearest 15] [--ping-sequencer]
+      R5: prove Chainlink + Morpho storage slots for Base validity txs; triggers of the nearest positions`)
 	os.Exit(2)
 }
 
@@ -42,6 +44,8 @@ func main() {
 		os.Exit(cmdOracles(os.Args[2:]))
 	case "detect":
 		os.Exit(cmdDetect(os.Args[2:]))
+	case "validity-check":
+		os.Exit(cmdValidityCheck(os.Args[2:]))
 	default:
 		usage()
 	}
