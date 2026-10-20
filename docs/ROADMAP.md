@@ -82,13 +82,13 @@ Known limits (fix later, written down so we don't forget):
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
 
 ## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
-- [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅ (compiles, solc 0.8.28), `forge test` run pending
-- [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed)
-- [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
-- [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
+- [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key)
+- [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
+- [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅
+- [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅
 - [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
-- [ ] W4.5 Aave path with flash loan — later (not on the fast path: Aave Base = SVR auction)
-- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
+- [ ] W4.5 Aave path with flash loan — Morpho flashLoan (fee 0) → liquidationCall → sell; offline tests ✅ (close factor case) · fork test later (Aave Base = SVR auction, not the fast path)
+- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ (contracts/README.md) · review: see below · real gas: fork replay
 
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
 

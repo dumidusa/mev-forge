@@ -4,9 +4,12 @@ src = "src"
 test = "test"
 libs = ["lib"]
 solc_version = "0.8.28"   # pinned (DEFI_CONTRACT_GUIDELINES §1)
-evm_version = "cancun"    # Base: Cancun opcodes since the Ecotone upgrade - VERIFY in Base docs before any deploy (W4.6)
+evm_version = "cancun"    # Base: all Cancun opcodes incl. TSTORE since Ecotone, 2024-03-14 (EXACT: Base docs upgrades/ecotone)
 optimizer = true
 optimizer_runs = 1000000  # the hot path runs often: favour cheap calls over deploy size (W4.7)
+
+# the fork replay reads its cases from here (tools/w4_replay_cases.py writes them)
+fs_permissions = [{ access = "read", path = "./test/fixtures" }]
 
 [rpc_endpoints]
 base = "https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}"

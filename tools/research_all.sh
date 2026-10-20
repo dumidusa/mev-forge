@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
-#   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check
+#   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
 #   make research-quick    fast: tests → Stage 2 (cbXRP, 100 liqs) → R2   (Stage 1 only if liqs.csv is missing)
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
@@ -84,6 +84,20 @@ if [ "$ok" -eq 1 ]; then
     fi
   else
     skip "R3 deep study (60 days, failed attempts)" "full mode only (slow)"
+  fi
+
+  # W4 contract: offline tests always; fork replay of real liquidations in full mode
+  if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho'"
+    if [ "$MODE" = "full" ]; then
+      CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
+      [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+      if [ -f "$CASES_IN" ] && run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25; then
+        run "W4 fork tests (read slots + replay)" sh -c "cd contracts && forge test --match-contract 'Replay|ReadMorpho' -vv"
+      fi
+    fi
+  else
+    skip "W4 contract tests" "forge not installed or forge-std missing (see contracts/README.md)"
   fi
 fi
 

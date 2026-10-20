@@ -48,3 +48,4 @@ __pycache__/
 contracts/lib/
 contracts/out/
 contracts/cache/
+contracts/test/fixtures/*.json

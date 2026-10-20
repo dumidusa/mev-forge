@@ -18,6 +18,10 @@ contract ReadMorphoTest is Test {
     uint256 constant FORK_BLOCK = 52_859_966; // the validity-check run of 2026-10-20
 
     function setUp() public {
+        if (bytes(vm.envOr("ALCHEMY_KEY", string(""))).length == 0) {
+            vm.skip(true); // fork tests need the key (env only); offline tests still run
+            return;
+        }
         vm.createSelectFork("base", FORK_BLOCK);
     }
 
