@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -220,9 +221,14 @@ func cmdDetect(args []string) int {
 	}
 
 	// ---- 3. borrow rates, eModes, token names
-	seeded, rateFail := seedRates(ctx, osy.Read, msy.S, snap.Hash)
+	seeded, rateFail, views := seedRates(ctx, osy.Read, msy.S, snap.Hash)
 	fmt.Printf("rates     %d markets: borrow rate from IRM borrowRateView (EXACT at block %d), %d without (interest = 0 until their next AccrueInterest)\n",
 		seeded, snap.Number, rateFail)
+	rates := &liq.Rates{At: readRateAtTarget(ctx, osy.Read, msy.S, snap.Hash)}
+	var proof map[morpho.Addr]liq.IRMProof
+	rates.Exact, proof = liq.ProveIRM(msy.S, rates.At, views, snap.Timestamp)
+	fmt.Printf("irm       %s\n", irmLine(rates.Exact, proof, len(views)))
+	logs.addrs = append(logs.addrs, func() []string { return irmAddrs(rates.Exact) })
 	emodes := map[uint8]liq.EMode{}
 	if *useAave {
 		emodes = readEModes(ctx, osy.Read, poolAddr, as.S, snap.Hash)
@@ -302,7 +308,7 @@ func cmdDetect(args []string) int {
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
 		aStuck: map[aave.Addr]bool{}, minGross: *minGross,
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
-		gasCh: make(chan uint64, 64), rateCh: make(chan map[morpho.ID]uint256.Int, 1), aaveProofCh: make(chan aaveProof, 1)}
+		gasCh: make(chan uint64, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	if as != nil {
 		v, why := aaveSelfTest(ctx, d, snap.Hash, snap.Timestamp, 300)
 		d.aaveMath = v
@@ -469,11 +475,12 @@ loop:
 		case g := <-d.gasCh:
 			d.recordGas(g)
 		case rs := <-d.rateCh:
-			for id, r := range rs {
+			for id, r := range rs.rates {
 				if m := msy.S.Markets[id]; m != nil {
 					m.PrevBorrowRate = r
 				}
 			}
+			d.applyIRMProof(rs)
 			rateRefreshes++
 		case r := <-posDriftCh:
 			posDriftBusy = false
@@ -508,7 +515,7 @@ loop:
 				if as != nil {
 					aJob = as.PrepareDrift(aaveSample(as, 100), tip.Hash)
 				}
-				d.refreshRates(ctx, tip.Hash)
+				d.refreshRates(ctx, tip)
 				d.proveAaveMath(ctx, tip)
 				go func() {
 					c, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -605,7 +612,8 @@ loop:
 	}
 	fmt.Fprintf(w, "%-34s %d oracle prices checked, %d mismatches (OBSERVED)\n", "oracle drift", dOracles, dBad)
 	fmt.Fprintf(w, "%-34s morpho %d checked, %d mismatches · aave %d checked, %d mismatches (OBSERVED)\n", "position drift", pDriftM, pDriftMBad, pDriftA, pDriftABad)
-	fmt.Fprintf(w, "%-34s %d refreshes of every IRM borrowRateView (interest between them: ESTIMATED)\n", "borrow rates", rateRefreshes)
+	fmt.Fprintf(w, "%-34s %d refreshes of every IRM borrowRateView · exact IRM rate: %d proven IRMs, %d of %d markets in the last scan (rest ESTIMATED), %d demoted by the re-proof\n",
+		"borrow rates", rateRefreshes, d.rates.Proven(), d.exactMarket, d.lastStats.Markets, d.irmDemoted)
 	if g := d.gasSamples; len(g) > 0 {
 		s := append([]uint64(nil), g...)
 		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
@@ -735,7 +743,12 @@ type detector struct {
 	ctx        context.Context // the run's context (background jobs stop with it)
 	gasCh      chan uint64
 	gasSamples []uint64
-	rateCh     chan map[morpho.ID]uint256.Int
+	rateCh     chan rateRefresh
+
+	// 3c: exact AdaptiveCurveIrm rate (proven IRMs only; others keep the last known rate)
+	rates       *liq.Rates
+	irmDemoted  int
+	exactMarket int // markets accrued exactly in the last scan
 
 	// C3: Aave full pass only when a price moved (or every aaveFullEvery blocks); else touched accounts only
 	aaveDirty    map[aave.Addr]bool
@@ -908,6 +921,7 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 			}
 			if m := d.ms.S.Markets[x.key.Market]; m != nil {
 				x.preM = *m
+				x.preRate = d.rates.RateAt(x.key.Market, m)
 			}
 			if o := d.osy.Markets[x.key.Market]; o != nil {
 				x.prePrice, x.preOK = o.Price, o.OK
@@ -925,6 +939,7 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 			aLiqs = append(aLiqs, x)
 		}
 	}
+	d.followIRM(all)
 	d.rules(ctx, all, b)
 	d.checkUpdateKinds(ctx, all)
 
@@ -1165,8 +1180,8 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		return &o.Price, true
 	}
 	var st liq.ScanStats
-	d.hits, st = liq.ScanMorpho(d.ms.S, d.idx, tip.Timestamp, price, d.hits[:0])
-	s.st, d.lastStats = st, st
+	d.hits, st = liq.ScanMorpho(d.ms.S, d.idx, tip.Timestamp, price, d.rates, d.hits[:0])
+	s.st, d.lastStats, d.exactMarket = st, st, st.ExactRate
 	s.morphoDone = time.Now()
 	keys := make([]morpho.PosKey, len(d.hits))
 	for i := range d.hits {
@@ -1389,38 +1404,90 @@ func (d *detector) recordGas(g uint64) {
 }
 
 // refreshRates re-reads every borrowed market's IRM borrowRateView at the
-// tip in the background (B4; 1 multicall a minute). Between refreshes,
-// interest is accrued with the last rate (ESTIMATED, error <= 1 min of drift).
-func (d *detector) refreshRates(ctx context.Context, blockHash string) {
+// tip in the background (B4; 1 multicall a minute). Markets of an unproven
+// IRM accrue with this last rate between refreshes (ESTIMATED, <= 1 min of
+// drift). Markets of a proven IRM (3c) are re-proven with the same reads:
+// our AdaptiveRate on a copy of the tip state must equal the IRM's answer.
+func (d *detector) refreshRates(ctx context.Context, tip chain.Header) {
 	var ids []morpho.ID
 	var calls []multicall.Call
+	snap := morpho.NewState()
+	at := map[morpho.ID]*big.Int{}
 	for id, m := range d.ms.S.Markets {
 		if m.TotalBorrowAssets.IsZero() || m.Params.IRM == (morpho.Addr{}) {
 			continue
 		}
 		ids = append(ids, id)
 		calls = append(calls, multicall.Call{Target: m.Params.IRM.String(), Data: morpho.BorrowRateViewCall(m)})
+		if rt := d.rates.RateAt(id, m); rt != nil {
+			mc := *m
+			snap.Markets[id], at[id] = &mc, new(big.Int).Set(rt)
+		}
 	}
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		res, err := d.osy.Read(c, calls, blockHash)
+		res, err := d.osy.Read(c, calls, tip.Hash)
 		if err != nil {
 			return
 		}
-		out := map[morpho.ID]uint256.Int{}
+		out := rateRefresh{block: tip.Number, rates: map[morpho.ID]uint256.Int{}}
 		for i, r := range res {
 			if r.OK && len(r.Data) >= 32 {
 				var v uint256.Int
 				v.SetBytes32(r.Data[:32])
-				out[ids[i]] = v
+				out.rates[ids[i]] = v
 			}
 		}
+		_, out.proof = liq.ProveIRM(snap, at, out.rates, tip.Timestamp)
 		select {
 		case d.rateCh <- out:
 		default:
 		}
 	}()
+}
+
+type rateRefresh struct {
+	block uint64
+	rates map[morpho.ID]uint256.Int
+	proof map[morpho.Addr]liq.IRMProof // re-proof of the proven IRMs at that block
+}
+
+// applyIRMProof demotes an IRM whose exact rate stopped matching (a new IRM
+// version behind the same address cannot happen - IRMs are immutable - but a
+// bug in our event following can): its markets go back to the estimate.
+func (d *detector) applyIRMProof(r rateRefresh) {
+	for irm, p := range r.proof {
+		if p.Match == p.Markets || !d.rates.Exact[irm] {
+			continue
+		}
+		delete(d.rates.Exact, irm)
+		d.irmDemoted++
+		d.alert("DRIFT", r.block, fmt.Sprintf("exact IRM rate of %s differs from borrowRateView for %d of %d markets (first %x): back to the last known rate", irm, p.Markets-p.Match, p.Markets, p.FirstBad[:4]))
+	}
+}
+
+// followIRM keeps rateAtTarget exact: every Morpho interest accrual on a
+// proven AdaptiveCurveIrm emits BorrowRateUpdate(id, avgRate, rateAtTarget).
+func (d *detector) followIRM(all []eth.Log) {
+	if d.rates == nil || len(d.rates.Exact) == 0 {
+		return
+	}
+	for _, l := range all {
+		if len(l.Topics) == 0 || !strings.EqualFold(l.Topics[0], morpho.TopicBorrowRateUpdate) {
+			continue
+		}
+		a, err := oracle.ParseAddr(l.Address)
+		if err != nil || !d.rates.Exact[morpho.Addr(a)] {
+			continue
+		}
+		if id, rt, ok := morpho.ParseBorrowRateUpdate(l.Topics, l.Data); ok {
+			if d.rates.At == nil {
+				d.rates.At = map[morpho.ID]*big.Int{}
+			}
+			d.rates.At[id] = rt
+		}
+	}
 }
 
 func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
@@ -1444,6 +1511,9 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 		cls = ClsUntracked
 	default:
 		a, err := morpho.Accrued(&x.preM, &x.preM.PrevBorrowRate, b.Timestamp)
+		if x.preRate != nil {
+			a, err = morpho.AccruedExact(&x.preM, x.preRate, b.Timestamp)
+		}
 		hBefore, err1 := morpho.CheckHealth(x.pre, &a, &x.prePrice)
 		o := d.osy.Markets[x.key.Market]
 		switch {
@@ -1561,7 +1631,7 @@ func (d *detector) netDone() int64 {
 
 // seedRates reads each market's current borrow rate (IRM borrowRateView at
 // T). Later AccrueInterest events replace it with the rate actually used.
-func seedRates(ctx context.Context, read func(context.Context, []multicall.Call, string) ([]multicall.Result, error), s *morpho.State, blockHash string) (ok, failed int) {
+func seedRates(ctx context.Context, read func(context.Context, []multicall.Call, string) ([]multicall.Result, error), s *morpho.State, blockHash string) (ok, failed int, views map[morpho.ID]uint256.Int) {
 	var ids []morpho.ID
 	var calls []multicall.Call
 	for id, m := range s.Markets {
@@ -1571,19 +1641,74 @@ func seedRates(ctx context.Context, read func(context.Context, []multicall.Call,
 		ids = append(ids, id)
 		calls = append(calls, multicall.Call{Target: m.Params.IRM.String(), Data: morpho.BorrowRateViewCall(m)})
 	}
+	views = map[morpho.ID]uint256.Int{}
 	res, err := read(ctx, calls, blockHash)
 	if err != nil {
-		return 0, len(ids)
+		return 0, len(ids), views
 	}
 	for i, r := range res {
 		if r.OK && len(r.Data) >= 32 {
 			s.Markets[ids[i]].PrevBorrowRate.SetBytes32(r.Data[:32])
+			views[ids[i]] = s.Markets[ids[i]].PrevBorrowRate
 			ok++
 		} else {
 			failed++
 		}
 	}
-	return ok, failed
+	return ok, failed, views
+}
+
+// readRateAtTarget reads AdaptiveCurveIrm.rateAtTarget(id) for every market
+// with debt. A market whose IRM has no such getter (another IRM) is left out.
+func readRateAtTarget(ctx context.Context, read func(context.Context, []multicall.Call, string) ([]multicall.Result, error), s *morpho.State, blockHash string) map[morpho.ID]*big.Int {
+	out := map[morpho.ID]*big.Int{}
+	var ids []morpho.ID
+	var calls []multicall.Call
+	for id, m := range s.Markets {
+		if m.TotalBorrowAssets.IsZero() || m.Params.IRM == (morpho.Addr{}) {
+			continue
+		}
+		ids = append(ids, id)
+		calls = append(calls, multicall.Call{Target: m.Params.IRM.String(), Data: morpho.RateAtTargetCall(id)})
+	}
+	res, err := read(ctx, calls, blockHash)
+	if err != nil {
+		return out
+	}
+	for i, r := range res {
+		if v, ok := morpho.ParseRateAtTarget(r.Data); r.OK && ok && v.Sign() > 0 {
+			out[ids[i]] = v
+		}
+	}
+	return out
+}
+
+// irmLine is the startup self-test summary of the exact IRM rate (3c).
+func irmLine(exact map[morpho.Addr]bool, proof map[morpho.Addr]liq.IRMProof, withRate int) string {
+	n, bad := 0, []string{}
+	for irm, p := range proof {
+		if exact[irm] {
+			n += p.Markets
+		} else {
+			bad = append(bad, fmt.Sprintf("%s %d/%d", irm.String()[:10], p.Match, p.Markets))
+		}
+	}
+	sort.Strings(bad)
+	l := fmt.Sprintf("exact AdaptiveCurveIrm rate: %d IRMs proven (our rate == borrowRateView for all %d of their markets, EXACT) · %d markets on other IRMs keep the last known rate (ESTIMATED)",
+		len(exact), n, withRate-n)
+	if len(bad) > 0 {
+		l += fmt.Sprintf(" · NOT proven: %v", bad)
+	}
+	return l
+}
+
+func irmAddrs(exact map[morpho.Addr]bool) []string {
+	out := make([]string, 0, len(exact))
+	for a := range exact {
+		out = append(out, a.String())
+	}
+	sort.Strings(out)
+	return out
 }
 
 func countEModes(s *aave.State) int {

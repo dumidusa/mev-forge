@@ -126,7 +126,11 @@ func cmdValidityCheck(args []string) int {
 	if _, err := osy.Load(ctx, refs, snap.Hash); err != nil {
 		return fail("load oracles", err)
 	}
-	seedRates(ctx, osy.Read, ms.S, snap.Hash)
+	_, _, views := seedRates(ctx, osy.Read, ms.S, snap.Hash)
+	rates := &liq.Rates{At: readRateAtTarget(ctx, osy.Read, ms.S, snap.Hash)}
+	var proof map[morpho.Addr]liq.IRMProof
+	rates.Exact, proof = liq.ProveIRM(ms.S, rates.At, views, snap.Timestamp)
+	fmt.Fprintf(w, "irm       %s\n", irmLine(rates.Exact, proof, len(views)))
 	meta := map[oracle.Addr]tokenMeta{}
 	var toks []oracle.Addr
 	for _, r := range refs {
@@ -229,7 +233,7 @@ func cmdValidityCheck(args []string) int {
 			continue
 		}
 		m := ms.S.Markets[r.ID]
-		a, err := morpho.Accrued(m, &m.PrevBorrowRate, snap.Timestamp)
+		a, _, err := rates.Accrue(r.ID, m, snap.Timestamp)
 		if err != nil || !o.OK {
 			continue
 		}
@@ -279,7 +283,7 @@ func cmdValidityCheck(args []string) int {
 			mock++
 			continue
 		}
-		a, _ := morpho.Accrued(m, &m.PrevBorrowRate, snap.Timestamp)
+		a, _, _ := rates.Accrue(n.k.Market, m, snap.Timestamp)
 		h, _ := morpho.CheckHealth(ms.S.Positions[n.k], &a, &osy.Markets[n.k.Market].Price)
 		debtUSD := amount(&h.Borrowed, loan.decimals) * lp.USD
 		if okL && debtUSD < *minDebt {
@@ -290,9 +294,10 @@ func cmdValidityCheck(args []string) int {
 			continue
 		}
 		shown++
-		fmt.Fprintf(w, "   %-18s %s · debt %s %s (%s) · trigger: %s <= %s (now %s) · feed must fall %.3f%%\n", n.pair, short(n.k.User),
+		fmt.Fprintf(w, "   %-18s %s · debt %s %s (%s) · trigger: %s <= %s (now %s) · feed must fall %.3f%% · %s\n", n.pair, short(n.k.User),
 			f6(amount(&h.Borrowed, loan.decimals)), loan.symbol, usd(debtUSD, okL), orAddr(n.feed.Desc, n.feed.Proxy),
-			f6(liq.Float(&n.t.Answer)/math.Pow10(int(n.feed.Decimals))), f6(liq.Float(&n.feed.Answer)/math.Pow10(int(n.feed.Decimals))), -n.move)
+			f6(liq.Float(&n.t.Answer)/math.Pow10(int(n.feed.Decimals))), f6(liq.Float(&n.feed.Answer)/math.Pow10(int(n.feed.Decimals))), -n.move,
+			byInterest(rates, n.k, m, ms.S.Positions[n.k], &osy.Markets[n.k.Market].Price, snap.Timestamp))
 	}
 	fmt.Fprintf(w, "   (hidden: %d dust under $%.0f, %d in markets whose oracle does not match DefiLlama)\n", dust, *minDebt, mock)
 	fmt.Fprintf(w, "B. stuck: liquidatable NOW but nobody liquidates them: %d positions (dust, no DEX exit, fake or mispriced token)\n", len(stuck))
@@ -447,4 +452,20 @@ func postJSON(ctx context.Context, url string, body []byte) (string, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	return fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(b))), nil
+}
+
+// byInterest: when the position becomes liquidatable by interest alone at
+// today's price (exact IRM, 3c). A validity tx cannot wait for that (60 s
+// max): it is a TIME trigger for the normal path (W5.1b).
+func byInterest(r *liq.Rates, k morpho.PosKey, m *morpho.Market, p *morpho.Position, price *uint256.Int, now uint64) string {
+	rt := r.RateAt(k.Market, m)
+	if rt == nil || p == nil {
+		return "by interest: ? (IRM not proven)"
+	}
+	const week = 7 * 24 * 3600
+	at, ok := morpho.LiquidatableAt(p, m, rt, price, now, week)
+	if !ok {
+		return "by interest: > 7 d"
+	}
+	return fmt.Sprintf("by interest: in %.1f h (EXACT at this price)", float64(at-now)/3600)
 }

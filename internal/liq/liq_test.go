@@ -1,6 +1,7 @@
 package liq
 
 import (
+	"math/big"
 	"math/rand"
 	"testing"
 	"time"
@@ -42,12 +43,12 @@ func TestScanFindsHandComputedLiquidation(t *testing.T) {
 	x.Rebuild(s)
 	price := dec("3500000000000000000000000000")
 	pf := func(morpho.ID) (*uint256.Int, bool) { return price, true }
-	hits, st := ScanMorpho(s, x, 1_000_000+3600, pf, nil)
+	hits, st := ScanMorpho(s, x, 1_000_000+3600, pf, nil, nil)
 	if len(hits) != 0 || st.Markets != 1 {
 		t.Fatalf("healthy at 3500: hits %d stats %+v", len(hits), st)
 	}
 	price = dec("3480000000000000000000000000")
-	hits, st = ScanMorpho(s, x, 1_000_000+3600, pf, nil)
+	hits, st = ScanMorpho(s, x, 1_000_000+3600, pf, nil, nil)
 	if len(hits) != 1 || st.Survivors != 1 || st.Unhealthy != 1 {
 		t.Fatalf("at 3480: hits %d stats %+v", len(hits), st)
 	}
@@ -98,7 +99,7 @@ func TestTwoStageEqualsFullScan(t *testing.T) {
 		price := new(uint256.Int).Mul(uint256.NewInt(uint64(2400+rng.Intn(1200))), dec("1000000000000000000000000")) // 2400..3600 USDC per 1e18 unit
 		pf := func(morpho.ID) (*uint256.Int, bool) { return price, true }
 		now := uint64(1000 + rng.Intn(86400))
-		hits, _ := ScanMorpho(s, x, now, pf, nil)
+		hits, _ := ScanMorpho(s, x, now, pf, nil, nil)
 		got := map[morpho.PosKey]bool{}
 		for _, h := range hits {
 			got[h.Key] = true
@@ -172,8 +173,12 @@ func TestTracker(t *testing.T) {
 
 // BenchmarkScan: 300 markets, 60k borrowers, a calm block (few near the
 // threshold) - the per-block cost of the Morpho check.
-func BenchmarkScan(b *testing.B) {
+func BenchmarkScan(b *testing.B)      { benchScan(b, false) }
+func BenchmarkScanExact(b *testing.B) { benchScan(b, true) } // every market on a proven IRM (3c)
+
+func benchScan(b *testing.B, exact bool) {
 	rng := rand.New(rand.NewSource(1))
+	rates := &Rates{Exact: map[morpho.Addr]bool{}, At: map[morpho.ID]*big.Int{}}
 	s := morpho.NewState()
 	for i := 0; i < 300; i++ {
 		var id morpho.ID
@@ -183,6 +188,11 @@ func BenchmarkScan(b *testing.B) {
 		m.TotalBorrowAssets = *uint256.NewInt(1e13)
 		m.TotalBorrowShares = *uint256.NewInt(1e19)
 		m.PrevBorrowRate = *uint256.NewInt(1585489599)
+		m.TotalSupplyAssets = *uint256.NewInt(11e12)
+		if exact {
+			m.Params.IRM[19] = 0xaa
+			rates.Exact[m.Params.IRM], rates.At[id] = true, big.NewInt(1268391679)
+		}
 		s.Markets[id] = m
 		for j := 0; j < 200; j++ {
 			var u morpho.Addr
@@ -200,7 +210,7 @@ func BenchmarkScan(b *testing.B) {
 	var hits []MorphoHit
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		hits, _ = ScanMorpho(s, x, 2000, pf, hits[:0])
+		hits, _ = ScanMorpho(s, x, 2000, pf, rates, hits[:0])
 	}
 }
 

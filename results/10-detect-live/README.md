@@ -35,10 +35,10 @@ EARLY         before our first live block (not counted)
 | Number | Label |
 |---|---|
 | health factor, seize, repay, GROSS in loan tokens (Morpho) | EXACT (Morpho's own formulas, our exact state) |
-| interest since the market's last update | ESTIMATED (last borrow rate) |
+| interest since the market's last update | EXACT for markets of a proven AdaptiveCurveIrm (start line `irm`, report `borrow rates`) · else ESTIMATED (last borrow rate, refreshed each minute) |
 | GROSS in USD | ESTIMATED (AaveOracle price of the loan token) |
-| Aave HF | EXACT (`getUserAccountData` at the block) · Aave GROSS: ESTIMATED |
+| Aave HF | EXACT (local copy if the self-test proved it, else `getUserAccountData` at the block) · Aave GROSS: ESTIMATED |
 | DEX quotes | OBSERVED (quoter contracts at that block) |
-| gas | base fee OBSERVED × gas used ASSUMED (600k) + L1 fee from GasPriceOracle; priority fee 0 (bid = R5/R6) |
+| gas | base fee OBSERVED × gas used: ASSUMED 600k until 5 real liquidation txs are seen, then their median (OBSERVED) + L1 fee from GasPriceOracle; priority fee 0 (bid = R5/R6) |
 
 Results: _none yet._

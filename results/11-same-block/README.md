@@ -26,3 +26,18 @@ for free and be promoted right after the price update → build that (W4–W5), 
 | nearest positions (first version of the table) | all 15 were **already liquidatable but untouched** (USDC/LCAP, AFAKE/WETH fake token, DEGEN, WETH/EURA…) = stuck positions nobody wants → table now split into A. waiting / B. stuck | OBSERVED |
 
 **Verdict:** the validity-tx plan works on today's Base, read-only proven. Next proof: end-to-end on Base Sepolia (W5.1b).
+
+## Result 2 — `sameblock_study.py` regime check (study 02 data, to 2026-10-14)
+
+| Check | Result | Label |
+|---|---|---|
+| last same-block win | **2026-08-30** | OBSERVED |
+| after it | 1,327 liquidations, **$453,704 GROSS**, all won 1+ blocks after the update | OBSERVED |
+| data gap? | no: oracle updates per month stay normal in `deep_oracle.csv` | OBSERVED |
+| updates at the END of their block? | **no**: update tx index median **284**; next-block winners median tx index **758** | OBSERVED |
+| cause | **unknown** (my first guess "updates moved to the end of the block" was WRONG — the data above refutes it) | — |
+
+**Read:** since 2026-08-30 the spot right after a price update is empty and the winners are not racing for the top of the
+next block either. For us: a validity tx (promoted right after the update) would today have **no rival in that spot**
+(ESTIMATED, until R6 measures it live after Cobalt). Re-check monthly: if same-block wins come back, others use validity txs too.
+

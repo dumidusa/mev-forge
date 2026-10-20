@@ -144,8 +144,9 @@ def regime_check(rows, liqs_path, say):
                  if num(r.get("block"), int) is not None and upd_txi.get(num(r["block"], int) - 1)]
         say(f"   {label}: NEXT-BLOCK winners at tx index p10 {pct(liq_txi, 10)} median {pct(liq_txi, 50)} p90 {pct(liq_txi, 90)} "
             f"· the update in the block before at tx index median {pct(u_txi, 50)} p90 {pct(u_txi, 90)}  [OBSERVED]")
-    say("   READ: winners at a SMALL tx index of the next block = updates now land at the END of their block")
-    say("         (nobody can backrun inside it) -> the race is 'top of the next block' (validity tx / fastest bot).")
+    say("   READ: update index LOW + winners at a LOW index of the next block -> race = 'top of the next block'.")
+    say("         update index NOT at the end + winners MID/LATE in the next block -> nobody races the update at all")
+    say("         (the spot right after it is empty: a validity tx would take it uncontested) - check the numbers above.")
 
 
 def money(x):

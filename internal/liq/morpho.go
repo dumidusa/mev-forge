@@ -32,6 +32,7 @@ type ScanStats struct {
 	Unhealthy int // positions the exact check found unhealthy
 	NoColl    int // unhealthy with 0 collateral: nothing to seize, cannot be liquidated
 	MathErr   int // exact math failed (overflow / rounding edge); position skipped
+	ExactRate int // markets accrued with the exact IRM rate (the rest: last known rate, ESTIMATED)
 	Stage1    time.Duration
 	Stage2    time.Duration
 }
@@ -42,14 +43,17 @@ type PriceFunc func(id morpho.ID) (*uint256.Int, bool)
 // ScanMorpho checks every market with debt at block time `now`:
 // stage 1 = float threshold + index range lookup, stage 2 = exact
 // uint256 health check (and the max liquidation) on the survivors.
-// Interest since the market's last update is added with its last known
-// borrow rate (ESTIMATED: the IRM rate drifts slowly; error ~1e-6 of debt
-// per hour since the last market interaction).
-func ScanMorpho(s *morpho.State, x *Index, now uint64, price PriceFunc, hits []MorphoHit) ([]MorphoHit, ScanStats) {
+// Interest since the market's last update: the exact IRM rate for markets
+// of a proven AdaptiveCurveIrm (rates, 3c), else the last known borrow rate
+// (ESTIMATED: the IRM rate drifts slowly; error ~1e-6 of debt per hour
+// since the last market interaction). rates may be nil (estimate only).
+func ScanMorpho(s *morpho.State, x *Index, now uint64, price PriceFunc, rates *Rates, hits []MorphoHit) ([]MorphoHit, ScanStats) {
 	var st ScanStats
 	type todo struct {
 		id    morpho.ID
 		m     morpho.Market
+		src   *morpho.Market // not accrued (stage 2 re-accrues it exactly)
+		exact bool
 		price *uint256.Int
 		users []morpho.Addr
 	}
@@ -66,10 +70,13 @@ func ScanMorpho(s *morpho.State, x *Index, now uint64, price PriceFunc, hits []M
 			st.NoPrice++
 			continue
 		}
-		a, err := morpho.Accrued(m, &m.PrevBorrowRate, now)
+		a, exact, err := rates.AccrueFast(id, m, now)
 		if err != nil {
 			st.MathErr++
 			continue
+		}
+		if exact {
+			st.ExactRate++
 		}
 		t := Threshold(&a, p) * (1 - Margin)
 		buf = x.Above(id, t, buf[:0])
@@ -77,10 +84,18 @@ func ScanMorpho(s *morpho.State, x *Index, now uint64, price PriceFunc, hits []M
 			continue
 		}
 		st.Survivors += len(buf)
-		work = append(work, todo{id, a, p, append([]morpho.Addr(nil), buf...)})
+		work = append(work, todo{id, a, m, exact, p, append([]morpho.Addr(nil), buf...)})
 	}
 	t1 := time.Now()
 	for _, w := range work {
+		if w.exact { // only markets with survivors pay for the big.Int IRM math (~4 us)
+			a, _, err := rates.Accrue(w.id, w.src, now)
+			if err != nil {
+				st.MathErr++
+				continue
+			}
+			w.m = a
+		}
 		for _, u := range w.users {
 			k := morpho.PosKey{Market: w.id, User: u}
 			pos := s.Positions[k]

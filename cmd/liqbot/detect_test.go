@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math/big"
 	"os"
 	"strings"
 	"testing"
@@ -242,5 +243,33 @@ func TestRuleAlerts(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("missing %q in alerts.csv:\n%s", want, b)
 		}
+	}
+}
+
+// 3c: BorrowRateUpdate from a PROVEN IRM moves rateAtTarget; the same event
+// from any other address is ignored; a failed re-proof demotes the IRM.
+func TestFollowIRM(t *testing.T) {
+	d, _, _ := testDetector(t)
+	var irm, other morpho.Addr
+	irm[19], other[19] = 0xaa, 0xbb
+	var id morpho.ID
+	id[0] = 7
+	d.rates = &liq.Rates{Exact: map[morpho.Addr]bool{irm: true}, At: map[morpho.ID]*big.Int{id: big.NewInt(100)}}
+	ev := func(from morpho.Addr, rt uint64) eth.Log {
+		return eth.Log{Address: from.String(), Topics: []string{morpho.TopicBorrowRateUpdate, eth.Hex(id[:])},
+			Data: append(word(uint256.NewInt(5)), word(uint256.NewInt(rt))...)}
+	}
+	d.followIRM([]eth.Log{ev(other, 999)})
+	if d.rates.At[id].Int64() != 100 {
+		t.Fatalf("event from an unproven IRM changed the rate: %s", d.rates.At[id])
+	}
+	d.followIRM([]eth.Log{ev(irm, 1268391679)})
+	if d.rates.At[id].Int64() != 1268391679 {
+		t.Fatalf("rateAtTarget %s, want 1268391679", d.rates.At[id])
+	}
+	d.applyIRMProof(rateRefresh{block: 5, proof: map[morpho.Addr]liq.IRMProof{irm: {Markets: 3, Match: 2, FirstBad: id}}})
+	d.out.Close()
+	if d.rates.Exact[irm] || d.irmDemoted != 1 || d.alerts != 1 {
+		t.Fatalf("mismatch must demote the IRM: exact %v demoted %d alerts %d", d.rates.Exact[irm], d.irmDemoted, d.alerts)
 	}
 }

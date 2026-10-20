@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,6 +264,7 @@ type morphoLiq struct {
 	badDebt  uint256.Int
 	pre      *morpho.Position // nil = not in our state
 	preM     morpho.Market
+	preRate  *big.Int // exact rateAtTarget before the block (nil = estimate)
 	prePrice uint256.Int
 	preOK    bool
 	tx       string

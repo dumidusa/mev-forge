@@ -64,8 +64,9 @@ work) with a strict per-liquidation net check — selling everything blindly the
 - [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched)
 
 Known limits (fix later, written down so we don't forget):
-- Aave stage 2 = `getUserAccountData` eth_call (EXACT, but an RPC in the decision): Aave rounding differs per version → local exact copy **later** (off the fast path: Aave Base = SVR auction, R2, so speed matters less there).
-- Morpho interest between market updates uses the last borrow rate (ESTIMATED, ~1e-6 of debt per hour).
+- Aave stage 2: local exact HF (`internal/liq/aave_exact.go`, 2 rounding variants) **only if** the startup self-test matches `getUserAccountData` for every sampled user, re-proven every drift tick; else the eth_call (B6 ✅ code, live proof pending).
+- Morpho interest: exact AdaptiveCurveIrm (`protocols/morpho/irm.go`) for IRMs proven at start (our rate == `borrowRateView` for all their markets), `rateAtTarget` followed by `BorrowRateUpdate`, re-proven every drift tick; other IRMs: last borrow rate refreshed each minute (ESTIMATED) (3c ✅ code, live proof pending).
+- Not done on purpose (measure first): C1 snapshot on disk (restart = minutes; a state bug there is silent) · C2 push logs over WS (needed before Denim 200 ms blocks; first measure the `apply` stage in `detect`) · C4 poll only oracles near a liquidation (one multicall per block today; small gain).
 - **SAME-BLOCK risk** (study 02: 61% cbXRP / 90% WETH of big liqs, OBSERVED): block-by-block data is too late for those → answer = **validity txs** (R5, `docs/BASE_ORDERING.md`); W2.6 + `liqbot flashwatch` + `tools/sameblock_study.py` measure how much.
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
