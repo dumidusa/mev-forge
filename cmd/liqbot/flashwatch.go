@@ -103,7 +103,7 @@ func cmdFlashwatch(args []string) int {
 	topics := [][]string{{oracle.TopicAnswerUpdated, morpho.TopicLiquidate, aave.TopicLiquidationCall}}
 	plCh := make(chan chain.PendingLog, 4096)
 	headCh := make(chan chain.Header, 256)
-	pl := &chain.WSPendingLogs{URL: wsURL, Topics: topics, Out: plCh, Stale: 30 * time.Second, Logf: logf}
+	pl := &chain.WSPendingLogs{URL: wsURL, Topics: topics, Out: plCh, Stale: 5 * time.Minute, Logf: logf} // a quiet minute is normal (only our logs): not a dead link
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
 	go pl.Run(ctx)
 	go ws.Run(ctx)
