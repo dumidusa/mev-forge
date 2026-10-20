@@ -43,6 +43,19 @@ NET est. you (Base) = Stage 1 est. you x kept          [ESTIMATED]
 - SOL Aug kept 172%: DEX above a lagging oracle (lag works both ways).
 - Partial size helped only a few liqs (cbXRP 9 of 788): pools are deep enough for most.
 
+**Re-run 2026-10-20, top 8 incl. Aave** (same 89 days; `stage2_report.txt`): total kept **82.1%** = same answer.
+| Pair | Gross /30d | Net best /30d | Kept | Net per liq p10 / median / p90 |
+|---|---|---|---|---|
+| cbETH/USDC (Morpho) | $9.6k | $8.0k | 83% | $23 / $79 / $502 |
+| cbADA/USDC (Morpho) | $9.0k | $5.9k | 65% | $30 / $131 / $975 |
+| USDC/cbBTC (Aave) | $7.2k | $6.7k | 93% ⚠️ | $160 / $3,986 / $7,218 (6 liqs) |
+| cbXRP/USDC (Morpho) | $209.8k | $180.2k | 86% | $33 / **$116** / $1,972 |
+
+- **Heavy tail:** median cbXRP liq nets only $116 (OBSERVED); a few big liqs make the money → speed on big ones matters most.
+- **October = 61% of all net** (ESTIMATED from the month tables; WETH 99%, cbETH 98%, cbLTC 98%, SOL 87% in one month).
+  Without October: ≈ **$127k/30d net, all bots** vs $258k average (ESTIMATED) → a calm month ≈ half the average.
+- Aave: OEV/SVR payments not subtracted → its 93% is too good.
+
 **VERDICT:** ✅ Base liquidation bot stays the plan, now with a NET number. Focus: cbXRP, SOL, WETH. cbLTC / cbDOGE are
 included (same code) but every liquidation must pass a net check: selling all of it blindly loses money (cbLTC −$42k/30d). Single-chain risk → HyperEVM right after Week 6 (ROADMAP).
 

@@ -1,0 +1,167 @@
+quote cache: 1,225 answers loaded from results/07-stage2-net/_cache/quotes.tsv (delete it to re-quote from scratch)
+input results/04-stage1-lending/base/liqs.csv: 4215 Base rows, 89 days; pairs: cbXRP/USDC (morpho), WETH/USDC (morpho), SOL/USDC (morpho), cbLTC/USDC (morpho), cbDOGE/USDC (morpho), cbETH/USDC (morpho), cbADA/USDC (morpho), USDC/cbBTC (aave)
+  cbXRP/USDC (morpho): 788 liqs to price; routes found in 25s:
+      slip-g3: cbXRP -100-> WETH -50-> USDC
+      univ3: cbXRP -10000-> USDC
+      slip: cbXRP -2000-> WETH -100-> USDC
+      univ3: cbXRP -10000-> WETH -3000-> USDC
+  WETH/USDC (morpho): 151 liqs to price; routes found in 18s:
+      univ3: WETH -3000-> USDC
+      slip-g3: WETH -50-> USDC
+      univ3: WETH -500-> USDC
+      slip: WETH -100-> USDC
+  SOL/USDC (morpho): 82 liqs to price; routes found in 102s:
+      slip-g3: SOL -10-> USDC
+      univ3: SOL -3000-> USDC
+      slip-g3: SOL -10-> WETH -50-> USDC
+      slip-caps: SOL -10-> USDC
+  cbLTC/USDC (morpho): 18 liqs to price; routes found in 40s:
+      slip: cbLTC -200-> WETH -100-> USDC
+      slip: cbLTC -2000-> USDC
+      aero-v2: cbLTC -False-> USDC
+      aero-v2: cbLTC -True-> USDC
+  cbDOGE/USDC (morpho): 61 liqs to price; routes found in 90s:
+      slip: cbDOGE -2000-> WETH -100-> USDC
+      univ3: cbDOGE -3000-> WETH -100-> USDC
+      univ3: cbDOGE -3000-> WETH -3000-> USDC
+      aero-v2: cbDOGE -False-> WETH -True-> USDC
+  cbETH/USDC (morpho): 69 liqs to price; routes found in 49s:
+      slip: cbETH -1-> WETH -100-> USDC
+      univ3: cbETH -500-> WETH -3000-> USDC
+      aero-v2: cbETH -False-> WETH -False-> USDC
+      univ3: cbETH -3000-> USDC
+  cbADA/USDC (morpho): 55 liqs to price; routes found in 88s:
+      slip: cbADA -200-> WETH -100-> USDC
+      aero-v2: cbADA -False-> USDC
+  USDC/cbBTC (aave): 6 liqs to price; routes found in 75s:
+      slip: USDC -100-> cbBTC
+      univ3: USDC -500-> cbBTC
+      slip: USDC -2000-> cbBTC
+      slip-g3: USDC -50-> cbBTC
+pricing 1230 liquidations (~20 min at 10 calls/s)...
+  100/1230  (1,262 RPC calls)
+  200/1230  (2,274 RPC calls)
+  300/1230  (3,270 RPC calls)
+  400/1230  (4,269 RPC calls)
+  500/1230  (5,268 RPC calls)
+  600/1230  (6,268 RPC calls)
+  700/1230  (7,270 RPC calls)
+  800/1230  (8,267 RPC calls)
+  900/1230  (9,265 RPC calls)
+  1000/1230  (10,251 RPC calls)
+  1100/1230  (11,235 RPC calls)
+  1200/1230  (12,153 RPC calls)
+
+========================================================================================================
+STAGE 2 - NET PROFIT AFTER SELLING THE COLLATERAL   (89 days, money per 30 days, all bots together)
+========================================================================================================
+pair                    liqs     gross   net all net skip-  net best   net/ disc med disc p90 no rt  hold 1800b hold 43200b
+                                 EXACT  sell now    losers      size  gross                              vs now      vs now
+cbXRP/USDC (mo)          788   209,750   148,800   171,706   180,217  85.9%     0.2%     1.1%     0      25,754      59,827
+WETH/USDC (mo)           151    26,865    26,171    26,171    26,171  97.4%     0.0%     0.2%     0      -5,795       9,649
+SOL/USDC (mo)             82    23,030    20,288    20,288    20,288  88.1%     0.2%     0.6%     0         405       6,881
+cbLTC/USDC (mo)           18    18,910   -42,334     3,191     6,056  32.0%     0.9%    57.0%     0       7,427      24,966
+cbDOGE/USDC (mo)          61    10,102    -9,205     4,190     4,922  48.7%     2.0%    17.8%     0       2,351       7,611
+cbETH/USDC (mo)           69     9,620     7,964     7,970     7,970  82.9%     0.0%     0.3%     0        -565       3,353
+cbADA/USDC (mo)           55     9,028    -7,890     5,263     5,880  65.1%     0.4%     2.8%     0       6,621         337
+USDC/cbBTC (aa)            6     7,202     6,661     6,661     6,661  92.5%     0.4%     0.5%     0        -217      -6,244
+TOTAL                          314,506   150,452   245,439   258,164  82.1%
+
+WHAT THE COLUMNS MEAN
+  gross        Stage 1 bonus of the liquidations we could price [EXACT]
+  net all      sell 100% on the DEX at once, take EVERY liquidation (losers included)
+  net skip-    same, but a smart bot skips liquidations that would lose money
+  net best     smart bot also picks the best size (100/75/50/25/10%)   <- the realistic number
+  net/gross    use this to correct Stage 1:  est. you (Stage 2) = est. you (Stage 1) x net/gross
+  disc         DEX sale vs oracle value: 1 - DEX dollars / collateral at oracle price
+               (part of a big discount can be oracle LAG in a crash, not DEX depth; net is real cash either way)
+  hold Nb      extra $ (or loss) from selling 100% N blocks later instead of at once, same liqs
+               (2 s blocks: 1800 = 1 h, 43200 = 1 day). Price risk included: + is not guaranteed
+
+--- cbXRP/USDC (morpho)   priced 788/788 liqs   gross covered: 99.1% of the pair's $211,723/30d   losers if sold at once: 10   best size < 100%: 9
+    net best per liq (losers skipped = $0): p10 $32.70  median $116.18  p90 $1,971.76
+    WARNING: one month = 52.8% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: 25,754 $/30d on 788 liqs
+    hold 43200 blocks vs sell now: 59,827 $/30d on 788 liqs
+    month       gross $  net best $   kept
+    2026-07       1,532       1,500  98.0%
+    2026-08     143,477     130,984  91.3%
+    2026-09     156,756     120,829  77.1%
+    2026-10     322,515     283,065  87.8%
+
+--- WETH/USDC (morpho)   priced 151/151 liqs   gross covered: 98.4% of the pair's $27,296/30d   losers if sold at once: 0   best size < 100%: 0
+    net best per liq (losers skipped = $0): p10 $32.92  median $125.25  p90 $1,034.77
+    WARNING: one month = 99.2% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: -5,795 $/30d on 151 liqs
+    hold 43200 blocks vs sell now: 9,649 $/30d on 151 liqs
+    month       gross $  net best $   kept
+    2026-09         634         637 100.5%
+    2026-10      79,324      77,256  97.4%
+
+--- SOL/USDC (morpho)   priced 82/82 liqs   gross covered: 98.8% of the pair's $23,309/30d   losers if sold at once: 0   best size < 100%: 0
+    net best per liq (losers skipped = $0): p10 $43.79  median $332.04  p90 $1,808.93
+    WARNING: one month = 86.6% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: 405 $/30d on 82 liqs
+    hold 43200 blocks vs sell now: 6,881 $/30d on 82 liqs
+    month       gross $  net best $   kept
+    2026-07          58          57  98.9%
+    2026-08       3,586       6,187 172.5%
+    2026-09       1,844       1,817  98.5%
+    2026-10      63,056      52,320  83.0%
+
+--- cbLTC/USDC (morpho)   priced 18/18 liqs   gross covered: 99.4% of the pair's $19,027/30d   losers if sold at once: 3   best size < 100%: 4
+    net best per liq (losers skipped = $0): p10 $23.80  median $356.49  p90 $2,794.87
+    WARNING: one month = 97.6% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: 7,427 $/30d on 18 liqs
+    hold 43200 blocks vs sell now: 24,966 $/30d on 18 liqs
+    month       gross $  net best $   kept
+    2026-09         454         427  93.9%
+    2026-10      55,827      17,599  31.5%
+
+--- cbDOGE/USDC (morpho)   priced 61/61 liqs   gross covered: 97.4% of the pair's $10,371/30d   losers if sold at once: 7   best size < 100%: 8
+    net best per liq (losers skipped = $0): p10 $23.10  median $104.54  p90 $555.41
+    hold 1800 blocks vs sell now: 2,351 $/30d on 61 liqs
+    hold 43200 blocks vs sell now: 7,611 $/30d on 61 liqs
+    month       gross $  net best $   kept
+    2026-07         905         713  78.8%
+    2026-08       4,119       1,749  42.5%
+    2026-09       8,851       5,266  59.5%
+    2026-10      16,193       6,921  42.7%
+
+--- cbETH/USDC (morpho)   priced 69/69 liqs   gross covered: 96.1% of the pair's $10,010/30d   losers if sold at once: 2   best size < 100%: 0
+    net best per liq (losers skipped = $0): p10 $23.18  median $78.58  p90 $502.48
+    WARNING: one month = 98.2% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: -565 $/30d on 69 liqs
+    hold 43200 blocks vs sell now: 3,353 $/30d on 69 liqs
+    month       gross $  net best $   kept
+    2026-09         422         420  99.6%
+    2026-10      28,209      23,301  82.6%
+
+--- cbADA/USDC (morpho)   priced 55/55 liqs   gross covered: 98.3% of the pair's $9,188/30d   losers if sold at once: 2   best size < 100%: 3
+    net best per liq (losers skipped = $0): p10 $29.60  median $131.01  p90 $975.09
+    hold 1800 blocks vs sell now: 6,621 $/30d on 55 liqs
+    hold 43200 blocks vs sell now: 337 $/30d on 55 liqs
+    month       gross $  net best $   kept
+    2026-07         145         142  97.6%
+    2026-08       7,927       7,870  99.3%
+    2026-09       2,107       1,501  71.3%
+    2026-10      16,690       7,987  47.9%
+
+--- USDC/cbBTC (aave)   priced 6/6 liqs   gross covered: 99.9% of the pair's $7,210/30d   losers if sold at once: 0   best size < 100%: 0
+    net best per liq (losers skipped = $0): p10 $159.75  median $3,985.67  p90 $7,218.18
+    WARNING: one month = 77.9% of net (crash wave, not steady income)
+    hold 1800 blocks vs sell now: -217 $/30d on 6 liqs
+    hold 43200 blocks vs sell now: -6,244 $/30d on 6 liqs
+    month       gross $  net best $   kept
+    2026-08      17,024      15,453  90.8%
+    2026-09       4,412       4,371  99.1%
+
+QUOTER CALLS (ok / no answer) - many 'no answer' is normal (fee tiers without a pool)
+  univ3      ok   3,320   no answer     116   RPC errors     0
+  slip       ok   2,363   no answer     197   RPC errors     0
+  slip-caps  ok     110   no answer     250   RPC errors     0
+  slip-g3    ok   5,442   no answer     235   RPC errors     0
+  aero-v2    ok     276   no answer      55   RPC errors     0
+
+NOT INCLUDED: bonus < $25: 2789; price not verified in Stage 1: 342; protocol not supported (seized is a share/cToken): 2287
+  small liquidations below the bonus cut were not quoted: 1939 (listed in stage2_liqs.csv without net numbers)
