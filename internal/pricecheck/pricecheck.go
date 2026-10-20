@@ -36,56 +36,83 @@ type Client struct {
 	URL   string // default https://coins.llama.fi
 	Chain string // DefiLlama chain name ("base")
 	HTTP  *http.Client
-	Batch int // tokens per request (default 80: URL length)
+	Batch int // tokens per request (default 40: URL length)
+	Tries int // tries per request (default 3)
 }
 
 func New(chain string) *Client {
-	return &Client{URL: "https://coins.llama.fi", Chain: chain, HTTP: &http.Client{Timeout: 15 * time.Second}, Batch: 80}
+	return &Client{URL: "https://coins.llama.fi", Chain: chain, HTTP: &http.Client{Timeout: 15 * time.Second}, Batch: 40, Tries: 3}
 }
 
-// Current returns today's DefiLlama price of every listed token (missing = not listed).
+// Current returns today's DefiLlama price of every listed token (missing =
+// not listed). Tokens are de-duplicated (callers pass one per market side),
+// each request is retried; a batch that still fails is skipped, the rest kept.
 func (c *Client) Current(ctx context.Context, tokens []Addr) (map[Addr]Price, error) {
 	out := map[Addr]Price{}
-	batch := c.Batch
-	if batch <= 0 {
-		batch = 80
+	seen := map[Addr]bool{}
+	var uniq []Addr
+	for _, t := range tokens {
+		if !seen[t] {
+			seen[t] = true
+			uniq = append(uniq, t)
+		}
 	}
-	for at := 0; at < len(tokens); at += batch {
-		part := tokens[at:min(at+batch, len(tokens))]
-		keys := make([]string, len(part))
-		for i, t := range part {
-			keys[i] = t.key(c.Chain)
-		}
-		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(c.URL, "/")+"/prices/current/"+strings.Join(keys, ","), nil)
-		if err != nil {
-			return out, err
-		}
-		resp, err := c.HTTP.Do(req)
-		if err != nil {
-			return out, err
-		}
-		var body struct {
-			Coins map[string]struct {
-				Price      float64 `json:"price"`
-				Symbol     string  `json:"symbol"`
-				Confidence float64 `json:"confidence"`
-			} `json:"coins"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return out, fmt.Errorf("defillama HTTP %d", resp.StatusCode)
-		}
-		if err != nil {
-			return out, fmt.Errorf("defillama: %w", err)
-		}
-		for i, t := range part {
-			if v, ok := body.Coins[keys[i]]; ok && v.Price > 0 {
-				out[t] = Price{USD: v.Price, Symbol: v.Symbol, Confidence: v.Confidence}
+	batch, tries := c.Batch, c.Tries
+	if batch <= 0 {
+		batch = 40
+	}
+	if tries <= 0 {
+		tries = 3
+	}
+	var firstErr error
+	for at := 0; at < len(uniq); at += batch {
+		part := uniq[at:min(at+batch, len(uniq))]
+		var err error
+		for try := 0; try < tries && ctx.Err() == nil; try++ {
+			if err = c.fetch(ctx, part, out); err == nil {
+				break
 			}
 		}
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	return out, nil
+	return out, firstErr
+}
+
+func (c *Client) fetch(ctx context.Context, part []Addr, out map[Addr]Price) error {
+	keys := make([]string, len(part))
+	for i, t := range part {
+		keys[i] = t.key(c.Chain)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimSuffix(c.URL, "/")+"/prices/current/"+strings.Join(keys, ","), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Coins map[string]struct {
+			Price      float64 `json:"price"`
+			Symbol     string  `json:"symbol"`
+			Confidence float64 `json:"confidence"`
+		} `json:"coins"`
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("defillama HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return fmt.Errorf("defillama: %w", err)
+	}
+	for i, t := range part {
+		if v, ok := body.Coins[keys[i]]; ok && v.Price > 0 {
+			out[t] = Price{USD: v.Price, Symbol: v.Symbol, Confidence: v.Confidence}
+		}
+	}
+	return nil
 }
 
 // Verdict is the check of one market's oracle against DefiLlama.

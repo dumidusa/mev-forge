@@ -34,10 +34,11 @@ for free and be promoted right after the price update → build that (W4–W5), 
 | last same-block win | **2026-08-30** | OBSERVED |
 | after it | 1,327 liquidations, **$453,704 GROSS**, all won 1+ blocks after the update | OBSERVED |
 | data gap? | no: oracle updates per month stay normal in `deep_oracle.csv` | OBSERVED |
-| updates at the END of their block? | **no**: update tx index median **284**; next-block winners median tx index **758** | OBSERVED |
-| cause | **unknown** (my first guess "updates moved to the end of the block" was WRONG — the data above refutes it) | — |
+| updates at the END of their block? | **not known**: update tx index median 284 (60-day run: 369), but we do not have each block's tx COUNT, so we cannot say whether that is the end. (Earlier I wrote "refuted" — wrong: the next block's winner index says nothing about the update's own block.) | OBSERVED / open |
+| cause | **unknown** — to measure: update position = tx index / block tx count + its Flashblock index (`flashwatch`) | — |
 
-**Read:** since 2026-08-30 the spot right after a price update is empty and the winners are not racing for the top of the
-next block either. For us: a validity tx (promoted right after the update) would today have **no rival in that spot**
+**Read:** since 2026-08-30 nobody wins in the update's own block. Either the spot right after the update is free (validity tx
+would take it), or updates now sit at the very end of their block (then the race is the top of the next block). `flashwatch`
+decides which. If the spot is free: a validity tx (promoted right after the update) would today have **no rival there**
 (ESTIMATED, until R6 measures it live after Cobalt). Re-check monthly: if same-block wins come back, others use validity txs too.
 

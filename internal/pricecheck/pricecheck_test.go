@@ -42,3 +42,29 @@ func TestCurrentAndCheck(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// validity-check 2026-10-20: one request repeated 2 tokens ~35 times and
+// timed out. Now: each token asked once, a failed request is retried.
+func TestCurrentDedupAndRetry(t *testing.T) {
+	calls, maxKeys := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(502)
+			return
+		}
+		maxKeys = max(maxKeys, len(strings.Split(strings.TrimPrefix(r.URL.Path, "/prices/current/"), ",")))
+		json.NewEncoder(w).Encode(map[string]any{"coins": map[string]any{
+			"base:0x0000000000000000000000000000000000000001": map[string]any{"price": 1.0},
+		}})
+	}))
+	defer srv.Close()
+	c := New("base")
+	c.URL = srv.URL
+	var a, b Addr
+	a[19], b[19] = 1, 2
+	ps, err := c.Current(context.Background(), []Addr{a, b, a, b, a, b, a})
+	if err != nil || ps[a].USD != 1 || calls != 2 || maxKeys != 2 {
+		t.Fatalf("err %v prices %v calls %d keys %d (want 2 calls: 1 retry, 2 unique keys)", err, ps, calls, maxKeys)
+	}
+}
