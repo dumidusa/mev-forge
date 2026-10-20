@@ -43,6 +43,9 @@ CLAUDE.md
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │     R2 ✅ (results/08): all top Morpho markets on Base = Chainlink PUSH, no SVR auction → speed race holds
 │        oracle steps: alts ~0.5%, ETH/cbETH ~0.15% (W6.2 triggers) · JitoSOL = custom oracle (check by hand)
+│     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
+│        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
+│          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction
 │
 ├── 6. DECISION RULES
 │     PRIORITY (where to spend EXTRA work, not what the bot may take — see RULE 1):

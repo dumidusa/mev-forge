@@ -32,7 +32,7 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | ✅ all Chainlink PUSH, no SVR; JitoSOL custom | `results/08-market-checks/` |
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
-| R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |
+| R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | 🟡 research done: **validity txs** (Base Cobalt, 2026-09-30) let a liquidation wait inside the sequencer and land right after the price update; tools built, your runs pending | `docs/BASE_ORDERING.md` · `results/11-same-block/` |
 | R6 | **P(win) vs priority fee** from winners' txs (bid model) | ⬜ | from deep_liqs.csv |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
@@ -53,7 +53,7 @@ work) with a strict per-liquidation net check — selling everything blindly the
 Known limits (fix later, written down so we don't forget):
 - Aave stage 2 = `getUserAccountData` eth_call (EXACT, but an RPC in the decision): Aave rounding differs per version → local exact copy before W5. Aave Base = SVR auction (R2), so speed matters less there.
 - Morpho interest between market updates uses the last borrow rate (ESTIMATED, ~1e-6 of debt per hour).
-- **SAME-BLOCK risk:** if most real liquidations land in the same block as the price update, block-by-block data is too late → Flashblocks / pre-confirmations needed (R5). W2.6 measures exactly this.
+- **SAME-BLOCK risk** (study 02: 61% cbXRP / 90% WETH of big liqs, OBSERVED): block-by-block data is too late for those → answer = **validity txs** (R5, `docs/BASE_ORDERING.md`); W2.6 + `liqbot flashwatch` + `tools/sameblock_study.py` measure how much.
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
 
@@ -71,6 +71,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed)
 - [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
 - [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
+- [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy
 - [ ] W4.5 Aave path with flash loan
 - [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
 
@@ -78,7 +79,8 @@ Known limits (fix later, written down so we don't forget):
 
 ## Week 5 — executor + safety ⬜
 - [ ] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints
-- [ ] W5.2 bid rule from R5/R6 (priority fee), L1 data fee in profit math
+- [ ] W5.1b **validity-tx sender** (`internal/validity`): pre-signed liquidation per near position, 4 predicates, wallet pool (one waiting tx per nonce lane), re-send loop (≤ 60 s, every AnswerUpdated); end-to-end on **Base Sepolia** first
+- [ ] W5.2 bid rule from R5/R6 (priority fee **per gas** among waiting validity txs, measured after 2026-09-30), L1 data fee in profit math
 - [ ] W5.3 limits: max size, max gas/day, max loss/day; **kill switch** (N reverts in a row)
 - [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
 - [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
@@ -88,7 +90,7 @@ Known limits (fix later, written down so we don't forget):
 
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market; every lost race → compare with winner (block, tx index, fee)
-- [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx
+- [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx = the validity tx of W5.1b (no spam, no exchange-price feed needed)
 - [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
 - [ ] W6.4 raise caps only after 2+ clean weeks
 

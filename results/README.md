@@ -13,6 +13,7 @@ Numbers are per 30 days unless written otherwise.
 | 06 | [L2 arbitrage](06-l2-arbitrage/) | Realized DEX arbitrage on Base, Arbitrum, Optimism (1 day each) | Pie (all bots) Base $123k · OP $26k · ARB $19k. Median arb **$0.00**, many bots lose money after spam. Realistic for you **~$3–8k** | ❌ not now |
 | 07 | [Stage 2 net](07-stage2-net/) | Net profit after selling the collateral on a DEX (Base, top 5 Morpho pairs) | **82% of gross kept** (cbXRP 86%, WETH 97%, SOL 88%; cbLTC 32%, cbDOGE 49%). Base NET est. you **≈ $17k** | ✅ plan holds, now NET |
 | 10 | [Detect live](10-detect-live/) | W2: does our bot see each real liquidation first? | ⏳ waiting for the first live run | — |
+| 11 | [Same-block race](11-same-block/) | R5: most big liqs are won in the price update's own block — how, and how do we compete? | Base **validity txs** (live 2026-09-30) = wait inside the sequencer, land right after the update; it becomes a priority-fee auction. Tools built, data runs pending | 🟡 design ✅, measure next |
 | 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | **All 7 Chainlink markets = PUSH** (0 SVR updates, 0% same-tx liqs); JitoSOL custom oracle | ✅ speed race, plan holds |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
 
