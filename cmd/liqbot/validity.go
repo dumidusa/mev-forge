@@ -225,7 +225,7 @@ func cmdValidityCheck(args []string) int {
 		tAt := liq.Threshold(&a, &o.Price)
 		users := idx.Above(r.ID, tAt*0.9, nil) // within ~10% of liquidation
 		for i, u := range users {
-			if i >= 20 {
+			if i >= 200 {
 				break
 			}
 			k := morpho.PosKey{Market: r.ID, User: u}
@@ -238,27 +238,48 @@ func cmdValidityCheck(args []string) int {
 			list = append(list, near{k: k, pair: d0pair(meta, m), move: 100 * (liq.Float(&t.Answer) - cur) / cur, t: t, feed: o.Feeds[0]})
 		}
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].move > list[j].move })
-	for i, n := range list {
+	// A: waiting positions (the ones a validity tx is for), closest first
+	// B: already liquidatable but still there = nobody wants them (dust, no
+	//    exit, fake / mispriced token): ignore for pre-signing, worth a look later
+	var waiting, stuck []near
+	for _, n := range list {
+		if n.t.AlreadyIn {
+			stuck = append(stuck, n)
+		} else {
+			waiting = append(waiting, n)
+		}
+	}
+	sort.Slice(waiting, func(i, j int) bool { return waiting[i].move > waiting[j].move })
+	fmt.Fprintf(w, "A. waiting: the next positions a price update would make liquidatable (closest first)\n")
+	for i, n := range waiting {
 		if i >= *nearest {
 			break
 		}
-		state := fmt.Sprintf("feed must fall %.3f%%", -n.move)
-		if n.t.AlreadyIn {
-			state = "liquidatable NOW"
-		}
-		fmt.Fprintf(w, "%-18s %s · trigger: %s answer <= %s (%s now) · %s\n", n.pair, short(n.k.User), orAddr(n.feed.Desc, n.feed.Proxy),
-			f6(liq.Float(&n.t.Answer)/math.Pow10(int(n.feed.Decimals))), f6(liq.Float(&n.feed.Answer)/math.Pow10(int(n.feed.Decimals))), state)
+		m := ms.S.Markets[n.k.Market]
+		a, _ := morpho.Accrued(m, &m.PrevBorrowRate, snap.Timestamp)
+		h, _ := morpho.CheckHealth(ms.S.Positions[n.k], &a, &osy.Markets[n.k.Market].Price)
+		loan := meta[oracle.Addr(m.Params.LoanToken)]
+		fmt.Fprintf(w, "   %-18s %s · debt %s %s · trigger: %s <= %s (now %s) · feed must fall %.3f%%\n", n.pair, short(n.k.User),
+			f6(amount(&h.Borrowed, loan.decimals)), loan.symbol, orAddr(n.feed.Desc, n.feed.Proxy),
+			f6(liq.Float(&n.t.Answer)/math.Pow10(int(n.feed.Decimals))), f6(liq.Float(&n.feed.Answer)/math.Pow10(int(n.feed.Decimals))), -n.move)
 	}
-	if len(list) > 0 && bases[list[0].feed.Aggregator] != 0 {
-		n := list[0]
+	fmt.Fprintf(w, "B. stuck: liquidatable NOW but nobody liquidates them: %d positions (dust, no DEX exit, fake or mispriced token)\n", len(stuck))
+	for i, n := range stuck {
+		if i >= 5 {
+			fmt.Fprintf(w, "   ... (%d more)\n", len(stuck)-5)
+			break
+		}
+		fmt.Fprintf(w, "   %-18s %s\n", n.pair, short(n.k.User))
+	}
+	if len(waiting) > 0 && bases[waiting[0].feed.Aggregator] != 0 {
+		n := waiting[0]
 		round, _, err := latestRound(ctx, rpc, n.feed.Aggregator, snap.Number)
 		if err == nil {
 			plan := validity.LiquidationPlan{Aggregator: n.feed.Aggregator.String(), NextRound: round + 1, TxSlotBase: bases[n.feed.Aggregator],
 				Trigger: n.t, Morpho: strings.ToLower(morphoAddr), Market: n.k.Market, User: n.k.User, Position: *ms.S.Positions[n.k],
 				MaxBlock: snap.Number + 29}
 			b, _ := json.MarshalIndent(plan.Predicates(), "", "  ")
-			fmt.Fprintf(w, "\npredicates we would send for the closest one (dry, nothing sent):\n%s\n", b)
+			fmt.Fprintf(w, "\npredicates we would send for the closest WAITING one (%s %s; dry, nothing sent):\n%s\n", n.pair, short(n.k.User), b)
 		}
 	}
 	fmt.Fprintln(w)
