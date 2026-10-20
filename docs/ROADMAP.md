@@ -49,6 +49,17 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
 | R9 | **Base DEX arb with validity txs** (backrun only): study 06 said ❌ because spam ate profit (gas = 29% of gross); a validity tx that loses costs $0 → does the arb pie become worth it? | ⬜ | `results/12-arb-validity/` |
 | R10 | **CEX–DEX arbitrage on Base** (price gap Coinbase/Binance vs Base DEXes): how big is the pie, who takes it, capital needed? measure only, no money | ⬜ | `results/13-cex-dex/` |
+| R11 | **crash-day study**: the 3–5 biggest crash days of 12 months, per EVM chain: GROSS pie, winners' delay + fees/bribes, number of bots → which chains are worth adding | ⬜ | `results/14-crash-days/` |
+| R12 | **scheduled liquidations**: timelocked LLTV / liquidation-threshold cuts (Aave governance, Morpho curators) → positions liquidatable at a block known days ahead | ⬜ | `results/15-scheduled/` |
+| R13 | **time-decay oracles** (Pendle PT markets on Morpho): exact liquidation second from the oracle formula + interest (`LiquidatableAt`) | ⬜ | `results/16-pt-decay/` |
+| R14 | **Liquity-style redemption arbitrage** (Felix on HyperEVM, L2 forks): stable < $1 → flash loan, redeem | ⬜ | `results/17-redemptions/` |
+| R15 | **long-tail forks**: Aave / Compound forks nobody integrates, ranked by liquidation volume | ⬜ | `results/18-long-tail/` |
+| R16 | **Dutch-auction liquidations** (Euler V2, Ajna, Sky clipper): winners' timing vs the best second | ⬜ | `results/19-auctions/` |
+| R17 | **cross-chain borrowers**: same wallet on several chains, one liquidated → the others near | ⬜ | `results/20-cross-chain/` |
+| R18 | **bundled dust**: many unprofitable "stuck" positions in one tx, one gas cost | ⬜ | `results/21-dust/` |
+| R19 | **AI rule-watcher**: weekly agent reads governance forums, timelock queues, new markets/oracles → alert + adapter draft (extends W2.7) | ⬜ | `results/22-rule-watch/` |
+
+New ideas go through **docs/IDEAS.md** (card → score → research → gate → module) before they get an R-number.
 
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.

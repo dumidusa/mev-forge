@@ -86,6 +86,7 @@ CLAUDE.md
 │       "done"    → tick the finished item in ROADMAP.md (ask before commit/push), say what is next
 │       "explain X" → simple diagram + example for X, at the level the code needs right now
 │       "review"  → check the last change against the guidelines checklist and LESSONS below
+│       "idea X"  → write the card + score in docs/IDEAS.md (no code), say the next step
 │     Each answer ends with ONE line: "Next: <ID> <what>"
 │
 ├── 9. LESSONS (2026-10-19) — apply even if not asked
