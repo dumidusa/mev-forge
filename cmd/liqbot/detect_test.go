@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -271,5 +274,26 @@ func TestFollowIRM(t *testing.T) {
 	d.out.Close()
 	if d.rates.Exact[irm] || d.irmDemoted != 1 || d.alerts != 1 {
 		t.Fatalf("mismatch must demote the IRM: exact %v demoted %d alerts %d", d.rates.Exact[irm], d.irmDemoted, d.alerts)
+	}
+}
+
+// detect 2026-10-20: the network was down for minutes and detect QUIT after 4 failed log
+// fetches. Now a block whose logs cannot be fetched is reported as errNoLogs with nothing
+// applied, so the main loop keeps it and retries on the next head.
+func TestApplyBlocksNetworkDown(t *testing.T) {
+	d, logs, _ := testDetector(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer srv.Close()
+	hot := eth.NewClient(srv.URL)
+	hot.MaxRetries = 0
+	logs.hot, logs.logf = hot, func(string, ...any) {}
+	logs.addrs = []func() []string{func() []string { return []string{morphoA} }}
+	logs.hash, logs.logs = "0xb100", nil // block 100 already fetched (empty)
+	n, err := d.applyBlocks(context.Background(), []chain.Header{{Number: 100, Hash: "0xb100"}, {Number: 101, Hash: "0xb101"}, {Number: 102, Hash: "0xb102"}}, false)
+	if n != 1 || !errors.Is(err, errNoLogs) {
+		t.Fatalf("applied %d, err %v: want 1 applied and errNoLogs for block 101", n, err)
+	}
+	if d.ms.S.Markets == nil || len(d.ms.S.Markets) != 0 {
+		t.Fatalf("nothing of the failed block may be applied")
 	}
 }

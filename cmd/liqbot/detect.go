@@ -389,6 +389,8 @@ func cmdDetect(args []string) int {
 	posDriftCh := make(chan posDrift, 1)
 	posDriftBusy := false
 	var pDriftM, pDriftMBad, pDriftA, pDriftABad, rateRefreshes int
+	var pending []chain.Header // accepted by the tracker, logs not fetched yet (network outage)
+	netStalls := 0
 	driftBusy := false
 	var dOracles, dBad int
 	driftT := time.NewTicker(*driftEvery)
@@ -414,7 +416,8 @@ loop:
 					more = false
 				}
 			}
-			var applied []chain.Header
+			applied := pending // blocks the tracker accepted but whose logs we could not fetch yet
+			pending = nil
 			h := h0
 			tApply := time.Now()
 			for _, hh := range heads {
@@ -430,11 +433,11 @@ loop:
 					continue
 				}
 				if len(ch.Reverted) > 0 {
-					if err := d.applyBlocks(ctx, applied, caughtUp); err != nil { // state must be at the fork's old tip first
+					if _, err := d.applyBlocks(ctx, applied, caughtUp); err != nil { // state must be at the fork's old tip first
 						if ctx.Err() != nil {
 							break loop
 						}
-						return fail("apply", err)
+						return fail("apply before a reorg (restart to resync)", err)
 					}
 					applied = nil
 					msy.Revert(ch.Reverted)
@@ -453,11 +456,23 @@ loop:
 			if len(applied) == 0 {
 				continue
 			}
-			if err := d.applyBlocks(ctx, applied, caughtUp); err != nil {
+			if n, err := d.applyBlocks(ctx, applied, caughtUp); err != nil {
 				if ctx.Err() != nil {
 					break loop
 				}
-				return fail("apply", err)
+				// network down / RPC timeout while fetching logs: nothing of that block was applied, so keep
+				// it (and the ones after it) and try again with the next head - a timeout must never stop
+				// the bot (ENGINEERING_GUIDELINES §6). Too far behind -> stop: state must be rebuilt.
+				if !errors.Is(err, errNoLogs) || len(applied)-n > maxPending {
+					return fail("apply", err)
+				}
+				pending = applied[n:]
+				netStalls++
+				if netStalls == 1 || netStalls%30 == 0 {
+					out.Printf("NETWORK block %d: logs not reachable (%v); %d blocks waiting, retry on the next head (stall #%d)\n",
+						pending[0].Number, err, len(pending), netStalls)
+				}
+				continue
 			}
 			tip := applied[len(applied)-1]
 			tScan := time.Now()
@@ -654,8 +669,8 @@ loop:
 		fmt.Fprintf(w, "%-34s avg per block: %.0f markets, %.1f survivors -> %.2f unhealthy (morpho); %.0f aave borrowers -> %.1f candidates -> %.2f exact calls\n",
 			"two-stage work (W2.4)", avg(st.markets), avg(st.survivors), avg(st.unhealthy), avg(st.aaveChecked), avg(st.aaveCand), avg(st.aaveCand))
 	}
-	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; output lines dropped %d (OBSERVED)\n", "hiccups",
-		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), out.Dropped.Load())
+	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
+		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
 		_, p95, _ = pct(st.total)
@@ -922,9 +937,17 @@ func priceFloat(p *uint256.Int, coll, loan tokenMeta) float64 {
 // applyBlock brings positions and prices to the end of block b, and handles
 // the per-block events (W2.5 new markets, W2.6 real liquidations, W2.7 rule
 // changes). live = we are past the catch-up.
+// errNoLogs: a block's logs could not be fetched (network / RPC timeout). Nothing of that block
+// was applied yet, so it can be retried later.
+var errNoLogs = errors.New("logs not fetched")
+
+// maxPending: blocks we may fall behind on a network outage before we give up (300 x 2 s = 10 min).
+const maxPending = 300
+
 // applyBlocks applies blocks in order; with more than one (we were behind),
 // their logs are fetched in parallel and oracles are polled at the last one only.
-func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool) error {
+// It returns how many blocks were fully applied.
+func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool) (int, error) {
 	if len(bs) > 1 {
 		hs := make([]string, len(bs))
 		for i, b := range bs {
@@ -938,16 +961,16 @@ func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool
 		err := d.applyBlock(ctx, b, live)
 		d.osy.SkipPoll = false
 		if err != nil {
-			return err
+			return i, err
 		}
 	}
-	return nil
+	return len(bs), nil
 }
 
 func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) error {
 	all, err := d.allLogs(ctx, b.Hash)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: block %d: %v", errNoLogs, b.Number, err)
 	}
 	// W2.6: keep the state BEFORE this block of every position liquidated in it
 	var mLiqs []morphoLiq
