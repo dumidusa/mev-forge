@@ -8,32 +8,40 @@ import {IERC20, ICLPool, IAeroPool, IAavePool} from "./interfaces/IExternal.sol"
 ///
 ///   liquidateMorpho:  Morpho.liquidate ──► collateral arrives ──► onMorphoLiquidate: sell it (route)
 ///                     ──► Morpho pulls repaidAssets ──► profit = loan-token balance after − before ≥ minProfit
+///                     ──► profit sent to OWNER (the contract keeps nothing)
 ///   liquidateAave:    Morpho.flashLoan(debt) ──► onMorphoFlashLoan: Aave.liquidationCall, sell collateral
-///                     ──► Morpho pulls the loan back ──► profit check in the debt token
+///                     ──► Morpho pulls the loan back ──► same profit check, profit to OWNER
 ///
-/// Safety (§2, §3): only BOT may start; callbacks only from MORPHO / the pool we are calling, and only
-/// while our own call is running (transient `stage`); no funds needed (Morpho gives the collateral before
-/// it takes the repayment); every call ends with balance-after − balance-before ≥ minProfit, else revert.
-/// Profit stays here (no transfer: ~25k gas less per liquidation, W4.7) until the owner sweeps it.
+/// Safety (§1-§3): only BOT may start; callbacks only from MORPHO / the pool we are calling, and only
+/// while our own call runs (transient `stage`); only the collateral THIS call received is sold; a CL pool
+/// must take exactly what we offer (no partial fill); profit goes to OWNER in the same tx, so a leaked bot
+/// key or a bad route can never reach saved funds (fresh-eyes review 2026-10-20, findings 2 + 3).
 contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     IMorpho public immutable MORPHO;
     IAavePool public immutable AAVE;
     address public immutable OWNER;
     address public immutable BOT;
 
-    // Uniswap V3 TickMath MIN_SQRT_RATIO + 1 / MAX_SQRT_RATIO - 1: "no price limit" for an exact-input swap
+    // "No price limit" for an exact-input swap: TickMath MIN_SQRT_RATIO + 1 / MAX_SQRT_RATIO - 1.
+    // EXACT from Uniswap/v3-core and aerodrome-finance/slipstream libraries/TickMath.sol (read 2026-10-20):
+    // MIN_SQRT_RATIO = 4295128739, MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342.
     uint160 internal constant MIN_SQRT_PRICE_LIMIT = 4295128740;
-    uint160 internal constant MAX_SQRT_PRICE_LIMIT = 1461446703485210103287583824274205296346103439419;
+    uint160 internal constant MAX_SQRT_PRICE_LIMIT = 1461446703485210103287273052203988822378723970341;
 
-    // route: hops of 41 bytes = pool (20) | flags (1) | tokenOut (20)
+    // route: hops of 41 bytes = pool (20) | flags (1) | tokenOut (20). The swap direction is NOT taken from
+    // the route: pools sort their tokens, so tokenIn is token0 exactly when tokenIn < tokenOut.
     uint256 internal constant HOP = 41;
-    uint8 internal constant FLAG_ZERO_FOR_ONE = 1; // tokenIn is the pool's token0
     uint8 internal constant FLAG_AERO_V2 = 2; // Aerodrome V2 pool; else a Uniswap V3 / Slipstream CL pool
 
     // transient: reset by the EVM after every tx, so nothing can be left "open" between txs
     uint256 internal transient stage; // 0 idle · 1 in liquidateMorpho · 2 in liquidateAave · 3 callback running
+    address internal transient collToken; // collateral of the running liquidation
+    uint256 internal transient collBefore; // our collateral balance before it (only the difference is sold)
+    address internal transient aaveDebt;
+    address internal transient aaveUser;
     address internal transient expectedPool; // the CL pool whose swap callback we wait for
     address internal transient payToken; // what that callback must pay
+    uint256 internal transient payMax; // and at most how much (= the amount we offered)
 
     uint256 internal constant IDLE = 0;
     uint256 internal constant MORPHO_LIQ = 1;
@@ -46,6 +54,7 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     error Busy();
     error BadCaller();
     error BadRoute();
+    error PartialFill();
     error LowProfit(uint256 got, uint256 min);
     error TokenCall();
     error BadSpender();
@@ -72,10 +81,12 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         bytes calldata route
     ) external returns (uint256 profit) {
         _enter(deadline, MORPHO_LIQ);
-        if (route.length == 0 || _lastTokenOut(route) != mp.loanToken) revert BadRoute();
+        _checkRoute(route, mp.loanToken);
         uint256 before = _balance(mp.loanToken);
-        MORPHO.liquidate(mp, borrower, seizedAssets, repaidShares, abi.encode(mp.collateralToken, route));
-        profit = _profit(mp.loanToken, before, minProfit);
+        collToken = mp.collateralToken;
+        collBefore = _balance(mp.collateralToken);
+        MORPHO.liquidate(mp, borrower, seizedAssets, repaidShares, route);
+        profit = _payOut(mp.loanToken, before, minProfit);
         stage = IDLE;
     }
 
@@ -91,44 +102,45 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         bytes calldata route
     ) external returns (uint256 profit) {
         _enter(deadline, AAVE_LIQ);
-        if (route.length == 0 || _lastTokenOut(route) != debt) revert BadRoute();
+        _checkRoute(route, debt);
         uint256 before = _balance(debt);
-        MORPHO.flashLoan(debt, debtToCover, abi.encode(collateral, debt, user, route));
-        profit = _profit(debt, before, minProfit);
+        (collToken, aaveDebt, aaveUser) = (collateral, debt, user);
+        collBefore = _balance(collateral);
+        MORPHO.flashLoan(debt, debtToCover, route);
+        profit = _payOut(debt, before, minProfit);
         stage = IDLE;
     }
 
     // ------------------------------------------------------------------ callbacks
 
-    function onMorphoLiquidate(uint256, bytes calldata data) external {
+    function onMorphoLiquidate(uint256, bytes calldata route) external {
         if (msg.sender != address(MORPHO) || stage != MORPHO_LIQ) revert BadCaller();
         stage = IN_CALLBACK;
-        (address collateral, bytes memory route) = abi.decode(data, (address, bytes));
-        _sellAll(collateral, route);
+        _sellNew(route);
         // Morpho now pulls repaidAssets of the loan token (allowance set once by the owner: approveSpender)
     }
 
-    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {
+    function onMorphoFlashLoan(uint256 assets, bytes calldata route) external {
         if (msg.sender != address(MORPHO) || stage != AAVE_LIQ) revert BadCaller();
         stage = IN_CALLBACK;
-        (address collateral, address debt, address user, bytes memory route) =
-            abi.decode(data, (address, address, address, bytes));
-        AAVE.liquidationCall(collateral, debt, user, assets, false);
-        _sellAll(collateral, route);
+        AAVE.liquidationCall(collToken, aaveDebt, aaveUser, assets, false);
+        _sellNew(route);
         // Morpho now pulls `assets` of the debt token back
     }
 
-    /// Uniswap V3 / Slipstream swap callback: pay the pool we called, once.
+    /// Uniswap V3 / Slipstream swap callback: pay the pool we called, once, at most what we offered.
     function uniswapV3SwapCallback(int256 amount0Delta, int256 amount1Delta, bytes calldata) external {
         if (msg.sender != expectedPool || msg.sender == address(0)) revert BadCaller();
         expectedPool = address(0);
         uint256 owed = uint256(amount0Delta > 0 ? amount0Delta : amount1Delta);
+        if (owed > payMax) revert PartialFill();
         _transfer(payToken, msg.sender, owed);
     }
 
     // ------------------------------------------------------------------ owner
 
-    /// One-time max allowance for the two trusted, immutable protocol contracts only (§3).
+    /// One-time max allowance for the two protocol contracts only (§3). The contract holds no funds
+    /// between txs, so an allowance can never reach saved money.
     function approveSpender(address token, address spender, uint256 amount) external {
         if (msg.sender != OWNER) revert NotOwner();
         if (spender != address(MORPHO) && spender != address(AAVE)) revert BadSpender();
@@ -136,7 +148,7 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         if (amount != 0) _approve(token, spender, amount);
     }
 
-    /// Rescue / profit sweep: any ERC-20 (amount 0 = all) and ETH.
+    /// Rescue: any ERC-20 (amount 0 = all) and ETH sent here by mistake.
     function sweep(address token, address to, uint256 amount) external {
         if (msg.sender != OWNER) revert NotOwner();
         if (to == address(0)) revert TokenCall();
@@ -159,21 +171,33 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         stage = s;
     }
 
-    function _profit(address token, uint256 before, uint256 minProfit) internal view returns (uint256 profit) {
+    function _checkRoute(bytes calldata route, address finalToken) internal pure {
+        uint256 n = route.length / HOP;
+        if (n == 0 || route.length != n * HOP || address(bytes20(route[route.length - 20:])) != finalToken) {
+            revert BadRoute();
+        }
+    }
+
+    /// profit = balance after − before ≥ minProfit, sent to OWNER now (§1: the contract keeps nothing).
+    function _payOut(address token, uint256 before, uint256 minProfit) internal returns (uint256 profit) {
         uint256 afterBal = _balance(token);
         profit = afterBal > before ? afterBal - before : 0;
         if (afterBal < before || profit < minProfit) revert LowProfit(profit, minProfit);
+        if (profit != 0) _transfer(token, OWNER, profit);
     }
 
-    /// Sells this contract's whole balance of `tokenIn` along `route`. The contract holds no collateral
-    /// between txs, so "whole balance" = what was just seized (also handles fee-on-transfer tokens).
-    function _sellAll(address tokenIn, bytes memory route) internal {
-        uint256 amount = _balance(tokenIn);
+    /// Sells exactly the collateral this liquidation brought in (balance now − balance before; also right
+    /// for fee-on-transfer tokens), along `route`.
+    function _sellNew(bytes calldata route) internal {
+        address tokenIn = collToken;
+        uint256 amount = _balance(tokenIn) - collBefore;
         uint256 n = route.length / HOP;
-        if (n == 0 || route.length != n * HOP) revert BadRoute();
         for (uint256 i; i < n; ++i) {
-            (address pool, uint8 flags, address tokenOut) = _hop(route, i);
-            bool zeroForOne = flags & FLAG_ZERO_FOR_ONE != 0;
+            uint256 at = i * HOP;
+            address pool = address(bytes20(route[at:at + 20]));
+            uint8 flags = uint8(route[at + 20]);
+            address tokenOut = address(bytes20(route[at + 21:at + HOP]));
+            bool zeroForOne = tokenIn < tokenOut;
             if (flags & FLAG_AERO_V2 != 0) {
                 uint256 out = IAeroPool(pool).getAmountOut(amount, tokenIn);
                 _transfer(tokenIn, pool, amount);
@@ -181,8 +205,7 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
                 amount = out;
             } else {
                 if (amount > uint256(type(int256).max)) revert BadRoute();
-                expectedPool = pool;
-                payToken = tokenIn;
+                (expectedPool, payToken, payMax) = (pool, tokenIn, amount);
                 (int256 a0, int256 a1) = ICLPool(pool).swap(
                     address(this),
                     zeroForOne,
@@ -192,24 +215,13 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
                     ""
                 );
                 if (expectedPool != address(0)) revert BadCaller(); // the pool never asked to be paid
-                amount = uint256(-(zeroForOne ? a1 : a0));
+                (int256 paid, int256 got) = zeroForOne ? (a0, a1) : (a1, a0);
+                // forge-lint: disable-next-line(unsafe-typecast)
+                if (paid != int256(amount)) revert PartialFill(); // ran out of liquidity: collateral would stay here
+                amount = uint256(-got);
             }
             tokenIn = tokenOut;
         }
-    }
-
-    function _hop(bytes memory route, uint256 i) internal pure returns (address pool, uint8 flags, address tokenOut) {
-        assembly ("memory-safe") {
-            let p := add(add(route, 32), mul(i, HOP))
-            pool := shr(96, mload(p))
-            flags := byte(0, mload(add(p, 20)))
-            tokenOut := shr(96, mload(add(p, 21)))
-        }
-    }
-
-    function _lastTokenOut(bytes calldata route) internal pure returns (address t) {
-        if (route.length < HOP) revert BadRoute();
-        t = address(bytes20(route[route.length - 20:]));
     }
 
     function _balance(address token) internal view returns (uint256 b) {

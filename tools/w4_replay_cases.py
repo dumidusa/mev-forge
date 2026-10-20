@@ -33,7 +33,7 @@ SEL_FACTORY = "0xc45a0155"        # factory()                       Uniswap / Sl
 SEL_GETPOOL_FEE = "0x1698ee82"    # getPool(address,address,uint24)  UniswapV3Factory
 SEL_GETPOOL_TICK = "0x28af8d0b"   # getPool(address,address,int24)   Slipstream CLFactory
 SEL_GETPOOL_STABLE = "0x79bc57d5"  # getPool(address,address,bool)   Aerodrome PoolFactory
-FLAG_ZERO_FOR_ONE, FLAG_AERO_V2 = 1, 2   # Liquidator.sol
+FLAG_AERO_V2 = 2   # Liquidator.sol (the swap direction is derived on-chain from the token order)
 DEFAULT_IN = ["results/11-same-block/deep_recent/deep_liqs.csv", "results/02-base-morpho-deep/deep_liqs.csv"]
 OUT = "contracts/test/fixtures/replays.json"
 
@@ -51,10 +51,9 @@ def parse_liquidations(receipt):
     return out
 
 
-def hop_hex(pool, tin, tout, aero):
-    """One route hop for Liquidator.sol. zeroForOne = tokenIn is token0 (pools sort by address)."""
-    flags = (FLAG_ZERO_FOR_ONE if int(tin, 16) < int(tout, 16) else 0) | (FLAG_AERO_V2 if aero else 0)
-    return pool[2:].lower() + f"{flags:02x}" + tout[2:].lower()
+def hop_hex(pool, tout, aero):
+    """One route hop for Liquidator.sol: pool (20) | flags (1) | tokenOut (20)."""
+    return pool[2:].lower() + f"{FLAG_AERO_V2 if aero else 0:02x}" + tout[2:].lower()
 
 
 def word(v):
@@ -110,7 +109,7 @@ class Resolver:
             p = self.pool(route["venue"], tin, tout, param, block)
             if not p:
                 return None
-            out += hop_hex(p, tin, tout, s2.VENUE[route["venue"]]["kind"] == "solidly")
+            out += hop_hex(p, tout, s2.VENUE[route["venue"]]["kind"] == "solidly")
         return "0x" + out
 
 

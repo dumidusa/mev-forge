@@ -41,12 +41,11 @@ class TestReplayCases(unittest.TestCase):
                                       badDebt=0, logIndex=3, liqsInTx=2))
         self.assertEqual(got[1]["seized"], 2 * 10**18)
 
-    def test_hop_flags_follow_token_order(self):
-        pool, lo, hi = "0x" + "aa" * 20, "0x" + "01" * 20, "0x" + "02" * 20
-        self.assertEqual(w.hop_hex(pool, lo, hi, False), "aa" * 20 + "01" + "02" * 20)   # zeroForOne
-        self.assertEqual(w.hop_hex(pool, hi, lo, False), "aa" * 20 + "00" + "01" * 20)
-        self.assertEqual(w.hop_hex(pool, lo, hi, True), "aa" * 20 + "03" + "02" * 20)    # + Aerodrome V2
-        self.assertEqual(len(w.hop_hex(pool, lo, hi, True)), 41 * 2)
+    def test_hop_encoding(self):
+        pool, tok = "0x" + "aa" * 20, "0x" + "02" * 20
+        self.assertEqual(w.hop_hex(pool, tok, False), "aa" * 20 + "00" + "02" * 20)   # CL pool
+        self.assertEqual(w.hop_hex(pool, tok, True), "aa" * 20 + "02" + "02" * 20)    # Aerodrome V2
+        self.assertEqual(len(w.hop_hex(pool, tok, True)), 41 * 2)
 
     def test_pick_biggest_one_per_tx(self):
         rows = [dict(tx="0x1", bonus_usd="10"), dict(tx="0x2", bonus_usd="500"), dict(tx="0x2", bonus_usd="400"),

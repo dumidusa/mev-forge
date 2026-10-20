@@ -34,6 +34,12 @@ contract MockERC20 {
         noReturn = v;
     }
 
+    bool public returnFalse; // a token that says "false" instead of reverting
+
+    function setReturnFalse(bool v) external {
+        returnFalse = v;
+    }
+
     function setHook(address h) external {
         hook = h;
     }
@@ -46,6 +52,7 @@ contract MockERC20 {
     }
 
     function transfer(address to, uint256 a) external returns (bool) {
+        if (returnFalse) return false;
         _move(msg.sender, to, a);
         if (noReturn) assembly { return(0, 0) }
         return true;
@@ -141,19 +148,31 @@ contract MockCLPool {
     uint256 public den;
     uint8 public mode;
 
-    constructor(address t0, address t1, uint256 n, uint256 d) {
-        (token0, token1, num, den) = (t0, t1, n, d);
+    constructor(address a, address b, uint256 n, uint256 d) {
+        (token0, token1) = a < b ? (a, b) : (b, a); // pools sort their tokens
+        (num, den) = (n, d);
     }
 
     function setMode(uint8 m) external {
         mode = m;
     }
 
-    function swap(address recipient, bool zeroForOne, int256 amountSpecified, uint160, bytes calldata data)
+    // TickMath bounds (Uniswap/v3-core, Slipstream): the limit must be strictly inside them ("SPL")
+    uint160 internal constant MIN_SQRT_RATIO = 4295128739;
+    uint160 internal constant MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342;
+    uint256 public maxIn = type(uint256).max; // liquidity: takes at most this much input (partial fill)
+
+    function setMaxIn(uint256 m) external {
+        maxIn = m;
+    }
+
+    function swap(address recipient, bool zeroForOne, int256 amountSpecified, uint160 limit, bytes calldata data)
         external
         returns (int256 a0, int256 a1)
     {
         require(amountSpecified > 0, "exact input only");
+        require(limit > MIN_SQRT_RATIO && limit < MAX_SQRT_RATIO, "SPL");
+        if (uint256(amountSpecified) > maxIn) amountSpecified = int256(maxIn);
         uint256 amountIn = uint256(amountSpecified);
         uint256 out = amountIn * num / den;
         (address tin, address tout) = zeroForOne ? (token0, token1) : (token1, token0);
@@ -176,8 +195,9 @@ contract MockAeroPool {
     uint256 public reserve0;
     uint256 public reserve1;
 
-    constructor(address t0, address t1, uint256 n, uint256 d) {
-        (token0, token1, num, den) = (t0, t1, n, d);
+    constructor(address a, address b, uint256 n, uint256 d) {
+        (token0, token1) = a < b ? (a, b) : (b, a); // pools sort their tokens
+        (num, den) = (n, d);
     }
 
     function sync() public {

@@ -116,7 +116,10 @@ contract ReplayMorphoTest is Test {
             vm.startStateDiffRecording();
             try liq.liquidateMorpho(mp, c.borrower, c.seized, 0, 0, block.timestamp, c.routes[i]) returns (uint256 p) {
                 if (!r.done || p > r.profit) (r.done, r.profit, r.route) = (true, p, i);
-            } catch {}
+            } catch (bytes memory err) {
+                // never hide a failure (review 2026-10-20: a wrong constant failed silently here)
+                console.log(string.concat("   route #", vm.toString(i), " reverted: ", _reason(err)));
+            }
             Vm.AccountAccess[] memory acc = vm.stopAndReturnStateDiff();
             vm.revertToState(snap);
             for (uint256 j; j < acc.length; ++j) {
@@ -144,6 +147,15 @@ contract ReplayMorphoTest is Test {
         (mp.loanToken, mp.collateralToken, mp.oracle, mp.irm, mp.lltv) = MORPHO.idToMarketParams(c.id);
         vm.prank(OWNER);
         liq.approveSpender(mp.loanToken, address(MORPHO), type(uint256).max);
+    }
+
+    function _reason(bytes memory err) internal pure returns (string memory) {
+        if (err.length >= 68 && bytes4(err) == 0x08c379a0) { // Error(string)
+            bytes memory msg_ = new bytes(err.length - 4);
+            for (uint256 i; i < msg_.length; ++i) msg_[i] = err[i + 4];
+            return abi.decode(msg_, (string));
+        }
+        return vm.toString(err);
     }
 
     function _calldataGas(bytes memory cd) internal pure returns (uint256 g) {

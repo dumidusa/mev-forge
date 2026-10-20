@@ -47,13 +47,20 @@ contract LiquidatorTest is Test {
 
     // ---------------------------------------------------------------- helpers
 
-    function hop(address pool, bool zeroForOne, bool aero, address tokenOut) internal pure returns (bytes memory) {
-        uint8 f = (zeroForOne ? 1 : 0) | (aero ? 2 : 0);
-        return abi.encodePacked(pool, f, tokenOut);
+    // flags: bit 1 = Aerodrome V2 (the swap direction is derived from the token order on-chain)
+    function hop(address pool, bool aero, address tokenOut) internal pure returns (bytes memory) {
+        return abi.encodePacked(pool, uint8(aero ? 2 : 0), tokenOut);
     }
 
     function direct() internal view returns (bytes memory) {
-        return hop(address(clCollUsdc), true, false, address(usdc));
+        return hop(address(clCollUsdc), false, address(usdc));
+    }
+
+    // the contract must end every call holding nothing it did not hold before (§1, review 2026-10-20)
+    function assertEmpty() internal view {
+        assertEq(usdc.balanceOf(address(liq)), 0, "USDC left");
+        assertEq(coll.balanceOf(address(liq)), 0, "COLL left");
+        assertEq(weth.balanceOf(address(liq)), 0, "WETH left");
     }
 
     function run(uint256 seized, uint256 minProfit, bytes memory route) internal returns (uint256) {
@@ -66,9 +73,45 @@ contract LiquidatorTest is Test {
     function test_morpho_directCL() public {
         uint256 p = run(1e18, 300e6, direct());
         assertEq(p, 300e6, "profit 3000 - 2700");
-        assertEq(usdc.balanceOf(address(liq)), 300e6, "profit stays until sweep");
-        assertEq(coll.balanceOf(address(liq)), 0, "all collateral sold");
+        assertEq(usdc.balanceOf(OWNER), 300e6, "profit sent to the owner in the same tx");
         assertEq(usdc.balanceOf(address(morpho)), 10_000_000e6 + 2700e6, "Morpho repaid");
+        assertEmpty();
+    }
+
+    // review finding 1: a oneForZero CL hop (tokenIn sorts ABOVE tokenOut) must use a limit INSIDE the
+    // TickMath bounds; the mock enforces MIN < limit < MAX like Uniswap/Slipstream ("SPL"). The token is
+    // placed at a low address with vm.etch so the direction is forced.
+    function test_morpho_oneForZeroCL_forced() public {
+        address low = address(0x1000); // below every deployed mock address
+        vm.etch(low, address(usdc).code);
+        MockERC20 out = MockERC20(low);
+        assertTrue(low < address(coll), "COLL -> low token is oneForZero");
+        MockCLPool p = new MockCLPool(address(coll), low, 3000e6, 1e18);
+        out.mint(address(p), 1e30);
+        out.mint(address(morpho), 1e30);
+        MarketParams memory m2 = mp;
+        m2.loanToken = low;
+        vm.prank(OWNER);
+        liq.approveSpender(low, address(morpho), type(uint256).max);
+        vm.prank(BOT);
+        assertEq(liq.liquidateMorpho(m2, BORROWER, 1e18, 0, 300e6, block.timestamp, hop(address(p), false, low)), 300e6);
+    }
+
+    // review finding 2: collateral that was already here is NOT sold, and cannot fake a profit
+    function test_morpho_sellsOnlyNewCollateral() public {
+        coll.mint(address(liq), 10e18); // e.g. sent by mistake
+        assertEq(run(1e18, 300e6, direct()), 300e6);
+        assertEq(coll.balanceOf(address(liq)), 10e18, "old collateral untouched");
+        morpho.setRepay(3100e6, 1e18); // a LOSING liquidation must still revert (old coll cannot cover it)
+        vm.expectRevert(bytes("balance"));
+        run(1e18, 0, direct());
+    }
+
+    // review finding 5: a pool that fills only part of the input -> revert (no collateral stays here)
+    function test_revert_partialFill() public {
+        clCollUsdc.setMaxIn(0.5e18);
+        vm.expectRevert(Liquidator.PartialFill.selector);
+        run(1e18, 0, direct());
     }
 
     function test_morpho_sharesMode() public {
@@ -84,7 +127,7 @@ contract LiquidatorTest is Test {
         weth.mint(address(p1), 100e18);
         usdc.mint(address(p2), 1_000_000e6);
         p2.sync();
-        bytes memory route = bytes.concat(hop(address(p1), false, false, address(weth)), hop(address(p2), true, true, address(usdc)));
+        bytes memory route = bytes.concat(hop(address(p1), false, address(weth)), hop(address(p2), true, address(usdc)));
         assertEq(run(1e18, 300e6, route), 300e6);
         assertEq(weth.balanceOf(address(liq)), 0, "no WETH left");
     }
@@ -94,6 +137,7 @@ contract LiquidatorTest is Test {
         vm.prank(OWNER); // approve from non-zero must go through 0 first
         liq.approveSpender(address(usdc), address(morpho), type(uint256).max);
         assertEq(run(1e18, 300e6, direct()), 300e6);
+        assertEq(usdc.balanceOf(OWNER), 300e6); // profit transfer works without a return value too
     }
 
     // ---------------------------------------------------------------- W4.4 never lose money
@@ -135,7 +179,7 @@ contract LiquidatorTest is Test {
         vm.expectRevert(Liquidator.BadRoute.selector);
         run(1e18, 0, "");
         vm.expectRevert(Liquidator.BadRoute.selector); // ends in WETH, not the loan token
-        run(1e18, 0, hop(address(clCollUsdc), true, false, address(weth)));
+        run(1e18, 0, hop(address(clCollUsdc), false, address(weth)));
         vm.expectRevert(Liquidator.BadRoute.selector); // 1 stray byte: not a whole number of hops
         run(1e18, 0, bytes.concat(hex"00", direct()));
     }
@@ -188,9 +232,10 @@ contract LiquidatorTest is Test {
         run(1e18, 0, direct());
     }
 
+    // review finding 3: a pool (fake, or a bad route) can never be paid more than we offered
     function test_attack_poolAsksMoreThanItGot() public {
-        clCollUsdc.setMode(1); // asks amountIn + 1: we do not have it -> our safe transfer fails
-        vm.expectRevert(Liquidator.TokenCall.selector);
+        clCollUsdc.setMode(1); // asks amountIn + 1
+        vm.expectRevert(Liquidator.PartialFill.selector);
         run(1e18, 0, direct());
     }
 
@@ -233,14 +278,14 @@ contract LiquidatorTest is Test {
         run(1e18, 0, abi.encodePacked(address(usdc)));
         vm.prank(BOT); // Aave route must end in the debt token
         vm.expectRevert(Liquidator.BadRoute.selector);
-        liq.liquidateAave(address(coll), address(usdc), BORROWER, 1, 0, block.timestamp, hop(address(clCollUsdc), true, false, address(coll)));
+        liq.liquidateAave(address(coll), address(usdc), BORROWER, 1, 0, block.timestamp, hop(address(clCollUsdc), false, address(coll)));
         // "loan token" that is not a contract: balanceOf returns nothing -> TokenCall, not a silent 0
         address eoa = address(0xE0A);
         MarketParams memory bad = mp;
         bad.loanToken = eoa;
         vm.prank(BOT);
         vm.expectRevert(Liquidator.TokenCall.selector);
-        liq.liquidateMorpho(bad, BORROWER, 1e18, 0, 0, block.timestamp, hop(address(clCollUsdc), true, false, eoa));
+        liq.liquidateMorpho(bad, BORROWER, 1e18, 0, 0, block.timestamp, hop(address(clCollUsdc), false, eoa));
     }
 
     // a balance above int256 max cannot be passed to a CL pool as amountSpecified
@@ -260,19 +305,25 @@ contract LiquidatorTest is Test {
         vm.prank(OWNER);
         vm.expectRevert(Liquidator.TokenCall.selector); // never burn to address 0
         liq.sweep(address(usdc), address(0), 0);
+        usdc.mint(address(liq), 1e6);
+        usdc.setReturnFalse(true); // "false" without a revert must not count as paid
+        vm.prank(OWNER);
+        vm.expectRevert(Liquidator.TokenCall.selector);
+        liq.sweep(address(usdc), OWNER, 0);
     }
 
     // ---------------------------------------------------------------- owner sweep
 
     function test_sweep() public {
-        run(1e18, 0, direct());
+        usdc.mint(address(liq), 77e6); // sent here by mistake
         vm.deal(address(liq), 1 ether);
         vm.startPrank(OWNER);
         liq.sweep(address(usdc), OWNER, 0); // 0 = all
         liq.sweep(address(0), OWNER, 0);
         vm.stopPrank();
-        assertEq(usdc.balanceOf(OWNER), 300e6);
+        assertEq(usdc.balanceOf(OWNER), 77e6);
         assertEq(OWNER.balance, 1 ether);
+        assertEmpty();
     }
 
     // ---------------------------------------------------------------- W4.5 Aave via Morpho flash loan
@@ -284,6 +335,8 @@ contract LiquidatorTest is Test {
         uint256 p = liq.liquidateAave(address(coll), address(usdc), BORROWER, 2700e6, 300e6, block.timestamp, direct());
         assertEq(p, 300e6);
         assertEq(usdc.balanceOf(address(morpho)), 10_000_000e6, "flash loan returned");
+        assertEq(usdc.balanceOf(OWNER), 300e6);
+        assertEmpty();
     }
 
     // close factor: Aave covers only 1,350 -> 0.5 COLL -> 1,500 USDC; unused 1,350 stays; profit 150
@@ -313,18 +366,18 @@ contract LiquidatorTest is Test {
         morpho.setRepay(uint256(repayUsd) * 1e6, 1e18);
         uint256 out = uint256(seized) * priceUsd * 1e6 / 1e18;
         uint256 repaid = (uint256(seized) * repayUsd * 1e6 + 1e18 - 1) / 1e18;
-        bytes memory route = hop(address(pool), true, false, address(usdc));
+        bytes memory route = hop(address(pool), false, address(usdc));
         vm.prank(BOT);
         if (out >= repaid && out - repaid >= minProfit) {
             uint256 p = liq.liquidateMorpho(mp, BORROWER, seized, 0, minProfit, block.timestamp, route);
             assertEq(p, out - repaid);
-            assertEq(usdc.balanceOf(address(liq)), out - repaid);
+            assertEq(usdc.balanceOf(OWNER), out - repaid);
         } else {
             vm.expectRevert();
             liq.liquidateMorpho(mp, BORROWER, seized, 0, minProfit, block.timestamp, route);
-            assertEq(usdc.balanceOf(address(liq)), 0);
+            assertEq(usdc.balanceOf(OWNER), 0);
         }
-        assertEq(coll.balanceOf(address(liq)), 0);
+        assertEmpty();
     }
 }
 

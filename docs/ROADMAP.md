@@ -88,7 +88,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅
 - [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
 - [ ] W4.5 Aave path with flash loan — Morpho flashLoan (fee 0) → liquidationCall → sell; offline tests ✅ (close factor case) · fork test later (Aave Base = SVR auction, not the fast path)
-- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ (contracts/README.md) · review: see below · real gas: fork replay
+- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ · fresh-eyes review ✅ (1 critical + 2 high found and fixed, contracts/README.md) · real gas: fork replay
 
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
 
