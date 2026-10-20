@@ -41,6 +41,7 @@ func TestSelectors(t *testing.T) {
 		{SelectorPosition, "93c52062"},
 		{SelectorMarket, "5c60e39a"},
 		{SelectorIdToMarketParams, "2c3c9157"},
+		{SelectorBorrowRateView, "8c00bf6b"}, // pycryptodome, 2026-10-20
 	} {
 		if hex.EncodeToString(c.got) != c.want {
 			t.Errorf("got %x want %s", c.got, c.want)

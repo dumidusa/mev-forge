@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/dumidu/mev-sim/internal/keccak"
+	"github.com/holiman/uint256"
 )
 
 // Morpho view functions (public mappings in Morpho.sol), used to read exact
@@ -12,12 +13,17 @@ const (
 	SigPosition         = "position(bytes32,address)" // (supplyShares, borrowShares, collateral)
 	SigMarket           = "market(bytes32)"           // (totalSupplyAssets, totalSupplyShares, totalBorrowAssets, totalBorrowShares, lastUpdate, fee)
 	SigIdToMarketParams = "idToMarketParams(bytes32)" // (loanToken, collateralToken, oracle, irm, lltv)
+
+	// IIrm (morpho-blue src/interfaces/IIrm.sol): the per-second borrow rate
+	// (WAD) the IRM would apply from market.lastUpdate to now. View only.
+	SigBorrowRateView = "borrowRateView((address,address,address,address,uint256),(uint128,uint128,uint128,uint128,uint128,uint128))"
 )
 
 var (
 	SelectorPosition         = selector(SigPosition)
 	SelectorMarket           = selector(SigMarket)
 	SelectorIdToMarketParams = selector(SigIdToMarketParams)
+	SelectorBorrowRateView   = selector(SigBorrowRateView)
 )
 
 func selector(sig string) []byte { h := keccak.Sum256([]byte(sig)); return h[:4] }
@@ -33,6 +39,25 @@ func MarketCall(id ID) []byte { return append(append([]byte{}, SelectorMarket...
 
 func ParamsCall(id ID) []byte {
 	return append(append([]byte{}, SelectorIdToMarketParams...), id[:]...)
+}
+
+// BorrowRateViewCall is IIrm(irm).borrowRateView(params, market). Both
+// structs are static tuples, so they are 5 + 6 words in place. fee is sent
+// as 0: we do not track it, and AdaptiveCurveIrm does not read it.
+func BorrowRateViewCall(m *Market) []byte {
+	out := append([]byte{}, SelectorBorrowRateView...)
+	for _, a := range []Addr{m.Params.LoanToken, m.Params.CollateralToken, m.Params.Oracle, m.Params.IRM} {
+		out = append(out, make([]byte, 12)...)
+		out = append(out, a[:]...)
+	}
+	lltv := m.Params.LLTV.Bytes32()
+	out = append(out, lltv[:]...)
+	last := uint256.NewInt(m.LastUpdate)
+	for _, v := range []*uint256.Int{&m.TotalSupplyAssets, &m.TotalSupplyShares, &m.TotalBorrowAssets, &m.TotalBorrowShares, last, new(uint256.Int)} {
+		w := v.Bytes32()
+		out = append(out, w[:]...)
+	}
+	return out
 }
 
 // ParsePosition decodes position(id, user); supply shares are ignored.
