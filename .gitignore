@@ -40,3 +40,6 @@ __pycache__/
 /results/07-stage2-net/_cache/
 /_to_delete/
 /arb_realistic.csv
+
+# one-command research run logs (attach in chat; not needed in git)
+/results/_runs/
