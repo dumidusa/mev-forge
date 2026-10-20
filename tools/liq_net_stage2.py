@@ -24,15 +24,19 @@ Labels:
              one route per sale (real bots may split across pools -> slightly better than this)
              partial size uses the route that was best for the full size
              loan-token USD price = Stage 1 px_d (stable for USDC, fixed for WETH)
+             a quote that drains a pool counts only the output; unsold rest is ignored (too bad)
 Not priced:  Uniswap V4, PancakeSwap, Balancer, Curve, routes mixing 2 DEXes, CEX exits.
-             -> numbers here are a LOWER bound of what a smart seller can get.
+             -> on the SELL side numbers here are a LOWER bound of what a smart seller can get.
+Bid:         only what the winner paid as gas (priority fee + L1 fee) is subtracted. OEV auction
+             payments (Chainlink SVR on Aave Base) are NOT -> see R2 before trusting Aave net.
 
 Needs:  Python 3.8+, ALCHEMY_KEY (archive eth_call on Base).
 Run:    python3 tools/liq_net_stage2.py --check                 # 1 min: do all quoters answer?
         python3 tools/liq_net_stage2.py --pairs cbXRP/USDC --max-liqs 100   # quick first look (~5 min)
-        python3 tools/liq_net_stage2.py                         # top 5 Base pairs, all liqs >= $25 bonus
+        python3 tools/liq_net_stage2.py                         # top 8 Base pairs, all liqs >= $25 bonus
         (input = Stage 1 liqs.csv, found in results/04-stage1-lending/{base,base_arbitrum,core_base_arbitrum}/)
 Output: results/07-stage2-net/ stage2_report.txt, stage2_liqs.csv, stage2_pairs.csv
+        quote cache results/07-stage2-net/_cache/quotes.tsv (Ctrl-C + rerun = resume; not in git)
 """
 import argparse
 import csv
@@ -40,6 +44,7 @@ import datetime as dt
 import os
 import statistics
 import sys
+import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -80,6 +85,11 @@ VENUE = {v["name"]: v for v in VENUES}
 FRACTIONS = "0.75,0.5,0.25,0.1"
 INPUTS = [os.path.join("results", "04-stage1-lending", d, "liqs.csv")
           for d in ("base", "base_arbitrum", "core_base_arbitrum")]
+NEED_COLS = ["chain", "protocol", "pair", "block", "ts", "tx", "seized", "seized_usd", "repaid_usd", "bonus_usd",
+             "gas_usd", "tok_c", "tok_d", "px_d", "verified"]
+STAGE1_HINT = ("  -> make it (needs ENVIO_API_TOKEN + ALCHEMY_KEY, writes results/04-stage1-lending/base/liqs.csv):\n"
+               "     python3 tools/liq_stage1.py --chains base --days 90 --protocols morpho,aave")
+ARCHIVE_BACK = 3_900_000   # blocks (~90 days at 2 s) for the archive test in --check
 OUT = []
 
 
@@ -206,6 +216,14 @@ def summarize(rows, days, holds):
             mo = row["months"][r["month"]]
             mo[0] += r["bonus_usd"]
             mo[1] += max(r["net_best"] or 0.0, 0.0)
+        # heavy tails: per-liq spread (skipped losers = 0) and concentration in one month / one liq
+        kept = [max(r["net_best"] or 0.0, 0.0) for r in priced]
+        row.update(net_p10=pctl(kept, 10), net_med=pctl(kept, 50), net_p90=pctl(kept, 90),
+                   no_route_bonus_share=(sum(r["bonus_usd"] for r in rs if r["net_full"] is None) / gross_all
+                                         if gross_all else 0.0),
+                   top_month_share=(max(v[1] for v in row["months"].values()) / net_best
+                                    if net_best > 0 and row["months"] else None),
+                   top_liq_share=max(kept) / net_best if net_best > 0 else None)
         for h in holds:
             # compare on the SAME liquidations: sell N blocks later vs sell at once
             both = [r for r in priced if r.get(f"net_hold_{h}") is not None]
@@ -217,12 +235,28 @@ def summarize(rows, days, holds):
 
 
 # ======================================================================== chain access
-class Quoter:
-    """Quotes routes with archive eth_call. Caches answers; counts ok / failed calls per venue."""
+def is_revert(err):
+    """True if an eth_call error means 'the quoter reverted' (no pool / no liquidity on this route).
+    Anything else (pruned state, block not found, bad request) is an RPC problem, not an answer."""
+    return "revert" in str(err).lower()
 
-    def __init__(self, rpc):
-        self.rpc, self.cache = rpc, {}
+
+class Quoter:
+    """Quotes routes with archive eth_call. Caches answers (memory + optional file, so a stopped run
+    resumes without paying the same calls again); counts ok / no answer / RPC errors per venue."""
+
+    def __init__(self, rpc, cache_path=None):
+        self.rpc, self.cache, self.cache_path = rpc, {}, cache_path
         self.ok, self.fail, self.err = defaultdict(int), defaultdict(int), defaultdict(int)
+        self.lock = threading.Lock()
+        self.loaded = 0
+        if cache_path and os.path.exists(cache_path):
+            with open(cache_path) as fh:
+                for line in fh:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) == 4:   # route_id, amount, block, out ('' = no answer)
+                        self.cache[(parts[0], int(parts[1]), int(parts[2]))] = int(parts[3]) if parts[3] else None
+            self.loaded = len(self.cache)
 
     def quote(self, route, amount, block):
         if amount <= 0:
@@ -235,15 +269,26 @@ class Quoter:
         try:
             raw = self.rpc.call("eth_call", [{"to": v["quoter"], "data": encode(route, amount)}, m.hx(block)])
             out = decode_out(route, raw)
-        except m.RPCError:
+        except m.RPCError as e:
+            if not is_revert(e):
+                # e.g. 'missing trie node' (no archive), 'header not found': NOT a "no route" answer
+                with self.lock:
+                    self.err[v["name"]] += 1
+                return None
             out = None   # execution reverted = no pool / not enough liquidity on this route
         except Exception:
             # network / HTTP / too many retries: NOT a "no route" answer -> not cached, counted apart
-            self.err[v["name"]] += 1
+            with self.lock:
+                self.err[v["name"]] += 1
             return None
-        (self.ok if out else self.fail)[v["name"]] += 1
-        self.cache[key] = out or None
-        return self.cache[key]
+        out = out or None
+        with self.lock:
+            (self.ok if out else self.fail)[v["name"]] += 1
+            self.cache[key] = out
+            if self.cache_path:
+                with open(self.cache_path, "a") as fh:
+                    fh.write(f"{key[0]}\t{amount}\t{block}\t{out or ''}\n")
+        return out
 
 
 def direct_routes(tin, tout):
@@ -358,7 +403,7 @@ def load_rows(path, protocols, min_bonus):
 def check(q, latest):
     """Health check like `liqbot doctor`: quote 1,000 USDC -> WETH on every venue and fee tier."""
     say(f"QUOTER CHECK at block {latest:,}: sell 1,000 USDC for WETH on every venue")
-    ok_any = False
+    must = {"univ3": False, "aero-v2": False}   # the two big venues must answer; Slipstream may miss a pool
     for v in VENUES:
         best = None
         for p in v["params"]:
@@ -366,18 +411,60 @@ def check(q, latest):
             if o:
                 best = max(best or 0, o)
         status = "PASS" if best else "FAIL"
-        ok_any |= bool(best)
+        if v["name"] in must:
+            must[v["name"]] = bool(best)
         got = f"{best / 1e18:.5f} WETH" if best else "no answer (wrong address/interface, or no pool)"
         say(f"  {status}  {v['name']:10} {v['quoter']}  {got}")
         say(f"        source: {v['source']}")
+    old = max(latest - ARCHIVE_BACK, 1)
+    o = q.quote(dict(venue="aero-v2", hops=[(USDC, WETH, False)]), 1000 * 10 ** 6, old)
+    errs = sum(q.err.values())
+    say(f"  {'PASS' if o else 'FAIL'}  archive    quote at block {old:,} (~90 days ago): "
+        + (f"{o / 1e18:.5f} WETH" if o else f"no answer ({errs} RPC errors; errors > 0 = the RPC has no archive state)"))
+    ok_all = all(must.values()) and bool(o)
     say("Each PASS venue should show about the same WETH amount. FAIL on one Slipstream deployment can be normal\n"
         "(no WETH/USDC pool there); FAIL on univ3 or aero-v2 means something is wrong -> fix before a full run.")
-    return ok_any
+    return ok_all
+
+
+def check_input(path, protocols, min_bonus):
+    """Is the Stage 1 liqs.csv there, with the columns this script needs and Base rows in it?"""
+    say(f"\nINPUT CHECK: {path}")
+    if not os.path.exists(path):
+        say(f"  FAIL  not found (looked in: {', '.join(INPUTS)})\n{STAGE1_HINT}")
+        return False
+    with open(path, newline="") as fh:
+        have = set(next(csv.reader(fh), []))
+    missing = [c for c in NEED_COLS if c not in have]
+    if missing:
+        say(f"  FAIL  old Stage 1 file: missing columns {missing}\n{STAGE1_HINT}")
+        return False
+    rows, skipped = load_rows(path, protocols, min_bonus)
+    if not rows:
+        say(f"  FAIL  no usable Base rows: {dict(skipped)}\n{STAGE1_HINT}")
+        return False
+    ts = [r["ts"] for r in rows if r["ts"]]
+    days = max((max(ts) - min(ts)) / 86400, 1) if ts else 0
+    by_pair = defaultdict(float)
+    for r in rows:
+        by_pair[(r["protocol"], r["pair"])] += r["bonus_usd"]
+    big = sum(1 for r in rows if not r.get("small"))
+    say(f"  PASS  {len(rows)} Base rows ({big} with bonus >= ${min_bonus:g}), {days:.0f} days, "
+        f"{len(by_pair)} pairs. Biggest gross bonus (whole period):")
+    for (proto, pair), b in sorted(by_pair.items(), key=lambda x: -x[1])[:10]:
+        say(f"        {pair:20} {proto:7} ${b:12,.0f}")
+    if skipped:
+        say("  not used: " + "; ".join(f"{k}: {n}" for k, n in sorted(skipped.items())))
+    return True
 
 
 # ======================================================================== report
 def money(x):
     return "-" if x is None else f"{x:,.0f}"
+
+
+def money2(x):
+    return "-" if x is None else f"{x:,.2f}"
 
 
 def pct_s(x):
@@ -422,6 +509,18 @@ def report(summary, holds, days, q, skipped, small_bonus):
         say(f"\n--- {s['pair']} ({s['protocol']})   priced {s['priced']}/{s['liqs']} liqs   "
             f"gross covered: {pct_s(cover)} of the pair's ${money(s.get('all_bonus'))}/30d   "
             f"losers if sold at once: {s['losers']}   best size < 100%: {s['partial']}")
+        say(f"    net best per liq (losers skipped = $0): p10 ${money2(s.get('net_p10'))}  "
+            f"median ${money2(s.get('net_med'))}  p90 ${money2(s.get('net_p90'))}")
+        flags = []
+        if (s.get("no_route_bonus_share") or 0) > 0.2:
+            flags.append(f"{pct_s(s['no_route_bonus_share'])} of the pair's quoted bonus had NO DEX route -> net/gross "
+                         "covers only the priced part (unpriced net is unknown, not $0)")
+        if (s.get("top_month_share") or 0) > 0.5:
+            flags.append(f"one month = {pct_s(s['top_month_share'])} of net (crash wave, not steady income)")
+        if (s.get("top_liq_share") or 0) > 0.5:
+            flags.append(f"one liquidation = {pct_s(s['top_liq_share'])} of net")
+        for f in flags:
+            say(f"    WARNING: {f}")
         for h in holds:
             say(f"    hold {h} blocks vs sell now: {money(s.get(f'hold_{h}'))} $/30d on {s.get(f'hold_{h}_n', 0)} liqs")
         say(f"    {'month':8} {'gross $':>10} {'net best $':>11} {'kept':>6}")
@@ -449,7 +548,7 @@ def main():
     ap.add_argument("--input", default="",
                     help="Stage 1 liqs.csv with Base rows (default: first found of " + ", ".join(INPUTS) + ")")
     ap.add_argument("--pairs", default="", help="only these pairs, e.g. cbXRP/USDC,WETH/USDC (default: --top)")
-    ap.add_argument("--top", type=int, default=5, help="pairs with the biggest gross bonus")
+    ap.add_argument("--top", type=int, default=8, help="pairs with the biggest gross bonus")
     ap.add_argument("--protocols", default="morpho,aave", help="seized must be the underlying token")
     ap.add_argument("--min-bonus-usd", type=float, default=25, help="smaller liquidations are not quoted")
     ap.add_argument("--max-liqs", type=int, default=0, help="per pair, biggest first (0 = all); for quick runs")
@@ -460,28 +559,34 @@ def main():
     ap.add_argument("--days", type=float, default=0, help="period length (default: from the input timestamps)")
     ap.add_argument("--rps", type=float, default=10)
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--check", action="store_true", help="only test that every quoter answers, then stop")
+    ap.add_argument("--check", action="store_true",
+                    help="only test quoters, archive access and the input file, then stop")
+    ap.add_argument("--no-cache", dest="cache", action="store_false",
+                    help="do not keep quotes in <out-dir>/_cache/quotes.tsv (default: keep, so a stopped run resumes)")
     ap.add_argument("--key", default=os.environ.get("ALCHEMY_KEY"))
     ap.add_argument("--out-dir", default=os.path.join("results", "07-stage2-net"))
     a = ap.parse_args()
     if not a.key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY (archive) or BASE_RPC")
     rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{a.key}", a.rps)
-    q = Quoter(rpc)
-    latest = m.ih(rpc.call("eth_blockNumber", []))
     os.makedirs(a.out_dir, exist_ok=True)
+    cache = os.path.join(a.out_dir, "_cache", "quotes.tsv") if a.cache else None
+    if cache:
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+    q = Quoter(rpc, cache)
+    latest = m.ih(rpc.call("eth_blockNumber", []))
+    a.input = a.input or next((p for p in INPUTS if os.path.exists(p)), INPUTS[0])
+    protocols = {p.strip() for p in a.protocols.split(",") if p.strip()}
 
     if a.check:
         ok = check(q, latest)
+        ok = check_input(a.input, protocols, a.min_bonus_usd) and ok
         with open(os.path.join(a.out_dir, "stage2_check.txt"), "w") as fh:
             fh.write("\n".join(OUT) + "\n")
         sys.exit(0 if ok else 1)
 
-    a.input = a.input or next((p for p in INPUTS if os.path.exists(p)), INPUTS[0])
     if not os.path.exists(a.input):
-        sys.exit(f"{a.input} not found: run tools/liq_stage1.py --chains base --days 90 first (it writes liqs.csv), "
-                 "or pass --input")
-    protocols = {p.strip() for p in a.protocols.split(",") if p.strip()}
+        sys.exit(f"{a.input} not found.\n{STAGE1_HINT}")
     fracs = sorted({Fraction(x.strip()).limit_denominator(1000) for x in a.fractions.split(",") if x.strip()},
                    reverse=True)
     fracs = [f for f in fracs if 0 < f < 1]
@@ -489,7 +594,10 @@ def main():
 
     rows, skipped = load_rows(a.input, protocols, a.min_bonus_usd)
     if not rows:
-        sys.exit("no usable Base rows in the input")
+        sys.exit(f"no usable Base rows in {a.input}: "
+                 + ("; ".join(f"{k}: {n}" for k, n in sorted(skipped.items())) or "no Base rows") + f"\n{STAGE1_HINT}")
+    if q.loaded:
+        say(f"quote cache: {q.loaded:,} answers loaded from {cache} (delete it to re-quote from scratch)")
     ts = [r["ts"] for r in rows if r["ts"]]
     days = a.days or max((max(ts) - min(ts)) / 86400, 1)
 
@@ -570,7 +678,8 @@ def main():
                 out["route"] = names.get(r.get("route", ""), r.get("route", ""))
                 w.writerow(out)
     pcols = ["protocol", "pair", "liqs", "priced", "no_route", "priced_bonus_share", "gross", "net_full", "net_skip",
-             "net_best", "net_ratio", "losers", "partial", "disc_med", "disc_p90"] + [f"hold_{h}" for h in holds]
+             "net_best", "net_ratio", "losers", "partial", "disc_med", "disc_p90", "net_p10", "net_med", "net_p90",
+             "no_route_bonus_share", "top_month_share", "top_liq_share"] + [f"hold_{h}" for h in holds]
     with open(P("stage2_pairs.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=pcols, extrasaction="ignore")
         w.writeheader()

@@ -37,6 +37,7 @@ __pycache__/
 # results: keep READMEs and .txt reports in git, not the (big) CSVs
 /results/**/*.csv
 /results/06-l2-arbitrage/_cache/
+/results/07-stage2-net/_cache/
 /_to_delete/
 /arb_realistic.csv
 

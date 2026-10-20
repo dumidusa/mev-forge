@@ -220,6 +220,49 @@ class TestQuoterErrors(unittest.TestCase):
         self.assertEqual((rpc.n, q.fail["univ3"], q.err["univ3"]), (2, 0, 2))   # not cached, counted apart
 
 
+    def test_non_revert_rpc_error_is_not_a_no_route(self):
+        # no archive state: must NOT be cached as "no pool" (would silently turn liqs into 'no route')
+        rpc = self.RPC(s.m.RPCError("missing trie node 0xabc (path )"))
+        q = s.Quoter(rpc)
+        r = dict(venue="univ3", hops=[(A, L, 500)])
+        self.assertIsNone(q.quote(r, 10, 5))
+        self.assertIsNone(q.quote(r, 10, 5))
+        self.assertEqual((rpc.n, q.fail["univ3"], q.err["univ3"]), (2, 0, 2))
+
+    def test_is_revert(self):
+        self.assertTrue(s.is_revert(s.m.RPCError("{'code': 3, 'message': 'execution reverted'}")))
+        self.assertFalse(s.is_revert(s.m.RPCError("header not found")))
+
+
+class TestDiskCache(unittest.TestCase):
+    class RPC:
+        def __init__(self):
+            self.n = 0
+
+        def call(self, method, params):
+            self.n += 1
+            if params[0]["data"].endswith(f"{500:064x}" + f"{0:064x}"):   # fee 500 pool: answers 777
+                return "0x" + f"{777:064x}" * 4
+            raise s.m.RPCError("execution reverted")
+
+    def test_resume_without_new_calls(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "quotes.tsv")
+            r500 = dict(venue="univ3", hops=[(A, L, 500)])
+            r3000 = dict(venue="univ3", hops=[(A, L, 3000)])
+            rpc1 = self.RPC()
+            q1 = s.Quoter(rpc1, path)
+            self.assertEqual(q1.quote(r500, 10, 5), 777)
+            self.assertIsNone(q1.quote(r3000, 10, 5))     # revert: cached as no answer
+            self.assertEqual(rpc1.n, 2)
+            rpc2 = self.RPC()
+            q2 = s.Quoter(rpc2, path)                     # second run: both answers from the file
+            self.assertEqual(q2.loaded, 2)
+            self.assertEqual(q2.quote(r500, 10, 5), 777)
+            self.assertIsNone(q2.quote(r3000, 10, 5))
+            self.assertEqual(rpc2.n, 0)
+
+
 class TestSummarize(unittest.TestCase):
     def test_totals_by_hand(self):
         base = dict(protocol="morpho", pair="cbXRP/USDC", month="2026-09")
@@ -243,6 +286,21 @@ class TestSummarize(unittest.TestCase):
         self.assertAlmostEqual(x["hold_1800"], 4.0)          # 40.5 - 36.5, same liq only
         self.assertEqual(x["hold_1800_n"], 1)
         self.assertEqual(x["months"]["2026-09"], [254.0, 56.0])
+
+    def test_spread_and_concentration_by_hand(self):
+        base = dict(protocol="morpho", pair="X/USDC", discount=0.05, best_frac=1)
+        rows = [dict(base, month="2026-08", bonus_usd=10.0, net_full=1.0, net_best=1.0),
+                dict(base, month="2026-08", bonus_usd=10.0, net_full=-2.0, net_best=-1.0),   # all sizes lose -> 0
+                dict(base, month="2026-09", bonus_usd=100.0, net_full=60.0, net_best=60.0),
+                dict(base, month="2026-09", bonus_usd=20.0, net_full=None, net_best=None, best_frac=None,
+                     discount=None)]
+        x = s.summarize(rows, days=30, holds=[])[0]
+        # kept per liq (priced) = [1, 0, 60] -> p10 0, median 1, p90 60
+        self.assertEqual((x["net_p10"], x["net_med"], x["net_p90"]), (0.0, 1.0, 60.0))
+        self.assertAlmostEqual(x["net_best"], 61.0)
+        self.assertAlmostEqual(x["top_month_share"], 60.0 / 61.0)   # 2026-09 net
+        self.assertAlmostEqual(x["top_liq_share"], 60.0 / 61.0)
+        self.assertAlmostEqual(x["no_route_bonus_share"], 20.0 / 140.0)
 
     def test_per_30_days_scaling(self):
         rows = [dict(protocol="aave", pair="WETH/USDC", month="m", bonus_usd=90.0, net_full=30.0, net_best=30.0,
@@ -280,6 +338,75 @@ class TestLoad(unittest.TestCase):
         self.assertTrue(got[1]["small"])
         self.assertEqual(skipped["protocol not supported (seized is a share/cToken)"], 1)
         self.assertEqual(skipped["price not verified in Stage 1"], 1)
+
+
+class TestMainOffline(unittest.TestCase):
+    """Whole run with a fake RPC: catches crashes in input / report / CSV code before a long Mac run."""
+    COLS = ["chain", "protocol", "venue", "pair", "block", "ts", "tx", "txi", "bot", "eoa", "to", "borrower",
+            "repaid", "seized", "repaid_usd", "seized_usd", "bonus_usd", "gas_usd", "prio_gwei", "price_src",
+            "tok_c", "px_c", "tok_d", "px_d", "verified", "check"]   # = liq_stage1.py liqs.csv header
+
+    class FakeRPC:
+        calls = 0
+
+        def __init__(self, url, rps):
+            pass
+
+        def call(self, method, params):
+            type(self).calls += 1
+            if method == "eth_blockNumber":
+                return hex(10 ** 6)
+            data = params[0]["data"]
+            if data == "0x313ce567":                 # decimals()
+                return "0x" + f"{6:064x}"
+            if data == "0x95d89b41":                 # symbol() -> reverts, shown as '?'
+                raise s.m.RPCError("execution reverted")
+            if data.startswith(s.SEL_V3_SINGLE) and data[10 + 3 * 64:10 + 4 * 64] == f"{500:064x}":
+                amt = int(data[10 + 2 * 64:10 + 3 * 64], 16)
+                return "0x" + f"{amt * 105 // 100:064x}" + f"{0:064x}" * 3   # 1 coll = 1.05 USDC
+            raise s.m.RPCError("execution reverted")
+
+    def run_main(self, d, argv):
+        old = (sys.argv, s.m.RPC, list(s.OUT))
+        sys.argv = ["liq_net_stage2.py"] + argv
+        s.m.RPC = self.FakeRPC
+        s.OUT.clear()
+        try:
+            s.main()
+        except SystemExit as e:
+            return e.code
+        finally:
+            sys.argv, s.m.RPC = old[0], old[1]
+            s.OUT[:] = old[2]
+        return 0
+
+    def test_full_run_and_check(self):
+        os.environ.setdefault("BASE_RPC", "http://fake")
+        with tempfile.TemporaryDirectory() as d:
+            inp = os.path.join(d, "liqs.csv")
+            with open(inp, "w", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=self.COLS)
+                w.writeheader()
+                for i in range(5):
+                    # seized 1,000 coll (6 dec) at oracle $1.10 = $1,100; repaid $1,000 -> bonus $100
+                    w.writerow(dict(chain="base", protocol="morpho", pair="X/USDC", block=900_000 + i,
+                                    ts=1759276800 + i * 86400 * 10, tx=f"0x{i}", bot="0xb", seized=1000 * E6,
+                                    seized_usd=1100, repaid_usd=1000, bonus_usd=100, gas_usd=0.5,
+                                    tok_c=A, tok_d=L, px_d=1.0, verified="True", check="ok"))
+            out = os.path.join(d, "out")
+            self.assertEqual(self.run_main(d, ["--input", inp, "--out-dir", out, "--hold-blocks", "50"]), 0)
+            with open(os.path.join(out, "stage2_pairs.csv")) as fh:
+                pair = list(csv.DictReader(fh))[0]
+            # sell 1,000 -> 1,050 USDC: net = 1,050 - 1,000 - 0.5 = 49.5 per liq (hand math); 5 liqs over 40 days
+            self.assertAlmostEqual(float(pair["net_best"]), 5 * 49.5 * 30 / 40)
+            self.assertAlmostEqual(float(pair["net_ratio"]), 49.5 / 100)
+            self.assertTrue(os.path.exists(os.path.join(out, "stage2_report.txt")))
+            self.assertTrue(os.path.exists(os.path.join(out, "_cache", "quotes.tsv")))
+            # --check with the same fake: univ3 answers, aero-v2 does not -> exit code 1, input PASS
+            self.assertEqual(self.run_main(d, ["--input", inp, "--out-dir", out, "--check"]), 1)
+            with open(os.path.join(out, "stage2_check.txt")) as fh:
+                txt = fh.read()
+            self.assertIn("PASS  5 Base rows", txt)
 
 
 if __name__ == "__main__":
