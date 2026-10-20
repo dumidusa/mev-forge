@@ -31,6 +31,7 @@ contract ReplayMorphoTest is Test {
         string market;
         uint256 bonusUsd100; // GROSS bonus in cents
         bytes[] routes;
+        bytes32[] pre; // price-update txs of the same block before the winner (run first)
     }
 
     struct Result {
@@ -75,6 +76,8 @@ contract ReplayMorphoTest is Test {
                 // (Base block time 2 s until Denim, Base docs; these blocks are all before it)
                 vm.roll(c.block_);
                 vm.warp(block.timestamp + 2);
+                // the Chainlink update(s) the winner reacted to, then us = what a validity tx does (W3.5)
+                for (uint256 j; j < c.pre.length; ++j) vm.transact(c.pre[j]);
                 (forkedTx, base) = (c.tx, vm.snapshotState());
             } else {
                 vm.revertToState(base);
@@ -124,6 +127,7 @@ contract ReplayMorphoTest is Test {
         c.market = vm.parseJsonString(js, string.concat(k, ".market"));
         c.bonusUsd100 = vm.parseJsonUint(js, string.concat(k, ".bonusCents"));
         c.routes = vm.parseJsonBytesArray(js, string.concat(k, ".routes"));
+        c.pre = vm.parseJsonBytes32Array(js, string.concat(k, ".pre"));
     }
 
     /// Try every route at the pre-winner state and keep the best. Every account an attempt touched is made

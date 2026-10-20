@@ -22,6 +22,7 @@ class TestReplayCases(unittest.TestCase):
         except ImportError:
             self.skipTest("pycryptodome not installed (pip install pycryptodome)")
         for sig, want in [("Liquidate(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)", w.TOPIC_LIQUIDATE),
+                          ("AnswerUpdated(int256,uint256,uint256)", w.TOPIC_ANSWER_UPDATED),
                           ("idToMarketParams(bytes32)", w.SEL_ID_TO_PARAMS), ("factory()", w.SEL_FACTORY),
                           ("getPool(address,address,uint24)", w.SEL_GETPOOL_FEE),
                           ("getPool(address,address,int24)", w.SEL_GETPOOL_TICK),
@@ -46,6 +47,12 @@ class TestReplayCases(unittest.TestCase):
         self.assertEqual(w.hop_hex(pool, tok, False), "aa" * 20 + "00" + "02" * 20)   # CL pool
         self.assertEqual(w.hop_hex(pool, tok, True), "aa" * 20 + "02" + "02" * 20)    # Aerodrome V2
         self.assertEqual(len(w.hop_hex(pool, tok, True)), 41 * 2)
+
+    def test_pre_updates_only_before_winner_in_order(self):
+        lg = lambda txi, h, topic=None: dict(topics=[topic or w.TOPIC_ANSWER_UPDATED], transactionIndex=hex(txi),
+                                              logIndex=hex(txi), transactionHash=h)
+        logs = [lg(30, "0xC"), lg(5, "0xA"), lg(5, "0xA"), lg(9, "0xb", "0x" + "11" * 32), lg(12, "0xB"), lg(40, "0xD")]
+        self.assertEqual(w.pre_updates(logs, 31), ["0xa", "0xb", "0xc"])
 
     def test_pick_biggest_one_per_tx(self):
         rows = [dict(tx="0x1", bonus_usd="10"), dict(tx="0x2", bonus_usd="500"), dict(tx="0x2", bonus_usd="400"),

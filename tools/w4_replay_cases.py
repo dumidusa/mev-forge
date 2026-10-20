@@ -28,6 +28,7 @@ import liq_net_stage2 as s2  # noqa: E402
 MORPHO = "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb"   # config/base.json contracts.morpho_blue
 # keccak-verified (pycryptodome, 2026-10-20; pinned in test_w4_replay_cases.py)
 TOPIC_LIQUIDATE = "0xa4946ede45d0c6f06a0f5ce92c9ad3b4751452d2fe0e25010783bcab57a67e41"
+TOPIC_ANSWER_UPDATED = "0x0559884fd3a460db3073b7fc896cc77986f16e378210ded43186175bf646fc5f"  # AnswerUpdated(int256,uint256,uint256)
 SEL_ID_TO_PARAMS = "0x2c3c9157"   # idToMarketParams(bytes32)
 SEL_FACTORY = "0xc45a0155"        # factory()                       Uniswap / Slipstream QuoterV2
 SEL_GETPOOL_FEE = "0x1698ee82"    # getPool(address,address,uint24)  UniswapV3Factory
@@ -48,6 +49,18 @@ def parse_liquidations(receipt):
         out.append(dict(id=lg["topics"][1].lower(), borrower=m.addr_from_topic(lg["topics"][3]),
                         caller=m.addr_from_topic(lg["topics"][2]), repaid=w[0], seized=w[2], badDebt=w[3],
                         logIndex=m.ih(lg["logIndex"]), liqsInTx=len(logs)))
+    return out
+
+
+def pre_updates(logs, before_txi):
+    """Tx hashes of the Chainlink price updates in the winner's block BEFORE the winner, in block order:
+    the fork test runs them first (fork at block - 1 + these = the price the winner saw)."""
+    out = []
+    for lg in sorted(logs, key=lambda l: (m.ih(l["transactionIndex"]), m.ih(l["logIndex"]))):
+        if lg["topics"] and lg["topics"][0].lower() == TOPIC_ANSWER_UPDATED and m.ih(lg["transactionIndex"]) < before_txi:
+            h = lg["transactionHash"].lower()
+            if h not in out:
+                out.append(h)
     return out
 
 
@@ -133,6 +146,8 @@ def main():
     for r in rows:
         rc = rpc.call("eth_getTransactionReceipt", [r["tx"]])
         block = m.ih(rc["blockNumber"])
+        blogs = rpc.call("eth_getLogs", [{"fromBlock": m.hx(block), "toBlock": m.hx(block), "topics": [TOPIC_ANSWER_UPDATED]}])
+        pre = pre_updates(blogs, m.ih(rc["transactionIndex"]))
         for lq in parse_liquidations(rc):
             raw = rpc.call("eth_call", [{"to": MORPHO, "data": SEL_ID_TO_PARAMS + lq["id"][2:]}, m.hx(block - 1)])
             loan, coll = "0x" + raw[2:66][-40:], "0x" + raw[66:130][-40:]
@@ -145,9 +160,9 @@ def main():
                               repaid=str(lq["repaid"]), badDebt=str(lq["badDebt"]),
                               winnerGas=m.ih(rc["gasUsed"]) // lq["liqsInTx"], liqsInTx=lq["liqsInTx"],
                               bonusCents=int(round(float(r.get("bonus_usd") or 0) * 100)), market=r.get("market", ""),
-                              routes=hexes))
+                              routes=hexes, pre=pre))
             print(f"  {r['tx'][:12]} block {block} {r.get('market', '')}: seized {lq['seized']} repaid {lq['repaid']}"
-                  f" · {len(hexes)} routes")
+                  f" · {len(hexes)} routes · {len(pre)} price updates before it in the block")
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w") as fh:
         json.dump(dict(source=a.liqs, n=len(cases), cases=cases), fh, indent=1)
