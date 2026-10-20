@@ -18,7 +18,9 @@ func usage() {
   liqbot heads [--duration 2m] [--poll 100ms] [--quiet]
       follow new blocks (websocket + polling), handle reorgs/gaps, measure which is faster
   liqbot positions [--protocols morpho,aave] [--duration 10m] [--drift 1m] [--sample 200] [--aave-sample 100]
-      every Morpho + Aave borrower: discover, exact snapshot, follow live, drift-check against chain`)
+      every Morpho + Aave borrower: discover, exact snapshot, follow live, drift-check against chain
+  liqbot oracles [--duration 30m] [--drift 1m] [--aave] [--top 15] [--quiet]
+      price of every Morpho market with debt (+ Aave assets): load, follow AnswerUpdated live, prove == price()`)
 	os.Exit(2)
 }
 
@@ -33,6 +35,8 @@ func main() {
 		os.Exit(cmdHeads(os.Args[2:]))
 	case "positions":
 		os.Exit(cmdPositions(os.Args[2:]))
+	case "oracles":
+		os.Exit(cmdOracles(os.Args[2:]))
 	default:
 		usage()
 	}

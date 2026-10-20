@@ -40,9 +40,9 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.
 
-## Week 2 — detect liquidatable positions live (log only, no tx) ⬜
+## Week 2 — detect liquidatable positions live (log only, no tx) 🟡
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
-- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory
+- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`)
 - [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan)
 - [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)}
 - [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors
