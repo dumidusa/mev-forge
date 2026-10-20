@@ -60,8 +60,18 @@ contract ReplayMorphoTest is Test {
         uint256[] memory ours = new uint256[](t.n);
         uint256[] memory theirs = new uint256[](t.n);
         console.log("case | market | GROSS bonus $ | our profit (loan units) | our gas (tx est.) | winner gas | route");
+        bytes32 forkedTx;
+        uint256 base;
         for (uint256 i; i < t.n; ++i) {
             Case memory c = _case(js, i);
+            // one fork per tx: several cases of the same tx (a bot liquidating many borrowers at once) reuse it
+            if (c.tx != forkedTx) {
+                vm.createSelectFork("base", c.tx);
+                (forkedTx, base) = (c.tx, vm.snapshotState());
+            } else {
+                vm.revertToState(base);
+                base = vm.snapshotState();
+            }
             Result memory r = _replay(c);
             if (!r.done) {
                 console.log(string.concat(vm.toString(i), " | ", c.market, " | FAILED on every route"));
@@ -109,7 +119,6 @@ contract ReplayMorphoTest is Test {
     /// COLD again (vm.cool) before the best route is run once more for the gas number, so it is measured
     /// like a real tx (EIP-2929 cold reads), with only one fork per case.
     function _replay(Case memory c) internal returns (Result memory r) {
-        vm.createSelectFork("base", c.tx);
         (Liquidator liq, MarketParams memory mp) = _setup(c);
         for (uint256 i; i < c.routes.length; ++i) {
             uint256 snap = vm.snapshotState();
