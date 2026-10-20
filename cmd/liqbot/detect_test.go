@@ -14,6 +14,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/morphosync"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/oraclesync"
+	"github.com/dumidu/mev-sim/internal/pricecheck"
 	"github.com/dumidu/mev-sim/internal/protocols/aave"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/holiman/uint256"
@@ -93,7 +94,12 @@ func TestDetectorSeenAndSameBlock(t *testing.T) {
 	}
 	idx := liq.NewIndex()
 	idx.Rebuild(s)
-	d := &detector{ms: ms, osy: osy, idx: idx, meta: map[oracle.Addr]tokenMeta{}, morphoAddr: morphoA, out: out, logs: logs,
+	// tokens: loan 0x..01 (USDC, 6 dec), collateral 0x..02 (18 dec); DefiLlama agrees with the oracle (3500)
+	m.Params.LoanToken[19], m.Params.CollateralToken[19] = 1, 2
+	meta := map[oracle.Addr]tokenMeta{oracle.Addr(m.Params.LoanToken): {"USDC", 6, true}, oracle.Addr(m.Params.CollateralToken): {"WETH", 18, true}}
+	llama := map[oracle.Addr]pricecheck.Price{oracle.Addr(m.Params.LoanToken): {USD: 1}, oracle.Addr(m.Params.CollateralToken): {USD: 3500}}
+	d := &detector{ms: ms, osy: osy, idx: idx, meta: meta, llama: llama, stuck: map[morpho.PosKey]bool{}, aStuck: map[aave.Addr]bool{},
+		morphoAddr: morphoA, out: out, logs: logs,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](300), aTr: liq.NewTracker[aave.Addr, aaveHit](300),
 		quiet: true, classes: map[string]int{}, firstLive: 100}
 
@@ -143,6 +149,12 @@ func TestDetectorSeenAndSameBlock(t *testing.T) {
 	b, _ := os.ReadFile(dir + "/detect_test_liquidations.csv")
 	if !strings.Contains(string(b), ClsSeen) || !strings.Contains(string(b), ClsSameBlock) {
 		t.Errorf("liquidations.csv:\n%s", b)
+	}
+	// B1: the same market with DefiLlama at $2000 (oracle says 3500: 75% off) is UNVERIFIED
+	d.llama[oracle.Addr(m.Params.CollateralToken)] = pricecheck.Price{USD: 2000}
+	d.verdicts = nil
+	if v := d.verdict(id, m); v.OK || !strings.Contains(v.Reason, "off") {
+		t.Errorf("mock market must be UNVERIFIED: %+v", v)
 	}
 }
 

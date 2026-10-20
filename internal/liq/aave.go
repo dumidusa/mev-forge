@@ -83,6 +83,25 @@ func EstimateAave(s *aave.State, now uint64, emodes map[uint8]EMode, price func(
 	return out, checked, time.Since(t0)
 }
 
+// EstimateAaveUsers is EstimateAave for a given list of users only (C3: the
+// accounts touched since the last full pass, when no Aave price moved).
+func EstimateAaveUsers(s *aave.State, users map[aave.Addr]bool, now uint64, emodes map[uint8]EMode, price func(aave.Addr) (float64, bool), out []AaveEst) ([]AaveEst, int, time.Duration) {
+	t0 := time.Now()
+	checked := 0
+	for addr := range users {
+		u := s.Users[addr]
+		if u == nil || !u.Borrowing() {
+			continue
+		}
+		checked++
+		e, ok := estimateUser(s, addr, u, now, emodes, price)
+		if ok && e.HF < 1+AaveMargin {
+			out = append(out, e)
+		}
+	}
+	return out, checked, time.Since(t0)
+}
+
 func estimateUser(s *aave.State, addr aave.Addr, u *aave.User, now uint64, emodes map[uint8]EMode, price func(aave.Addr) (float64, bool)) (AaveEst, bool) {
 	e := AaveEst{User: addr}
 	em, hasEM := emodes[u.EMode]

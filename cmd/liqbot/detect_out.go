@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/hex"
@@ -135,6 +136,7 @@ type netWorker struct {
 	Dropped   atomic.Int64
 	Positive  atomic.Int64
 	stopped   chan struct{} // closed when run returns
+	gasObs    atomic.Uint64 // B5: median gasUsed of real winning liquidation txs (0 = none yet -> gasUsed ASSUMED)
 }
 
 // selector of getL1FeeUpperBound(uint256) (OP Stack Fjord GasPriceOracle),
@@ -196,7 +198,11 @@ func (w *netWorker) quote(ctx context.Context, j netJob) error {
 	}
 	// gas: L2 = gasUsed (ASSUMED) x block base fee (OBSERVED), priority fee 0
 	// (the bid is R5/R6); L1 data fee from the chain's GasPriceOracle.
-	gasWei := float64(w.gasUsed) * float64(j.block.BaseFee)
+	gasUsed, gasLabel := w.gasUsed, "gas size ASSUMED"
+	if g := w.gasObs.Load(); g > 0 {
+		gasUsed, gasLabel = g, "gas = winners' median OBSERVED"
+	}
+	gasWei := float64(gasUsed) * float64(j.block.BaseFee)
 	if w.gasOracle != "" {
 		size := uint256.NewInt(w.txBytes).Bytes32()
 		data := append(append([]byte{}, selL1FeeUpperBound...), size[:]...)
@@ -226,10 +232,10 @@ func (w *netWorker) quote(ctx context.Context, j netJob) error {
 		unit = "loan units"
 	}
 	full0 := j.sizes[0]
-	w.out.Printf("NET    %-18s %s: best %d%%: sell %s %s -> %s via %s · NET %s (100%%: %s) · GROSS %s · gas %s  [quotes OBSERVED at block %d, gas size ASSUMED, %s, %s]\n",
+	w.out.Printf("NET    %-18s %s: best %d%%: sell %s %s -> %s via %s · NET %s (100%%: %s) · GROSS %s · gas %s  [quotes OBSERVED at block %d, %s, %s, %s]\n",
 		j.label, j.key, s.Bps/100, f6(amount(&s.Seized, j.collDec)), j.collSym, f6(amount(s.Out, j.loanDec)), best[b].Route.Label(j.sym),
 		usd(s.NetUSD, true), usd(full0.NetUSD, full0.Out != nil), usd(j.grossUSD, !math.IsNaN(j.grossUSD)), usd(gasUSD, true),
-		j.block.Number, unit, ms(time.Since(t0)))
+		j.block.Number, gasLabel, unit, ms(time.Since(t0)))
 	w.out.Row("net", j.key, fmt.Sprint(j.block.Number), j.label, fmt.Sprint(s.Bps), s.Seized.Dec(), s.Repaid.Dec(), s.Out.Dec(),
 		fmt.Sprintf("%.4f", s.NetUSD), fmt.Sprintf("%.4f", full0.NetUSD), best[b].Route.Key())
 	return nil
@@ -245,6 +251,8 @@ const (
 	ClsUnexplained = "UNEXPLAINED" // our math says healthy even after the block: investigate (price, interest, rule)
 	ClsEarly       = "EARLY"       // before our first live check: not counted
 	ClsUntracked   = "UNTRACKED"   // position or oracle not in our state
+	ClsStuck       = "STUCK"       // was already unhealthy when we started (finally taken): not counted
+	ClsUnverified  = "UNVERIFIED"  // market's oracle does not match DefiLlama (mock / broken): not counted
 )
 
 type morphoLiq struct {
@@ -320,4 +328,30 @@ func readMeta(ctx context.Context, read func(context.Context, []multicall.Call, 
 		into[t] = m
 	}
 	return nil
+}
+
+// ---- W2.7 / B3: is a feed of ours updated by an SVR auction now? --------
+
+// Chainlink update tx selectors (pycryptodome, same as tools/market_oracle_check.py).
+var (
+	selTransmit          = []byte{0xb1, 0xdc, 0x65, 0xa4} // transmit(bytes32[3],bytes,bytes32[],bytes32[],bytes32): normal push
+	selTransmitSecondary = []byte{0xba, 0x0c, 0xb2, 0x9e} // transmitSecondary(...): Chainlink SVR (OEV auction)
+	selForward           = []byte{0x6f, 0xad, 0xcf, 0x72} // forward(address,bytes): AuthorizedForwarder wrapper
+)
+
+// updateKind names how an oracle update tx was sent, from its calldata
+// (unwraps one forward(address to, bytes data)).
+func updateKind(input []byte) string {
+	if len(input) >= 4 && bytes.Equal(input[:4], selForward) && len(input) >= 4+32*3+4 {
+		input = input[4+32*3:] // to, offset, length, then the inner call
+	}
+	switch {
+	case len(input) < 4:
+		return "other"
+	case bytes.Equal(input[:4], selTransmit):
+		return "transmit"
+	case bytes.Equal(input[:4], selTransmitSecondary):
+		return "transmitSecondary"
+	}
+	return "other"
 }

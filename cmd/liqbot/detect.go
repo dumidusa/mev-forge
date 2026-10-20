@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/multicall"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/oraclesync"
+	"github.com/dumidu/mev-sim/internal/pricecheck"
 	"github.com/dumidu/mev-sim/internal/protocols/aave"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/holiman/uint256"
@@ -60,12 +63,24 @@ func cmdDetect(args []string) int {
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
 	quiet := fs.Bool("quiet", false, "do not print PRICE lines (feed updates)")
+	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
+	llamaEvery := fs.Duration("llama-refresh", 30*time.Minute, "how often to re-check oracle prices against DefiLlama")
+	cpuProf := fs.String("cpuprofile", "", "write a CPU profile here (go tool pprof bin/liqbot <file>)")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
+	}
+	if *cpuProf != "" { // C5: profile, don't guess
+		f, err := os.Create(*cpuProf)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		pprof.StartCPUProfile(f)
+		defer func() { pprof.StopCPUProfile(); f.Close() }()
 	}
 	if *cachePath == "" {
 		*cachePath = filepath.Join("data", "morpho_"+cfg.Chain+"_discovery.json")
@@ -226,6 +241,27 @@ func cmdDetect(args []string) int {
 		return fail("token metadata", err)
 	}
 
+	llama := map[oracle.Addr]pricecheck.Price{}
+	llc := pricecheck.New(cfg.Chain)
+	llamaTokens := append(append([]oracle.Addr{}, toks...), oracle.Addr(mustAddr(cfg.Addr("weth"))))
+	fetchLlama := func(c context.Context) (map[oracle.Addr]pricecheck.Price, error) {
+		ts := make([]pricecheck.Addr, len(llamaTokens))
+		for i, t := range llamaTokens {
+			ts[i] = pricecheck.Addr(t)
+		}
+		c, cancel := context.WithTimeout(c, 30*time.Second)
+		defer cancel()
+		ps, err := llc.Current(c, ts)
+		out := map[oracle.Addr]pricecheck.Price{}
+		for a, p := range ps {
+			out[oracle.Addr(a)] = p
+		}
+		return out, err
+	}
+	if llama, err = fetchLlama(ctx); err != nil {
+		logf("      DefiLlama prices: %v (markets stay UNVERIFIED until the next refresh)", err)
+	}
+
 	idx := liq.NewIndex()
 	idx.Rebuild(msy.S)
 	fmt.Printf("index     %d borrowers sorted by borrowShares/collateral in %d markets (W2.2)\n", idx.Len(), len(msy.S.Markets))
@@ -262,7 +298,43 @@ func cmdDetect(args []string) int {
 	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
-		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64)}
+		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64),
+		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
+		aStuck: map[aave.Addr]bool{}, minGross: *minGross,
+		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
+		gasCh: make(chan uint64, 64), rateCh: make(chan map[morpho.ID]uint256.Int, 1)}
+	nOK, nBad, reasons := 0, 0, map[string]int{}
+	for _, r := range refs {
+		if v := d.verdict(r.ID, msy.S.Markets[r.ID]); v.OK {
+			nOK++
+		} else {
+			nBad++
+			why := v.Reason
+			if i := strings.Index(why, " ("); i > 0 && strings.Contains(why, "off") {
+				why = "oracle price far from DefiLlama"
+			}
+			reasons[why]++
+		}
+	}
+	fmt.Printf("prices    %d tokens on DefiLlama · markets with debt: %d verified (oracle within 25%%), %d UNVERIFIED %v (hits there are not shown, no NET)\n",
+		len(llama), nOK, nBad, reasons)
+	go func() { // B1: refresh the DefiLlama check in the background
+		t := time.NewTicker(*llamaEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if ps, err := fetchLlama(ctx); err == nil && len(ps) > 0 {
+					select {
+					case d.llamaCh <- ps:
+					default:
+					}
+				}
+			}
+		}
+	}()
 
 	// ---- 5. follow live
 	if *dur > 0 {
@@ -270,6 +342,7 @@ func cmdDetect(args []string) int {
 		ctx, cancel = context.WithTimeout(ctx, *dur)
 		defer cancel()
 	}
+	d.ctx = ctx
 	const keepBlocks = 4096
 	tracker := chain.NewTracker(keepBlocks, func(c context.Context, hash string) (chain.Header, error) {
 		c, cancel := context.WithTimeout(c, 3*time.Second)
@@ -294,6 +367,17 @@ func cmdDetect(args []string) int {
 		err   error
 	}
 	driftCh := make(chan driftOut, 1)
+	type posDrift struct {
+		block      uint64
+		mN, aN     int
+		mBad       []morphosync.Mismatch
+		mErr, aErr error
+		aRes       aavesync.DriftResult
+		ranA       bool
+	}
+	posDriftCh := make(chan posDrift, 1)
+	posDriftBusy := false
+	var pDriftM, pDriftMBad, pDriftA, pDriftABad, rateRefreshes int
 	driftBusy := false
 	var dOracles, dBad int
 	driftT := time.NewTicker(*driftEvery)
@@ -370,7 +454,64 @@ loop:
 			}
 		case c := <-d.aaveCls:
 			d.recordAaveClass(c)
+		case g := <-d.gasCh:
+			d.recordGas(g)
+		case rs := <-d.rateCh:
+			for id, r := range rs {
+				if m := msy.S.Markets[id]; m != nil {
+					m.PrevBorrowRate = r
+				}
+			}
+			rateRefreshes++
+		case r := <-posDriftCh:
+			posDriftBusy = false
+			if r.mErr == nil {
+				pDriftM += r.mN
+				pDriftMBad += len(r.mBad)
+				for i, m := range r.mBad {
+					if i < 3 {
+						out.Printf("DRIFT  morpho position at block %d: %s ours %s, chain %s\n", r.block, m.What, m.Ours, m.Want)
+					}
+				}
+			}
+			if r.aErr == nil && r.ranA {
+				pDriftA += r.aN
+				pDriftABad += len(r.aRes.Bad)
+				for i, m := range r.aRes.Bad {
+					if i < 3 {
+						out.Printf("DRIFT  aave account at block %d: %s ours %s, chain %s\n", r.block, m.What, m.Ours, m.Want)
+					}
+				}
+			}
+		case k := <-d.kindCh:
+			d.recordKind(k, tracker.Tip().Number)
+		case ps := <-d.llamaCh:
+			d.llama, d.verdicts = ps, nil // verdicts are recomputed on demand
 		case <-driftT.C:
+			if caughtUp && !posDriftBusy { // B7: positions drift-checked here too (same jobs as `positions`)
+				posDriftBusy = true
+				tip := tracker.Tip()
+				mJob := msy.PrepareDrift(driftSample(msy, 200), tip.Hash)
+				var aJob *aavesync.DriftJob
+				if as != nil {
+					aJob = as.PrepareDrift(aaveSample(as, 100), tip.Hash)
+				}
+				d.refreshRates(ctx, tip.Hash)
+				go func() {
+					c, cancel := context.WithTimeout(ctx, 60*time.Second)
+					defer cancel()
+					r := posDrift{block: tip.Number, mN: mJob.Keys()}
+					r.mBad, r.mErr = mJob.Run(c)
+					if aJob != nil {
+						r.ranA, r.aN = true, aJob.Users()
+						r.aRes, r.aErr = aJob.Run(c)
+					}
+					select {
+					case posDriftCh <- r:
+					case <-ctx.Done():
+					}
+				}()
+			}
 			if driftBusy || !caughtUp {
 				continue
 			}
@@ -438,12 +579,23 @@ loop:
 		fmt.Fprintf(w, "%-34s quoted %d (NET > 0: %d), failed %d, dropped %d\n", "NET (DEX quotes)",
 			nw.Done.Load(), nw.Positive.Load(), nw.Failed.Load(), nw.Dropped.Load())
 	}
+	fmt.Fprintf(w, "%-34s %d Morpho + %d Aave positions were unhealthy when we started (nobody liquidates them) · %d hits in UNVERIFIED markets · %d dust hits (< $%.0f GROSS): counted, not shown\n",
+		"not shown", len(d.stuck), len(d.aStuck), d.nUnverified, d.nDust, d.minGross)
 	fmt.Fprintf(w, "%-34s %s\n", "real liquidations (W2.6)", d.classLine())
 	fmt.Fprintf(w, "%-34s %d (new markets %d)\n", "alerts (W2.5 + W2.7)", d.alerts, d.newMarkets)
+	fmt.Fprintf(w, "%-34s %v (transmitSecondary = SVR auction; OBSERVED)\n", "how our feeds were updated", d.kinds)
 	if d.as != nil {
-		fmt.Fprintf(w, "%-34s %d blocks where the exact Aave check failed (RPC)\n", "aave exact check", d.aaveExactFail)
+		fmt.Fprintf(w, "%-34s %d blocks where the exact Aave check failed (RPC); passes: %d full (price moved / every 30 blocks), %d touched-only\n",
+			"aave check", d.aaveExactFail, d.aaveFull, d.aavePartial)
 	}
 	fmt.Fprintf(w, "%-34s %d oracle prices checked, %d mismatches (OBSERVED)\n", "oracle drift", dOracles, dBad)
+	fmt.Fprintf(w, "%-34s morpho %d checked, %d mismatches · aave %d checked, %d mismatches (OBSERVED)\n", "position drift", pDriftM, pDriftMBad, pDriftA, pDriftABad)
+	fmt.Fprintf(w, "%-34s %d refreshes of every IRM borrowRateView (interest between them: ESTIMATED)\n", "borrow rates", rateRefreshes)
+	if g := d.gasSamples; len(g) > 0 {
+		s := append([]uint64(nil), g...)
+		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+		fmt.Fprintf(w, "%-34s median %d gas over %d real liquidation txs (OBSERVED; NET uses it from 5 on)\n", "winners' gas", s[len(s)/2], len(s))
+	}
 	if len(st.total) > 0 {
 		st.print(w)
 		fmt.Fprintf(w, "%-34s avg per block: %.0f markets, %.1f survivors -> %.2f unhealthy (morpho); %.0f aave borrowers -> %.1f candidates -> %.2f exact calls\n",
@@ -464,6 +616,7 @@ loop:
 		{"caught up with the head", caughtUp, fmt.Sprint(caughtUp)},
 		{"seen -> decided p95 < 1 s", len(st.total) > 0 && p95 < time.Second, ms(p95)},
 		{"oracle prices exact", dOracles > 0 && dBad == 0, fmt.Sprintf("%d / %d", dBad, dOracles)},
+		{"positions exact (drift = 0)", pDriftM > 0 && pDriftMBad == 0 && pDriftABad == 0, fmt.Sprintf("morpho %d / %d, aave %d / %d", pDriftMBad, pDriftM, pDriftABad, pDriftA)},
 		{"no MISSED liquidation", d.classes[ClsMissed] == 0, fmt.Sprint(d.classes[ClsMissed])},
 		{"no UNEXPLAINED liquidation", d.classes[ClsUnexplained] == 0, fmt.Sprint(d.classes[ClsUnexplained])},
 	}
@@ -546,6 +699,35 @@ type detector struct {
 	aaveExactFail      int
 	hits               []liq.MorphoHit
 	est                []liq.AaveEst
+
+	// B1/B2/B8: DefiLlama check (mock tokens), stuck and dust positions
+	llama       map[oracle.Addr]pricecheck.Price
+	verdicts    map[morpho.ID]pricecheck.Verdict
+	llamaCh     chan map[oracle.Addr]pricecheck.Price
+	stuck       map[morpho.PosKey]bool // unhealthy already when we started: nobody wants them
+	aStuck      map[aave.Addr]bool
+	minGross    float64
+	nUnverified int // NEW hits in markets whose oracle does not match DefiLlama (not shown, no NET)
+	nDust       int // NEW hits below minGross (not shown, no NET)
+
+	// B3: how each oracle update of our feeds was sent (SVR = auction, not a speed race)
+	kindCh     chan [2]string // {aggregator, kind}
+	kindSeen   map[string]bool
+	kinds      map[string]int
+	svrAlerted map[string]bool
+
+	// B5: winners' real gas; B4: borrow-rate refresh; B7: position drift inside detect
+	ctx        context.Context // the run's context (background jobs stop with it)
+	gasCh      chan uint64
+	gasSamples []uint64
+	rateCh     chan map[morpho.ID]uint256.Int
+
+	// C3: Aave full pass only when a price moved (or every aaveFullEvery blocks); else touched accounts only
+	aaveDirty    map[aave.Addr]bool
+	aaveMoved    bool
+	aaveLastFull uint64
+	aaveFull     int // full passes
+	aavePartial  int // touched-only passes
 }
 
 func (d *detector) alert(kind string, block uint64, what string) {
@@ -573,6 +755,41 @@ func (d *detector) aaveUSD(a [20]byte) float64 {
 		return math.NaN()
 	}
 	return liq.Float(p) / liq.Float(&d.osy.AaveUnit)
+}
+
+// usdOf is a token's USD price: DefiLlama first (B8), the AaveOracle as a
+// fallback (ESTIMATED either way). NaN = unknown.
+func (d *detector) usdOf(a [20]byte) float64 {
+	if p, ok := d.llama[oracle.Addr(a)]; ok {
+		return p.USD
+	}
+	return d.aaveUSD(a)
+}
+
+// verdict checks a market's oracle against DefiLlama (B1; cached until the
+// next price refresh). Unknown token decimals or no price = not verified.
+func (d *detector) verdict(id morpho.ID, m *morpho.Market) pricecheck.Verdict {
+	if v, ok := d.verdicts[id]; ok {
+		return v
+	}
+	if d.verdicts == nil {
+		d.verdicts = map[morpho.ID]pricecheck.Verdict{}
+	}
+	coll, loan := d.meta[oracle.Addr(m.Params.CollateralToken)], d.meta[oracle.Addr(m.Params.LoanToken)]
+	o := d.osy.Markets[id]
+	v := pricecheck.Verdict{Reason: "no oracle price / token decimals"}
+	if o != nil && o.OK && coll.ok && loan.ok {
+		cp, okC := d.llama[oracle.Addr(m.Params.CollateralToken)]
+		lp, okL := d.llama[oracle.Addr(m.Params.LoanToken)]
+		v = pricecheck.Check(priceFloat(&o.Price, coll, loan), cp, lp, okC, okL)
+	}
+	d.verdicts[id] = v
+	return v
+}
+
+// priceFloat is price() as loan tokens per 1 collateral token (display / checks only).
+func priceFloat(p *uint256.Int, coll, loan tokenMeta) float64 {
+	return liq.Float(p) / 1e36 * math.Pow10(int(coll.decimals)-int(loan.decimals))
 }
 
 // applyBlock brings positions and prices to the end of block b, and handles
@@ -627,6 +844,7 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 		}
 	}
 	d.rules(ctx, all, b)
+	d.checkUpdateKinds(ctx, all)
 
 	if err := d.ms.ApplyBlock(ctx, b); err != nil {
 		return err
@@ -634,6 +852,12 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 	if d.as != nil {
 		if err := d.as.ApplyBlock(ctx, b); err != nil {
 			return err
+		}
+		if d.aaveDirty == nil {
+			d.aaveDirty = map[aave.Addr]bool{}
+		}
+		for _, u := range d.as.BlockTouched {
+			d.aaveDirty[u] = true
 		}
 		if len(d.as.S.Reserves) != len(d.osy.AaveAssets) { // a new reserve: price it from now on
 			for _, id := range d.as.S.IDs() {
@@ -644,6 +868,9 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 	res, err := d.osy.ApplyBlock(ctx, b)
 	if err != nil {
 		return err
+	}
+	if res.AaveChanged > 0 || res.PollErr != nil {
+		d.aaveMoved = true // an Aave price moved (or we could not tell): every borrower is re-checked
 	}
 	if live && !d.quiet {
 		for _, u := range res.Updates {
@@ -685,6 +912,58 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 		d.classifyAave(ctx, b, x.user, x.coll, x.debt, x.caller, x.covered, x.tx, live)
 	}
 	return nil
+}
+
+// checkUpdateKinds reads the tx of every AnswerUpdated of our feeds in the
+// background (1 eth_getTransactionByHash each, off the block loop) and
+// reports how it was sent. The first transmitSecondary on a feed raises a
+// RULE alert: SVR there turns the speed race into an auction (LESSONS).
+func (d *detector) checkUpdateKinds(ctx context.Context, all []eth.Log) {
+	if d.kindCh == nil {
+		return
+	}
+	for _, l := range all {
+		if len(l.Topics) == 0 || !strings.EqualFold(l.Topics[0], oracle.TopicAnswerUpdated) || d.kindSeen[l.TxHash] {
+			continue
+		}
+		agg, err := oracle.ParseAddr(l.Address)
+		if err != nil || len(d.osy.S.ByAgg[agg]) == 0 {
+			continue
+		}
+		d.kindSeen[l.TxHash] = true
+		tx, aggS := l.TxHash, l.Address
+		go func() {
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			var t struct {
+				Input string `json:"input"`
+			}
+			kind := "unknown"
+			if err := d.rpc.Call(c, "eth_getTransactionByHash", []any{tx}, &t); err == nil {
+				if b, err := eth.ParseBytes(t.Input); err == nil {
+					kind = updateKind(b)
+				}
+			}
+			select {
+			case d.kindCh <- [2]string{aggS, kind}:
+			case <-ctx.Done():
+			}
+		}()
+	}
+}
+
+func (d *detector) recordKind(k [2]string, block uint64) {
+	d.kinds[k[1]]++
+	if k[1] == "transmitSecondary" && !d.svrAlerted[k[0]] {
+		d.svrAlerted[k[0]] = true
+		desc := k[0]
+		if a, err := oracle.ParseAddr(k[0]); err == nil {
+			for _, f := range d.osy.S.ByAgg[a] {
+				desc = orAddr(f.Desc, f.Proxy) + " (" + k[0] + ")"
+			}
+		}
+		d.alert("RULE", block, fmt.Sprintf("SVR update (transmitSecondary) on our feed %s: liquidations on it may now be an OEV auction, not a speed race - check before trusting its numbers", desc))
+	}
 }
 
 // allLogs is every followed log of the block: the same ONE eth_getLogs the
@@ -833,7 +1112,22 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 			return liq.Float(p), true
 		}
 		var checked int
-		d.est, checked, _ = liq.EstimateAave(d.as.S, tip.Timestamp, d.emodes, aPrice, d.est[:0])
+		const aaveFullEvery = 30 // blocks (~1 min): interest moves health slowly; AaveMargin covers it
+		if d.aaveMoved || d.emodesDirty || d.aaveLastFull == 0 || tip.Number >= d.aaveLastFull+aaveFullEvery {
+			d.est, checked, _ = liq.EstimateAave(d.as.S, tip.Timestamp, d.emodes, aPrice, d.est[:0])
+			d.aaveMoved, d.aaveLastFull = false, tip.Number
+			d.aaveFull++
+		} else {
+			if d.aaveDirty == nil {
+				d.aaveDirty = map[aave.Addr]bool{}
+			}
+			for k := range d.aTr.Live { // flagged accounts stay checked every block (so GONE is seen)
+				d.aaveDirty[k] = true
+			}
+			d.est, checked, _ = liq.EstimateAaveUsers(d.as.S, d.aaveDirty, tip.Timestamp, d.emodes, aPrice, d.est[:0])
+			d.aavePartial++
+		}
+		clear(d.aaveDirty)
 		s.aaveChecked, s.aaveCand = checked, len(d.est)
 		var aKeys []aave.Addr
 		var aHits []aaveHit
@@ -870,7 +1164,15 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		}
 		opened, closed := d.aTr.Update(tip.Number, time.Now(), aKeys, aHits)
 		for _, f := range opened {
+			if !live || d.firstLive == 0 || tip.Number <= d.firstLive {
+				d.aStuck[f.Key] = true
+				continue
+			}
 			h := f.Hit
+			if h.Best.BonusUSD < d.minGross {
+				d.nDust++
+				continue
+			}
 			d.out.Printf("NEW    aave   %-18s %s HF %.4f (EXACT) · cover %s of %s · GROSS %s (ESTIMATED; Aave Base = Chainlink SVR auction, R2)  block %d\n",
 				d.sym(h.Best.Coll)+"/"+d.sym(h.Best.Debt), short(f.Key), h.HF, usd(h.Best.DebtToCover/liq.Float(&d.osy.AaveUnit), true), d.sym(h.Best.Debt),
 				usd(h.Best.BonusUSD, true), tip.Number)
@@ -888,9 +1190,23 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip chain.Header, seen time.Time, live bool) {
 	h := f.Hit
 	m := &h.Market
+	if !live || d.firstLive == 0 || tip.Number <= d.firstLive {
+		d.stuck[f.Key] = true // unhealthy before we watched: left alone by every bot so far
+		return
+	}
 	coll, loan := d.meta[oracle.Addr(m.Params.CollateralToken)], d.meta[oracle.Addr(m.Params.LoanToken)]
-	loanUSD := d.aaveUSD(m.Params.LoanToken)
+	if v := d.verdict(f.Key.Market, m); !v.OK {
+		d.nUnverified++
+		d.out.Row("hits", "morpho", "UNVERIFIED", fmt.Sprint(tip.Number), fmt.Sprint(tip.Timestamp), "",
+			f.Key.Market.String()[:10]+":"+f.Key.User.String(), d.pair(m), "", "", "", "", "", v.Reason)
+		return
+	}
+	loanUSD := d.usdOf(m.Params.LoanToken)
 	grossUSD := amount(&h.Liq.Bonus, loan.decimals) * loanUSD
+	if !math.IsNaN(grossUSD) && grossUSD < d.minGross {
+		d.nDust++
+		return
+	}
 	hf := liq.Float(&h.Health.MaxBorrow) / math.Max(liq.Float(&h.Health.Borrowed), 1)
 	kind := "repay all"
 	if h.Liq.BySeize {
@@ -900,9 +1216,6 @@ func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip
 		}
 	}
 	tag := ""
-	if !live {
-		tag = " (catch-up)"
-	}
 	d.out.Printf("NEW    morpho %-18s %s HF %.4f · debt %s %s · %s: seize %s %s, repay %s %s · GROSS %s %s = %s  block %d%s\n",
 		d.pair(m), short(f.Key.User), hf, f6(amount(&h.Health.Borrowed, loan.decimals)), loan.symbol, kind,
 		f6(amount(&h.Liq.SeizedAssets, coll.decimals)), coll.symbol, f6(amount(&h.Liq.RepaidAssets, loan.decimals)), loan.symbol,
@@ -916,7 +1229,7 @@ func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip
 	}
 	j := netJob{key: short(f.Key.User), block: tip, label: d.pair(m), coll: dexquote.Addr(m.Params.CollateralToken),
 		loan: dexquote.Addr(m.Params.LoanToken), collSym: coll.symbol, collDec: coll.decimals, loanDec: loan.decimals,
-		loanUSD: loanUSD, ethUSD: d.aaveUSD(mustAddr(d.cfg.Addr("weth"))), grossUSD: grossUSD,
+		loanUSD: loanUSD, ethUSD: d.usdOf(mustAddr(d.cfg.Addr("weth"))), grossUSD: grossUSD,
 		sym: func(a dexquote.Addr) string { return d.sym(a) }}
 	for _, bps := range netBps {
 		l, err := morpho.LiqPart(&h.Pos, m, &h.Price, &h.Liq, bps)
@@ -935,6 +1248,77 @@ func mustAddr(s string) [20]byte {
 	return a
 }
 
+// winnerGas reads the gasUsed of a real liquidation tx in the background
+// (B5). Their median replaces the ASSUMED gas in NET once 5 are known.
+func (d *detector) winnerGas(ctx context.Context, tx string) {
+	if d.gasCh == nil || tx == "" {
+		return
+	}
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var r struct {
+			GasUsed string `json:"gasUsed"`
+			Status  string `json:"status"`
+		}
+		if err := d.rpc.Call(c, "eth_getTransactionReceipt", []any{tx}, &r); err != nil || r.Status != "0x1" {
+			return
+		}
+		g, err := strconv.ParseUint(strings.TrimPrefix(r.GasUsed, "0x"), 16, 64)
+		if err != nil || g == 0 {
+			return
+		}
+		select {
+		case d.gasCh <- g:
+		case <-ctx.Done():
+		}
+	}()
+}
+
+func (d *detector) recordGas(g uint64) {
+	d.gasSamples = append(d.gasSamples, g)
+	if d.nw != nil && len(d.gasSamples) >= 5 {
+		s := append([]uint64(nil), d.gasSamples...)
+		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+		d.nw.gasObs.Store(s[len(s)/2])
+	}
+}
+
+// refreshRates re-reads every borrowed market's IRM borrowRateView at the
+// tip in the background (B4; 1 multicall a minute). Between refreshes,
+// interest is accrued with the last rate (ESTIMATED, error <= 1 min of drift).
+func (d *detector) refreshRates(ctx context.Context, blockHash string) {
+	var ids []morpho.ID
+	var calls []multicall.Call
+	for id, m := range d.ms.S.Markets {
+		if m.TotalBorrowAssets.IsZero() || m.Params.IRM == (morpho.Addr{}) {
+			continue
+		}
+		ids = append(ids, id)
+		calls = append(calls, multicall.Call{Target: m.Params.IRM.String(), Data: morpho.BorrowRateViewCall(m)})
+	}
+	go func() {
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		res, err := d.osy.Read(c, calls, blockHash)
+		if err != nil {
+			return
+		}
+		out := map[morpho.ID]uint256.Int{}
+		for i, r := range res {
+			if r.OK && len(r.Data) >= 32 {
+				var v uint256.Int
+				v.SetBytes32(r.Data[:32])
+				out[ids[i]] = v
+			}
+		}
+		select {
+		case d.rateCh <- out:
+		default:
+		}
+	}()
+}
+
 func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	m := d.ms.S.Markets[x.key.Market]
 	pair := "?"
@@ -944,6 +1328,10 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	cls, leadB, leadMs := "", int64(0), int64(0)
 	f := d.mTr.Find(x.key)
 	switch {
+	case d.stuck[x.key]:
+		cls = ClsStuck
+	case m != nil && !d.verdict(x.key.Market, m).OK:
+		cls = ClsUnverified
 	case f != nil && f.FirstBlock < b.Number:
 		cls, leadB, leadMs = ClsSeen, int64(b.Number-f.FirstBlock), int64(b.Timestamp)*1000-f.FirstSeen.UnixMilli()
 	case !live || d.firstLive == 0 || b.Number <= d.firstLive:
@@ -978,6 +1366,7 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	if cls == ClsSeen {
 		lead = fmt.Sprintf(" %d blocks (%.1f s) before ✓", leadB, float64(leadMs)/1000)
 	}
+	d.winnerGas(d.ctx, x.tx)
 	d.out.Printf("LIQ    morpho %-18s %s block %d by %s: repaid %s %s, seized %s %s · %s%s  tx %s\n", pair, short(x.key.User), b.Number,
 		short(x.caller), f6(amount(&x.repaid, loan.decimals)), loan.symbol, f6(amount(&x.seized, coll.decimals)), coll.symbol, cls, lead, x.tx)
 	d.out.Row("liquidations", "morpho", fmt.Sprint(b.Number), x.tx, x.key.Market.String()[:10]+":"+x.key.User.String(), pair, cls,
@@ -989,6 +1378,11 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 // background (one eth_call), the answer comes back on d.aaveCls.
 func (d *detector) classifyAave(ctx context.Context, b chain.Header, user, coll, debt aave.Addr, caller [20]byte, covered uint256.Int, tx string, live bool) {
 	c := aaveClass{block: b, user: user, tx: tx, caller: caller, coll: coll, debt: debt, covered: covered}
+	if d.aStuck[user] {
+		c.class = ClsStuck
+		d.recordAaveClass(c)
+		return
+	}
 	if f := d.aTr.Find(user); f != nil && f.FirstBlock < b.Number {
 		c.class = ClsSeen
 		d.recordAaveClass(c)
@@ -1046,7 +1440,7 @@ func (d *detector) recordAaveClass(c aaveClass) {
 
 func (d *detector) classLine() string {
 	var parts []string
-	for _, c := range []string{ClsSeen, ClsSameBlock, ClsMissed, ClsUnexplained, ClsUntracked, ClsEarly} {
+	for _, c := range []string{ClsSeen, ClsSameBlock, ClsMissed, ClsUnexplained, ClsUntracked, ClsEarly, ClsStuck, ClsUnverified} {
 		parts = append(parts, fmt.Sprintf("%s %d", c, d.classes[c]))
 	}
 	return strings.Join(parts, " · ")

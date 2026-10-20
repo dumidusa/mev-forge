@@ -117,3 +117,21 @@ func TestClassifyFlash(t *testing.T) {
 		t.Errorf("later piece timing %+v", c)
 	}
 }
+
+func TestUpdateKind(t *testing.T) {
+	w := func() []byte { return make([]byte, 32) }
+	direct := append([]byte{0xba, 0x0c, 0xb2, 0x9e}, w()...)
+	if updateKind(direct) != "transmitSecondary" {
+		t.Error("direct transmitSecondary")
+	}
+	// forward(to, data): selector | to | offset 0x40 | length | inner call
+	fw := append([]byte{0x6f, 0xad, 0xcf, 0x72}, w()...)
+	fw = append(append(fw, w()...), w()...)
+	fw = append(fw, 0xb1, 0xdc, 0x65, 0xa4)
+	if updateKind(fw) != "transmit" {
+		t.Error("forwarded transmit")
+	}
+	if updateKind([]byte{1, 2}) != "other" {
+		t.Error("short input")
+	}
+}
