@@ -24,6 +24,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/hypersync"
 	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/liqtx"
 	"github.com/dumidu/mev-sim/internal/morphosync"
 	"github.com/dumidu/mev-sim/internal/multicall"
 	"github.com/dumidu/mev-sim/internal/oracle"
@@ -801,6 +802,7 @@ type detector struct {
 	// C4: oracles of markets near liquidation (re-read every block)
 	hotOracles, hotKnown map[oracle.Addr]bool
 	hotBuf               []morpho.Addr
+	txBuf                []byte // W3.4: reused calldata buffer
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1262,6 +1264,8 @@ func (d *detector) rules(ctx context.Context, all []eth.Log, b chain.Header) {
 // scanStamps: one decision round (the tip of a head).
 type scanStamps struct {
 	seen, applyStart, scanStart, morphoDone, decided time.Time
+	built                                            time.Time // W3.4: calldata for every Morpho hit encoded (zero = no hit)
+	txs                                              int
 	st                                               liq.ScanStats
 	aaveChecked, aaveCand                            int
 }
@@ -1439,7 +1443,24 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		}
 	}
 	s.decided = time.Now()
+	d.buildTxs(&s)
 	return s
+}
+
+// buildTxs (W3.4): encode our Liquidator call for every Morpho hit, as the executor will.
+// Not yet in it: the sell route search and signing (W5) - the route is empty here.
+func (d *detector) buildTxs(s *scanStamps) {
+	if len(d.hits) == 0 {
+		return
+	}
+	deadline := uint64(s.decided.Unix()) + 60
+	for i := range d.hits {
+		h := &d.hits[i]
+		d.txBuf = liqtx.AppendLiquidateMorpho(d.txBuf[:0], &h.Market.Params, h.Key.User,
+			&h.Liq.SeizedAssets, &uint256.Int{}, &uint256.Int{}, deadline, nil)
+		s.txs++
+	}
+	s.built = time.Now()
 }
 
 func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip chain.Header, seen time.Time, live bool) {
@@ -1904,6 +1925,8 @@ func readEModes(ctx context.Context, read func(context.Context, []multicall.Call
 //	     ──morpho two-stage──► morphoDone ──aave pre-filter + exact call──► decided
 type detStages struct {
 	apply, morpho, aave, total                           []time.Duration
+	build                                                []time.Duration // blocks with a Morpho hit only
+	txs                                                  int
 	markets, survivors, unhealthy, aaveChecked, aaveCand []float64
 }
 
@@ -1912,6 +1935,10 @@ func (t *detStages) add(s scanStamps) {
 	t.morpho = append(t.morpho, s.morphoDone.Sub(s.scanStart))
 	t.aave = append(t.aave, s.decided.Sub(s.morphoDone))
 	t.total = append(t.total, s.decided.Sub(s.seen))
+	if !s.built.IsZero() {
+		t.build = append(t.build, s.built.Sub(s.decided))
+		t.txs += s.txs
+	}
 	t.markets = append(t.markets, float64(s.st.Markets))
 	t.survivors = append(t.survivors, float64(s.st.Survivors))
 	t.unhealthy = append(t.unhealthy, float64(s.st.Unhealthy))
@@ -1933,6 +1960,13 @@ func (t *detStages) print(w io.Writer) {
 		p50, p95, mx := pct(r.v)
 		fmt.Fprintf(w, "%-34s p50 %8s  p95 %8s  max %8s\n", r.name, ms(p50), ms(p95), ms(mx))
 	}
+	if len(t.build) == 0 {
+		fmt.Fprintf(w, "%-34s no Morpho hit this run (offline: go test -bench . ./internal/liqtx)\n", "  decided -> tx built (W3.4)")
+		return
+	}
+	p50, p95, mx := pct(t.build)
+	fmt.Fprintf(w, "%-34s p50 %8s  p95 %8s  max %8s  (%d txs in %d blocks; calldata only: no route search / signing yet)\n",
+		"  decided -> tx built (W3.4)", ms(p50), ms(p95), ms(mx), t.txs, len(t.build))
 }
 
 func avg(v []float64) float64 {
