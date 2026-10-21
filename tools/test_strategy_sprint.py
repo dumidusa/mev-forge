@@ -79,6 +79,7 @@ class TestSprint(unittest.TestCase):
         rc = dict(transactionIndex="0x5", logs=[log(9, s1.T_AAVE)], effectiveGasPrice=hex(30), gasUsed=hex(100))
         self.assertEqual(sm.classify(rc, [3]), "SVR_BUNDLE")   # the SVR update tx at index 3, before ours (5)
         self.assertEqual(sm.classify(rc, [7]), "PUBLIC")       # after ours: not the cause
+        self.assertEqual(sm.classify(rc, [0]), "PUBLIC")       # 5 txs before: another feed's update, not a bundle
         # priority (30 - 10) x 100 = 2000 wei + a nested 500 wei coinbase transfer
         header = dict(baseFeePerGas=hex(10), miner="0xCB")
         trace = dict(to="0xbot", value="0x0", calls=[dict(to="0xpool", calls=[dict(to="0xcb", value=hex(500))])])

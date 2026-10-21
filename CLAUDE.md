@@ -132,6 +132,12 @@ CLAUDE.md
 │     Weekly governance check (Aave, Morpho, Base, Chainlink); monthly re-run Stage 1 + 2. Edges die → keep a next one
 │   HONESTY
 │     Weak plan or number → say it directly with data, no hype. Correct earlier answers when new data shows they were wrong
+│   BEFORE HANDING DUMIDU A RUN (2026-10-21: many wasted runs)
+│     1 compile + ALL tests, check the exit code (never push code that does not build)
+│     2 list how the thing differs per chain / venue (e.g. SVR: inside the tx on Base, separate bundle tx on ETH)
+│     3 review against real RPC behaviour: errors, 429/403, huge responses, slow forks → bounded retries
+│     4 long runs: progress output + a small sample first; reuse forks / data on disk
+│     5 live smoke test here first when the cloud network allows it (public RPCs, no keys)
 │
 └── 10. RULES FOR CHANGES
       ALWAYS follow docs/ENGINEERING_GUIDELINES.md (low latency, exact math, safety), even if not asked

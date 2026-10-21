@@ -11,7 +11,7 @@ every chain and protocol in the Stage 1 data (Aave + forks, Compound V2/V3, Morp
   sample   per chain the --top biggest liquidations by GROSS bonus (one receipt per tx)
   rule     SVR        a SecondaryRoundIdUpdated log comes before the first liquidation log IN the tx
                       (Base / Atlas: the auction winner writes the price itself)                       (OBSERVED)
-           SVR_BUNDLE a SecondaryRoundIdUpdated log in an EARLIER tx of the same block (Ethereum: the SVR
+           SVR_BUNDLE a SecondaryRoundIdUpdated log in one of the 3 txs right BEFORE it (Ethereum: the SVR
                       update is its own tx, backrun by the winner in one Flashbots bundle)            (OBSERVED)
            Only Chainlink SVR is detected; other OEV designs (API3, RedStone) count as PUBLIC (flagged in the report)
   bribe    what the winner paid the block builder (OBSERVED, native token): priority fee
@@ -37,6 +37,7 @@ import liq_stage1 as s1  # noqa: E402
 import svr_check as svr  # noqa: E402
 
 LIQ_TOPICS = {s1.T_AAVE, s1.T_COMPV2, s1.T_MORPHO, s1.T_BUY, s1.T_EULER, s1.T_FLUID}
+BUNDLE_GAP = 3   # SVR_BUNDLE: the update must be at most this many txs before the liquidation (ASSUMED)
 DEFAULT_GLOB = "results/04-stage1-lending/*/liqs.csv"
 OUT_DIR = "results/25-strategies"
 
@@ -88,7 +89,8 @@ def classify(receipt, block_svr_txis=()):
     if svr_seen:
         return "SVR"
     txi = m.ih(receipt["transactionIndex"]) if receipt.get("transactionIndex") is not None else None
-    if txi is not None and any(i < txi for i in block_svr_txis):
+    # the bundle puts the SVR update right before its backrun; any feed's update 50 txs earlier is not this one
+    if txi is not None and any(txi - BUNDLE_GAP <= i < txi for i in block_svr_txis):
         return "SVR_BUNDLE"
     return "PUBLIC"
 
@@ -178,9 +180,11 @@ def main():
     rows = load_liqs(paths)
     picked = sample(rows, a.top)
     print(f"{len(paths)} Stage 1 files, {len(rows)} verified liquidations, {len(picked)} txs to classify")
-    rpcs, dead, no_trace = {}, set(), set()
+    rpcs, dead, no_trace, trace_fail = {}, set(), set(), defaultdict(int)
     px = m.simple_prices({m.CHAINS[c][2] for c in {s["chain"] for s in picked} if c in m.CHAINS})
     for i, s in enumerate(picked):
+        if i and i % 100 == 0:
+            print(f"  {i} / {len(picked)}", flush=True)
         c = s["chain"]
         s.update(bribe_usd="", traced="")
         if c in dead or c not in m.CHAINS:
@@ -213,16 +217,17 @@ def main():
                 except m.RPCError:
                     no_trace.add(c)
                     print(f"  {c}: no debug_traceTransaction on this RPC -> priority fee only (coinbase transfers missed)")
-                except Exception:
-                    pass  # one slow trace: priority fee only for this tx (traced = False)
+                except Exception:  # slow / HTTP 403 / 429: priority fee only for this tx; 3 strikes = whole chain
+                    trace_fail[c] += 1
+                    if trace_fail[c] >= 3:
+                        no_trace.add(c)
+                        print(f"  {c}: traces keep failing -> priority fee only from now (bribe = lower bound)")
             p = px.get(m.CHAINS[c][2])
             if p:
                 s["bribe_usd"] = round(bribe_wei(rc, header, trace) / 1e18 * p, 2)
                 s["traced"] = trace is not None
         except Exception as e:
             print(f"  {c} {s['tx'][:12]}: bribe not measured ({str(e)[:60]})")
-        if (i + 1) % 100 == 0:
-            print(f"  {i + 1} / {len(picked)}")
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "svr_multi.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["chain", "protocol", "pair", "tx", "bonus_usd", "cls", "bribe_usd", "traced"])
