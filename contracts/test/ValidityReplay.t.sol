@@ -7,7 +7,7 @@ import {ReplayBase} from "./ReplayBase.sol";
 // W3.5: would a VALIDITY TX have won these real liquidations?
 //   A validity tx (Base Cobalt, 2026-09-30) waits in the sequencer on a Chainlink storage predicate and is
 //   promoted right after the price update that makes the position liquidatable. Replayed here exactly:
-//   fork = state just BEFORE the update tx (all earlier txs of the block applied) -> vm.transact(update)
+//   fork = end of the previous block (earlier txs of the block NOT applied, ASSUMED harmless) -> vm.transact(update)
 //   -> our liquidation at once, ahead of the gap_txs the real winner came after.
 // Cases: tools/w3_validity_cases.py (same-block, non-SVR liquidations).
 // Checks: liquidatable right after the update (else the predicate would never fire) and >= 80 % of those
@@ -22,6 +22,7 @@ contract ValidityReplayTest is ReplayBase {
         uint256 before; // already liquidatable BEFORE the update: a validity tx was not needed
         uint256 ready; // liquidatable right after the update: the predicate fires
         uint256 ok; // replayed with profit
+        uint256 exact; // full size and Morpho took exactly the winner's repaid (= same position state)
         uint256 profitCents; // USDC-loan cases only
         uint256 grossCents;
     }
@@ -66,6 +67,7 @@ contract ValidityReplayTest is ReplayBase {
                 continue;
             }
             t.ok++;
+            if (r.pct == 100 && r.repaidExact) t.exact++;
             if (r.usdc) {
                 t.profitCents += r.profit / 1e4;
                 t.grossCents += r.gross / 1e4;
@@ -89,7 +91,9 @@ contract ValidityReplayTest is ReplayBase {
                 " liquidatable right after the update (",
                 vm.toString(t.before),
                 " already before it) - replayed with profit: ",
-                vm.toString(t.ok)
+                vm.toString(t.ok),
+                " - repaid == winner's (same position state): ",
+                vm.toString(t.exact)
             )
         );
         console.log(
@@ -107,29 +111,29 @@ contract ValidityReplayTest is ReplayBase {
     }
 
     struct Forks {
-        bytes32 update; // the update tx these forks belong to
-        uint256 pre; // untouched: state just before the update
-        uint256 post; // the update applied once
-        uint256 snap; // clean snapshot of `post`
+        bytes32 update; // the update tx this fork belongs to
+        uint256 pre; // snapshot: end of the previous block, warped to the update's block
     }
 
-    /// One fork pair per update tx (several cases share one). Returns whether the borrower was liquidatable
-    /// BEFORE the update, and leaves the clean state right after it selected (undoes the previous case).
+    /// Fork at the END of the previous block (no replay of the block's earlier txs: a Chainlink update can
+    /// sit at tx 100+, and replaying them all took minutes per fork on a free RPC), move to the update's
+    /// block (Base: one block per 2 s), apply only the update tx. ASSUMED: the txs before the update in
+    /// its block did not touch this borrower (the replay compares repaid with the winner's to catch it).
+    /// Returns whether the borrower was liquidatable BEFORE the update.
     function _at(bytes32 update, Case memory c, Forks memory f, uint256 i, uint256 n) internal returns (bool wasLiq) {
         vm.writeLine(
             PROGRESS,
             string.concat("case ", vm.toString(i + 1), " / ", vm.toString(n), update != f.update ? " (new fork)" : "")
         );
         if (update != f.update) {
-            f.pre = vm.createFork("base", update);
-            f.post = vm.createSelectFork("base", update);
-            vm.transact(update); // the Chainlink update, as the sequencer committed it
-            f.snap = vm.snapshotState();
+            vm.createSelectFork("base", c.block_ - 1);
+            vm.roll(c.block_);
+            vm.warp(block.timestamp + 2);
+            f.pre = vm.snapshotState();
             f.update = update;
         }
-        vm.selectFork(f.pre);
+        vm.revertToState(f.pre); // clean (undoes the previous case)
         wasLiq = _liquidatable(c);
-        vm.selectFork(f.post);
-        vm.revertToState(f.snap);
+        vm.transact(update); // the Chainlink update, as the sequencer committed it
     }
 }
