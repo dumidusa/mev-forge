@@ -27,8 +27,10 @@ Run:   python3 tools/svr_multi.py --top 150
 import argparse
 import csv
 import glob
+import json
 import os
 import sys
+import urllib.request
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -93,6 +95,34 @@ def classify(receipt, block_svr_txis=()):
     if txi is not None and any(txi - BUNDLE_GAP <= i < txi for i in block_svr_txis):
         return "SVR_BUNDLE"
     return "PUBLIC"
+
+
+def svr_txis(rpc, blk):
+    """Tx indexes of the block's SecondaryRoundIdUpdated logs. Topic-only eth_getLogs (Alchemy); public
+    RPCs refuse it without an address (2026-10-21 smoke test) -> all receipts of the block instead."""
+    try:
+        logs = rpc.call("eth_getLogs", [{"fromBlock": blk, "toBlock": blk, "topics": [svr.TOPIC_SECONDARY]}]) or []
+        return [m.ih(lg["transactionIndex"]) for lg in logs]
+    except m.RPCError:
+        out = []
+        for r in rpc.call("eth_getBlockReceipts", [blk]) or []:
+            if any(lg.get("topics") and lg["topics"][0].lower() == svr.TOPIC_SECONDARY for lg in r.get("logs", [])):
+                out.append(m.ih(r["transactionIndex"]))
+        return out
+
+
+def native_prices(ids):
+    """{coingecko id: USD now} from DefiLlama (same source as Stage 1); {} if unreachable."""
+    if not ids:
+        return {}
+    url = f"{s1.LLAMA}/prices/current/" + ",".join(f"coingecko:{i}" for i in sorted(ids))
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=m.UA), timeout=20) as r:
+            coins = json.load(r).get("coins", {})
+        return {k.split(":", 1)[1]: float(v["price"]) for k, v in coins.items()}
+    except Exception as e:
+        print(f"  native prices unavailable ({e}): bribes not converted to USD")
+        return {}
 
 
 def coinbase_paid(call, coinbase):
@@ -181,7 +211,7 @@ def main():
     picked = sample(rows, a.top)
     print(f"{len(paths)} Stage 1 files, {len(rows)} verified liquidations, {len(picked)} txs to classify")
     rpcs, dead, no_trace, trace_fail = {}, set(), set(), defaultdict(int)
-    px = m.simple_prices({m.CHAINS[c][2] for c in {s["chain"] for s in picked} if c in m.CHAINS})
+    px = native_prices({m.CHAINS[c][2] for c in {s["chain"] for s in picked} if c in m.CHAINS})
     for i, s in enumerate(picked):
         if i and i % 100 == 0:
             print(f"  {i} / {len(picked)}", flush=True)
@@ -199,8 +229,7 @@ def main():
                 s["cls"] = "NO_RECEIPT"
                 continue
             blk = rc["blockNumber"]
-            svr_logs = rpc.call("eth_getLogs", [{"fromBlock": blk, "toBlock": blk, "topics": [svr.TOPIC_SECONDARY]}]) or []
-            s["cls"] = classify(rc, [m.ih(lg["transactionIndex"]) for lg in svr_logs])
+            s["cls"] = classify(rc, svr_txis(rpc, blk))
         except Exception as e:  # one chain's RPC down must not stop the others
             print(f"  {c}: receipts unavailable ({str(e)[:80]}) - chain skipped")
             dead.add(c)
