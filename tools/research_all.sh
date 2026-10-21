@@ -91,6 +91,7 @@ if [ "$ok" -eq 1 ]; then
   [ -f "$SVR_IN" ] || SVR_IN="results/02-base-morpho-deep/deep_liqs.csv"
   if [ -f "$SVR_IN" ]; then
     run "R2b SVR check (300 biggest liquidations)" "$PY" tools/svr_check.py --liqs "$SVR_IN" --top 300
+    run "R20 SVR auction bids (Atlas)" "$PY" tools/svr_bids.py --liqs "$SVR_IN" --top 300
   else
     skip "R2b SVR check" "no deep_liqs.csv"
   fi
