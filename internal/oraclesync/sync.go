@@ -8,6 +8,7 @@ package oraclesync
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,7 @@ type Stats struct {
 	Polls, PollFailed, PollSkipped                int
 	PollTime                                      time.Duration
 	Demoted                                       int // oracles / feeds switched to polling after a drift finding
+	SVRUpdates                                    int // feed answers re-read after a Chainlink SVR (secondary) update
 }
 
 func blockTag(hash string) map[string]any { return map[string]any{"blockHash": hash} }
@@ -335,6 +337,28 @@ func setVaults(o *oracle.Oracle, r []multicall.Result) {
 	o.BaseAssets, o.QuoteAssets, o.VaultFailed = vaultValues(o, r)
 }
 
+// svrFeeds: the event-followed feeds whose aggregator logged SecondaryRoundIdUpdated in this block.
+func (y *Syncer) svrFeeds(logs []eth.Log) []*oracle.Feed {
+	var out []*oracle.Feed
+	seen := map[*oracle.Feed]bool{}
+	for _, l := range logs {
+		if len(l.Topics) == 0 || !strings.EqualFold(l.Topics[0], oracle.TopicSecondaryRoundIdUpdated) {
+			continue
+		}
+		agg, err := oracle.ParseAddr(l.Address)
+		if err != nil {
+			continue
+		}
+		for _, f := range y.S.ByAgg[agg] {
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
 // parseRound decodes latestRoundData(): answer = word 1, updatedAt = word 3.
 func parseRound(r multicall.Result) (answer uint256.Int, updatedAt uint64, failed bool) {
 	if !r.OK {
@@ -478,6 +502,31 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) (BlockResult, e
 			y.Stats.Logs++
 		}
 		out.Updates = append(out.Updates, ups...)
+	}
+	// Chainlink SVR: the auction winner's tx writes a new price WITHOUT AnswerUpdated (only
+	// SecondaryRoundIdUpdated on the DualAggregator). Re-read those feeds at this block, else our
+	// formula prices go stale (detect 2026-10-21: 28 oracles drifted at once on ETH/USD, -0.17%).
+	if svr := y.svrFeeds(logs); len(svr) > 0 {
+		calls := make([]multicall.Call, len(svr))
+		for i, f := range svr {
+			calls[i] = multicall.Call{Target: f.Proxy.String(), Data: oracle.SelLatestRoundData}
+		}
+		c, cancel := context.WithTimeout(ctx, 4*time.Second)
+		res, err := y.batch(c, y.Hot, calls, h.Hash)
+		cancel()
+		if err != nil {
+			y.S.EndBlock(h.Number)
+			return out, fmt.Errorf("block %d SVR feed re-read: %w", h.Number, err)
+		}
+		for i, f := range svr {
+			a, t, failed := parseRound(res[i])
+			old := f.Answer
+			if !failed && y.S.SetFeed(f, a, t, false) {
+				f.Updates++
+				y.Stats.SVRUpdates++
+				out.Updates = append(out.Updates, oracle.FeedUpdate{Feed: f, Old: old, New: a, UpdatedAt: t})
+			}
+		}
 	}
 	if poll {
 		y.pollStale = pollErr != nil

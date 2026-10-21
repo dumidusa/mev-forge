@@ -292,3 +292,32 @@ func TestSharedFeedRepricesAll(t *testing.T) {
 }
 
 var _ multicall.Caller = (*fakeRPC)(nil)
+
+// Chainlink SVR (detect 2026-10-21): the auction winner's tx moves the price with only
+// SecondaryRoundIdUpdated (no AnswerUpdated). The feed must be re-read at that block and its
+// oracles repriced: ETH 3000 -> 3060 => O1 = 1e16 x 1.2e18 x 3060e8 / 1e8 = 3.672e37 (by hand).
+func TestSVRSecondaryUpdateReprices(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	f.copyBlock("0xa", "0xc")
+	f.set("0xc", F1, oracle.SelLatestRoundData, round("306000000000"))
+	svr := eth.Log{Address: A1.String(), Topics: []string{oracle.TopicSecondaryRoundIdUpdated, eth.Hex(w(7))}}
+	logs := map[string][]eth.Log{"0xc": {svr}}
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(_ context.Context, h string) ([]eth.Log, error) { return logs[h], nil }}
+	m1 := [32]byte{1}
+	if _, err := y.Load(ctx, []MarketRef{{m1, O1}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := y.ApplyBlock(ctx, chain.Header{Number: 12, Hash: "0xc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := y.S.Oracles[O1].Price.Dec(); got != "36720000000000000000000000000000000000" {
+		t.Fatalf("O1 after SVR update: %s", got)
+	}
+	if len(res.Updates) != 1 || res.Updates[0].New.Dec() != "306000000000" || y.Stats.SVRUpdates != 1 {
+		t.Fatalf("updates %+v svr %d", res.Updates, y.Stats.SVRUpdates)
+	}
+}
