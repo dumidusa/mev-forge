@@ -38,10 +38,7 @@ contract ValidityReplayTest is ReplayBase {
         console.log(
             "case | market | GROSS at our moment (loan units, EXACT) | our profit | our gas | winner gas | route @ size | winner was N txs after the update"
         );
-        bytes32 forked;
-        uint256 preFork;
-        uint256 postFork;
-        uint256 post;
+        Forks memory f;
         for (uint256 i; i < t.n; ++i) {
             Case memory c = _case(js, i);
             string memory k = string.concat(".cases[", vm.toString(i), "]");
@@ -49,25 +46,7 @@ contract ValidityReplayTest is ReplayBase {
             uint256 gap = vm.parseJsonUint(js, string.concat(k, ".gap"));
             bool exact = vm.parseJsonBool(js, string.concat(k, ".updateExact"));
 
-            // one fork pair per update tx (several cases share one): `preFork` stays untouched (state just before
-            // the update), `postFork` gets the update applied once and a clean snapshot of that
-            vm.writeLine(
-                PROGRESS,
-                string.concat(
-                    "case ", vm.toString(i + 1), " / ", vm.toString(t.n), update != forked ? " (new fork)" : ""
-                )
-            );
-            if (update != forked) {
-                preFork = vm.createFork("base", update);
-                postFork = vm.createSelectFork("base", update);
-                vm.transact(update); // the Chainlink update, as the sequencer committed it
-                post = vm.snapshotState();
-                forked = update;
-            }
-            vm.selectFork(preFork);
-            bool wasLiq = _liquidatable(c);
-            vm.selectFork(postFork);
-            vm.revertToState(post); // right after the update, clean (undoes the previous case)
+            bool wasLiq = _at(update, c, f, i, t.n);
             if (wasLiq) t.before++;
             if (!_liquidatable(c)) {
                 console.log(
@@ -125,5 +104,32 @@ contract ValidityReplayTest is ReplayBase {
             )
         );
         assertGe(t.ok * 10, t.ready * 8, "at least 80% of the predicate-ready cases must replay with profit");
+    }
+
+    struct Forks {
+        bytes32 update; // the update tx these forks belong to
+        uint256 pre; // untouched: state just before the update
+        uint256 post; // the update applied once
+        uint256 snap; // clean snapshot of `post`
+    }
+
+    /// One fork pair per update tx (several cases share one). Returns whether the borrower was liquidatable
+    /// BEFORE the update, and leaves the clean state right after it selected (undoes the previous case).
+    function _at(bytes32 update, Case memory c, Forks memory f, uint256 i, uint256 n) internal returns (bool wasLiq) {
+        vm.writeLine(
+            PROGRESS,
+            string.concat("case ", vm.toString(i + 1), " / ", vm.toString(n), update != f.update ? " (new fork)" : "")
+        );
+        if (update != f.update) {
+            f.pre = vm.createFork("base", update);
+            f.post = vm.createSelectFork("base", update);
+            vm.transact(update); // the Chainlink update, as the sequencer committed it
+            f.snap = vm.snapshotState();
+            f.update = update;
+        }
+        vm.selectFork(f.pre);
+        wasLiq = _liquidatable(c);
+        vm.selectFork(f.post);
+        vm.revertToState(f.snap);
     }
 }
