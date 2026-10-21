@@ -47,6 +47,9 @@ CLAUDE.md
 │        DualAggregator, XRP/USD 0xfa9e…): the OEV-auction winner writes the price inside its own liquidation tx.
 │        R2 only looked at AnswerUpdated → missed it. Likely all "slot 17" feeds (ETH XRP SOL BTC DOGE LTC ADA HYPE ZEC)
 │        → those markets' price-driven liqs = AUCTION, not speed/validity tx. R2b (tools/svr_check.py) measures the $ share
+│     R2b ✅ (results/23-svr, 300 biggest, OBSERVED): SVR share of GROSS $ Aug 1.7% → Sep 69% → OCT 88%
+│        WETH/USDC 99.6% · cbXRP 65% (rising) → Base ≈ $17k NET is TOO HIGH; speed/validity bots get the PUBLIC rest
+│        Next: R2b on all Base markets (Stage 1) · R20 the SVR auction itself (open? bids?) · interest/time-known liqs
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

@@ -11,6 +11,7 @@ R2 (market_oracle_check.py) only looked at AnswerUpdated txs, so it missed this 
   output   share of GROSS $ by class, month and market; which aggregators -> results/23-svr/svr_report.txt
 
 Run:  python3 tools/svr_check.py --top 300       (300 biggest liquidations by bonus; 1 receipt per tx)
+      python3 tools/svr_check.py --liqs results/04-stage1-lending/base/liqs.csv --top 600   (ALL Base markets, Stage 1)
 """
 import argparse
 import csv
@@ -60,7 +61,7 @@ def main():
         sys.exit("need ALCHEMY_KEY or BASE_RPC")
     rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", a.rps)
     with open(a.liqs) as fh:
-        rows = [r for r in csv.DictReader(fh) if r.get("tx")]
+        rows = [r for r in csv.DictReader(fh) if r.get("tx") and r.get("chain", "base") == "base"]
     rows.sort(key=lambda r: -float(r.get("bonus_usd") or 0))
     rows = rows[:a.top]
     cls_of, agg_of = {}, {}
@@ -76,7 +77,7 @@ def main():
         tot += usd
         by_cls[c] += usd
         by_month[month][c] += usd
-        by_mkt[r.get("market", "?")][c] += usd
+        by_mkt[r.get("market") or r.get("pair") or "?"][c] += usd   # deep_liqs: market · Stage 1 liqs.csv: pair
         for g in agg_of[r["tx"]]:
             aggs[g] += 1
     say(f"SVR CHECK - Base Morpho, {len(rows)} biggest liquidations from {a.liqs} (GROSS bonus USD, OBSERVED class)")
