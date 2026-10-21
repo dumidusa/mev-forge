@@ -93,7 +93,7 @@ func (j *DriftJob) Run(ctx context.Context) (DriftResult, error) {
 	if j.aave != nil {
 		calls = append(calls, multicall.Call{Target: y.AaveOracle, Data: oracle.GetAssetsPricesCall(y.AaveAssets)})
 	}
-	res, err := y.batch(ctx, y.RPC, calls, j.blockHash)
+	res, err := y.batchPar(ctx, y.RPC, calls, j.blockHash, 1) // background: one multicall at a time
 	if err != nil {
 		return out, err
 	}

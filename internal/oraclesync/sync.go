@@ -62,6 +62,12 @@ func (y *Syncer) Read(ctx context.Context, calls []multicall.Call, blockHash str
 	return y.batch(ctx, y.RPC, calls, blockHash)
 }
 
+// ReadSlow is Read one multicall at a time: for background self-checks, so a burst of them never
+// competes with the per-block poll and logs for the same RPC key (detect 2026-10-21).
+func (y *Syncer) ReadSlow(ctx context.Context, calls []multicall.Call, blockHash string) ([]multicall.Result, error) {
+	return y.batchPar(ctx, y.RPC, calls, blockHash, 1)
+}
+
 type Stats struct {
 	Blocks, Logs, FeedUpdates, Repriced, Reverted int
 	Polls, PollFailed, PollSkipped                int
@@ -363,11 +369,13 @@ func (y *Syncer) PollFeedsOf(agg oracle.Addr) int {
 
 // pollFor returns the part of the poll to run at this block (C4, detect 2026-10-21: the full poll took
 // 1.6 s per block): groups that price a HOT oracle (HotOracle: a market near liquidation) or no oracle
-// (Aave) every block; the others every ColdEvery blocks. coldSkip remembers what was not re-read, so the
-// drift check does not compare it.
+// (Aave) every block; the others every ColdEvery blocks, staggered per ORACLE (its address picks the
+// block) so each block carries ~1/ColdEvery of them - all at once took 3-4 s every 15th block (detect
+// 2026-10-21). A group is read when any of its oracles is due, so at its block an oracle has ALL its
+// groups fresh. coldSkip remembers what was not re-read, so the drift check does not compare it.
 func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 	y.coldSkip = map[oracle.Addr]bool{}
-	if y.HotOracle == nil || y.ColdEvery <= 1 || block%uint64(y.ColdEvery) == 0 {
+	if y.HotOracle == nil || y.ColdEvery <= 1 {
 		return p
 	}
 	q := &poll{}
@@ -375,7 +383,7 @@ func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 	for i, n := range p.sizes {
 		hot := p.owners[i] == nil
 		for _, o := range p.owners[i] {
-			if y.HotOracle(o.Addr) {
+			if y.HotOracle(o.Addr) || y.coldDue(o.Addr, block) {
 				hot = true
 				break
 			}
@@ -392,6 +400,10 @@ func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 		at += n
 	}
 	return q
+}
+
+func (y *Syncer) coldDue(a oracle.Addr, block uint64) bool {
+	return (block+uint64(a[0])+uint64(a[19]))%uint64(y.ColdEvery) == 0
 }
 
 // svrFeeds: the event-followed feeds whose aggregator logged SecondaryRoundIdUpdated in this block.
@@ -643,7 +655,11 @@ func (y *Syncer) Revert(hs []chain.Header) []*oracle.Oracle {
 
 // batch runs calls in chunks, a few chunks in parallel, keeping order.
 func (y *Syncer) batch(ctx context.Context, rpc multicall.Caller, calls []multicall.Call, blockHash string) ([]multicall.Result, error) {
-	size, par := max(y.Batch, 1), max(y.Parallel, 1)
+	return y.batchPar(ctx, rpc, calls, blockHash, y.Parallel)
+}
+
+func (y *Syncer) batchPar(ctx context.Context, rpc multicall.Caller, calls []multicall.Call, blockHash string, par int) ([]multicall.Result, error) {
+	size, par := max(y.Batch, 1), max(par, 1)
 	out := make([]multicall.Result, len(calls))
 	var mu sync.Mutex
 	var firstErr error

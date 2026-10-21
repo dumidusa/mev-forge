@@ -54,7 +54,7 @@ func cmdDetect(args []string) int {
 	fs := flag.NewFlagSet("detect", flag.ExitOnError)
 	path := fs.String("config", "config/base.json", "chain config")
 	dur := fs.Duration("duration", 30*time.Minute, "how long to follow live (0 = until Ctrl-C)")
-	driftEvery := fs.Duration("drift", time.Minute, "how often to prove every oracle price == price() on chain")
+	driftEvery := fs.Duration("drift", time.Minute, "how often a background self-check runs; in turn: oracle prices == price(), positions, IRM rates + Aave math (each every 3 ticks)")
 	useAave := fs.Bool("aave", true, "also detect Aave V3 liquidations")
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
 	gasUsed := fs.Uint64("gas-used", 600_000, "ASSUMED gas of liquidate + swap, for NET (Week 3 measures it on a fork)")
@@ -395,6 +395,7 @@ func cmdDetect(args []string) int {
 	var pending []chain.Header // accepted by the tracker, logs not fetched yet (network outage)
 	netStalls := 0
 	driftBusy := false
+	driftTurn := 0 // which self-check runs at the next drift tick
 	var dOracles, dBad int
 	driftT := time.NewTicker(*driftEvery)
 	statusT := time.NewTicker(time.Minute)
@@ -550,7 +551,11 @@ loop:
 		case ps := <-d.llamaCh:
 			d.llama, d.verdicts = ps, nil // verdicts are recomputed on demand
 		case <-driftT.C:
-			if caughtUp && !posDriftBusy { // B7: positions drift-checked here too (same jobs as `positions`)
+			// one self-check per tick, in turn (detect 2026-10-21: all of them at once = ~2,500 calls in one
+			// burst every minute -> the hot path's poll and logs timed out right after each burst)
+			turn := driftTurn % 3
+			driftTurn++
+			if turn == 1 && caughtUp && !posDriftBusy { // B7: positions drift-checked here too (same jobs as `positions`)
 				posDriftBusy = true
 				tip := tracker.Tip()
 				mJob := msy.PrepareDrift(driftSample(msy, 200), tip.Hash)
@@ -558,8 +563,6 @@ loop:
 				if as != nil {
 					aJob = as.PrepareDrift(aaveSample(as, 100), tip.Hash)
 				}
-				d.refreshRates(ctx, tip)
-				d.proveAaveMath(ctx, tip)
 				go func() {
 					c, cancel := context.WithTimeout(ctx, 60*time.Second)
 					defer cancel()
@@ -575,7 +578,12 @@ loop:
 					}
 				}()
 			}
-			if driftBusy || !caughtUp {
+			if turn == 2 && caughtUp {
+				tip := tracker.Tip()
+				d.refreshRates(ctx, tip)
+				d.proveAaveMath(ctx, tip)
+			}
+			if turn != 0 || driftBusy || !caughtUp {
 				continue
 			}
 			driftBusy = true
@@ -1561,8 +1569,8 @@ func (d *detector) recordGas(g uint64) {
 }
 
 // refreshRates re-reads every borrowed market's IRM borrowRateView at the
-// tip in the background (B4; 1 multicall a minute). Markets of an unproven
-// IRM accrue with this last rate between refreshes (ESTIMATED, <= 1 min of
+// tip in the background (B4; every 3rd drift tick = 3 min). Markets of an unproven
+// IRM accrue with this last rate between refreshes (ESTIMATED, <= 3 min of
 // drift). Markets of a proven IRM (3c) are re-proven with the same reads:
 // our AdaptiveRate on a copy of the tip state must equal the IRM's answer.
 func (d *detector) refreshRates(ctx context.Context, tip chain.Header) {
@@ -1584,7 +1592,7 @@ func (d *detector) refreshRates(ctx context.Context, tip chain.Header) {
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		res, err := d.osy.Read(c, calls, tip.Hash)
+		res, err := d.osy.ReadSlow(c, calls, tip.Hash)
 		if err != nil {
 			return
 		}
@@ -2011,7 +2019,7 @@ func (d *detector) proveAaveMath(ctx context.Context, tip chain.Header) {
 		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		r := aaveProof{block: tip.Number}
-		res, err := d.osy.Read(c, calls, tip.Hash)
+		res, err := d.osy.ReadSlow(c, calls, tip.Hash)
 		if err != nil {
 			return
 		}

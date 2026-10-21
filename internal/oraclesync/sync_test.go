@@ -366,21 +366,23 @@ func TestPollHotCold(t *testing.T) {
 		t.Fatal(err)
 	}
 	o1, o2 := y.S.Oracles[O1], y.S.Oracles[O2]
-	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 16, Hash: "0x10"}); err != nil {
+	// staggered per oracle: O1 = 0x01.. is due when (block + 0x01 + 0x00) % 15 == 0 -> block 29
+	due := uint64(29)
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: due + 1, Hash: "0x10"}); err != nil {
 		t.Fatal(err)
 	}
 	if o2.Price.Uint64() != 778 || o1.Price.Dec() != priceAtLoad || !y.coldSkip[O1] || y.coldSkip[O2] || y.Stats.PollColdSkipped == 0 {
-		t.Fatalf("block 16: o1 %s o2 %s cold %v skipped %d", o1.Price.Dec(), o2.Price.Dec(), y.coldSkip, y.Stats.PollColdSkipped)
+		t.Fatalf("not due: o1 %s o2 %s cold %v skipped %d", o1.Price.Dec(), o2.Price.Dec(), y.coldSkip, y.Stats.PollColdSkipped)
 	}
 	if j := y.PrepareDrift("0x10"); !j.cold[indexOf(j.oracles, o1)] {
 		t.Fatal("drift must not compare a cold oracle that was not re-read")
 	}
-	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 30, Hash: "0x1e"}); err != nil {
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: due, Hash: "0x1e"}); err != nil {
 		t.Fatal(err)
 	}
 	// vault 1.2 -> 1.21: O1 = 1e16 x 1.21e18 x 3000e8 / 1e8 = 3.63e37
 	if o1.Price.Dec() != "36300000000000000000000000000000000000" || len(y.coldSkip) != 0 {
-		t.Fatalf("block 30: o1 %s cold %v", o1.Price.Dec(), y.coldSkip)
+		t.Fatalf("due: o1 %s cold %v", o1.Price.Dec(), y.coldSkip)
 	}
 }
 
