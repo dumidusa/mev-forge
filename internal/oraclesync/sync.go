@@ -49,6 +49,12 @@ type Syncer struct {
 	// caller that is behind and applies several blocks at once: polled values
 	// are read at the newest block only (they are a current value, not a history).
 	SkipPoll bool
+
+	// HotOracle (optional) says which oracles must be re-read every block; the rest are re-read every
+	// ColdEvery blocks. nil = everything every block.
+	HotOracle func(oracle.Addr) bool
+	ColdEvery int
+	coldSkip  map[oracle.Addr]bool // oracles not re-read at the latest block
 }
 
 // Read runs view calls at one block with the bulk client (chunked, in order).
@@ -63,6 +69,7 @@ type Stats struct {
 	Demoted                                       int // oracles / feeds switched to polling after a drift finding
 	SVRUpdates                                    int // feed answers re-read after a Chainlink SVR (secondary) update
 	SVRPolled                                     int // SVR feeds switched to per-block polling
+	PollColdSkipped                               int // poll groups left for a later block (cold: no market near liquidation)
 }
 
 func blockTag(hash string) map[string]any { return map[string]any{"blockHash": hash} }
@@ -354,6 +361,39 @@ func (y *Syncer) PollFeedsOf(agg oracle.Addr) int {
 	return len(feeds)
 }
 
+// pollFor returns the part of the poll to run at this block (C4, detect 2026-10-21: the full poll took
+// 1.6 s per block): groups that price a HOT oracle (HotOracle: a market near liquidation) or no oracle
+// (Aave) every block; the others every ColdEvery blocks. coldSkip remembers what was not re-read, so the
+// drift check does not compare it.
+func (y *Syncer) pollFor(p *poll, block uint64) *poll {
+	y.coldSkip = map[oracle.Addr]bool{}
+	if y.HotOracle == nil || y.ColdEvery <= 1 || block%uint64(y.ColdEvery) == 0 {
+		return p
+	}
+	q := &poll{}
+	at := 0
+	for i, n := range p.sizes {
+		hot := p.owners[i] == nil
+		for _, o := range p.owners[i] {
+			if y.HotOracle(o.Addr) {
+				hot = true
+				break
+			}
+		}
+		if hot {
+			q.calls = append(q.calls, p.calls[at:at+n]...)
+			q.apply, q.sizes, q.owners = append(q.apply, p.apply[i]), append(q.sizes, n), append(q.owners, p.owners[i])
+		} else {
+			y.Stats.PollColdSkipped++
+			for _, o := range p.owners[i] {
+				y.coldSkip[o.Addr] = true
+			}
+		}
+		at += n
+	}
+	return q
+}
+
 // svrFeeds: the event-followed feeds whose aggregator logged SecondaryRoundIdUpdated in this block.
 func (y *Syncer) svrFeeds(logs []eth.Log) []*oracle.Feed {
 	var out []*oracle.Feed
@@ -393,13 +433,15 @@ func parseRound(r multicall.Result) (answer uint256.Int, updatedAt uint64, faile
 
 // poll is everything re-read each block, with how to apply the answers.
 type poll struct {
-	calls []multicall.Call
-	apply []func(s *oracle.State, r []multicall.Result) // one per group, in call order
-	sizes []int
+	calls  []multicall.Call
+	apply  []func(s *oracle.State, r []multicall.Result) // one per group, in call order
+	sizes  []int
+	owners [][]*oracle.Oracle // per group: the oracles it prices (nil = always polled, e.g. Aave)
 }
 
 func (y *Syncer) buildPlan() *poll {
 	p := &poll{}
+	var owners []*oracle.Oracle // set before each add
 	add := func(calls []multicall.Call, f func(*oracle.State, []multicall.Result)) {
 		if len(calls) == 0 {
 			return
@@ -407,10 +449,12 @@ func (y *Syncer) buildPlan() *poll {
 		p.calls = append(p.calls, calls...)
 		p.apply = append(p.apply, f)
 		p.sizes = append(p.sizes, len(calls))
+		p.owners = append(p.owners, owners)
 	}
 	for _, f := range y.S.Feeds {
 		if f.Mode == oracle.FeedPolled && len(f.Oracles) > 0 {
 			f := f
+			owners = f.Oracles
 			add([]multicall.Call{{Target: f.Proxy.String(), Data: oracle.SelLatestRoundData}}, func(s *oracle.State, r []multicall.Result) {
 				a, t, failed := parseRound(r[0])
 				if s.SetFeed(f, a, t, failed) && !failed {
@@ -421,6 +465,7 @@ func (y *Syncer) buildPlan() *poll {
 	}
 	for _, o := range y.S.Oracles {
 		o := o
+		owners = []*oracle.Oracle{o}
 		switch {
 		case o.Kind == oracle.KindPolled:
 			add([]multicall.Call{{Target: o.Addr.String(), Data: oracle.SelPrice}}, func(s *oracle.State, r []multicall.Result) {
@@ -442,6 +487,7 @@ func (y *Syncer) buildPlan() *poll {
 	}
 	if y.AaveOracle != "" && len(y.AaveAssets) > 0 {
 		assets := y.AaveAssets
+		owners = nil
 		add([]multicall.Call{{Target: y.AaveOracle, Data: oracle.GetAssetsPricesCall(assets)}}, func(s *oracle.State, r []multicall.Result) {
 			if !r[0].OK {
 				return // keep the old prices; the next block re-reads
@@ -481,7 +527,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) (BlockResult, e
 	if y.plan == nil {
 		y.plan = y.buildPlan()
 	}
-	p := y.plan
+	p := y.pollFor(y.plan, h.Number)
 	var pollRes []multicall.Result
 	var pollErr error
 	done := make(chan struct{})

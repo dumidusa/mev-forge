@@ -64,6 +64,7 @@ func cmdDetect(args []string) int {
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
 	quiet := fs.Bool("quiet", false, "do not print PRICE lines (feed updates)")
+	coldEvery := fs.Int("cold-every", 15, "re-read oracles of markets with no position near liquidation every N blocks only (C4; 1 = every block)")
 	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
 	llamaEvery := fs.Duration("llama-refresh", 30*time.Minute, "how often to re-check oracle prices against DefiLlama")
 	cpuProf := fs.String("cpuprofile", "", "write a CPU profile here (go tool pprof bin/liqbot <file>)")
@@ -309,6 +310,7 @@ func cmdDetect(args []string) int {
 		aStuck: map[aave.Addr]bool{}, minGross: *minGross,
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
 		gasCh: make(chan uint64, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
+	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
 	if as != nil {
 		v, why := aaveSelfTest(ctx, d, snap.Hash, snap.Timestamp, 300)
 		d.aaveMath = v
@@ -663,6 +665,8 @@ loop:
 		fmt.Fprintf(w, "%-34s logs avg %s per fetch (%d) · oracle poll avg %s (%d polls, %d skipped in catch-up) · %d blocks applied in catch-up batches (OBSERVED)\n",
 			"apply: where the time goes", ms(logs.fetchTime/time.Duration(max(1, logs.fetches))), logs.fetches,
 			ms(osy.Stats.PollTime/time.Duration(osy.Stats.Polls)), osy.Stats.Polls, osy.Stats.PollSkipped, d.batched)
+		fmt.Fprintf(w, "%-34s %d oracles hot (a position within %.0f%% of liquidation) at exit · %d poll groups left for a later block (re-read every %d blocks) (OBSERVED)\n",
+			"oracle poll (C4)", len(d.hotOracles), 100*hotBuffer, osy.Stats.PollColdSkipped, *coldEvery)
 	}
 	if len(st.total) > 0 {
 		st.print(w)
@@ -793,6 +797,10 @@ type detector struct {
 	// 3c: exact AdaptiveCurveIrm rate (proven IRMs only; others keep the last known rate)
 	rates      *liq.Rates
 	irmDemoted int
+
+	// C4: oracles of markets near liquidation (re-read every block)
+	hotOracles, hotKnown map[oracle.Addr]bool
+	hotBuf               []morpho.Addr
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1259,6 +1267,44 @@ type scanStamps struct {
 }
 
 // scan runs both detectors on the state at the end of `tip`.
+// hotBuffer: a market is HOT when a position is within this share of its liquidation threshold
+// (ASSUMED 10%: polled (non-Chainlink) prices rarely move 10% in the 30 s a cold oracle may wait).
+const hotBuffer = 0.10
+
+// updateHot marks the oracles of markets with a position near liquidation (C4): the oracle sync
+// re-reads those every block, the others every --cold-every blocks.
+func (d *detector) updateHot(now uint64) {
+	if d.hotOracles == nil {
+		d.hotOracles, d.hotKnown = map[oracle.Addr]bool{}, map[oracle.Addr]bool{}
+	}
+	clear(d.hotOracles)
+	for id, m := range d.ms.S.Markets {
+		o := d.osy.Markets[id]
+		if o == nil || m.TotalBorrowShares.IsZero() {
+			continue
+		}
+		d.hotKnown[o.Addr] = true
+		if !o.OK || o.Price.IsZero() {
+			d.hotOracles[o.Addr] = true // no usable price: keep trying every block
+			continue
+		}
+		a, _, err := d.rates.AccrueFast(id, m, now)
+		if err != nil {
+			d.hotOracles[o.Addr] = true
+			continue
+		}
+		d.hotBuf = d.idx.Above(id, liq.Threshold(&a, &o.Price)*(1-hotBuffer), d.hotBuf[:0])
+		if len(d.hotBuf) > 0 {
+			d.hotOracles[o.Addr] = true
+		}
+	}
+}
+
+// isHot: unknown oracles (a market tracked since the last scan) are hot until judged.
+func (d *detector) isHot(a oracle.Addr) bool {
+	return d.hotOracles == nil || d.hotOracles[a] || !d.hotKnown[a]
+}
+
 func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, live bool) scanStamps {
 	var s scanStamps
 	price := func(id morpho.ID) (*uint256.Int, bool) {
@@ -1272,6 +1318,7 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 	d.hits, st = liq.ScanMorpho(d.ms.S, d.idx, tip.Timestamp, price, d.rates, d.hits[:0])
 	s.st, d.lastStats, d.exactMarket = st, st, st.ExactRate
 	s.morphoDone = time.Now()
+	d.updateHot(tip.Timestamp) // after the stamp: not on the decision path
 	keys := make([]morpho.PosKey, len(d.hits))
 	for i := range d.hits {
 		keys[i] = d.hits[i].Key

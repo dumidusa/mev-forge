@@ -346,3 +346,49 @@ func TestPollFeedsOfFollowsSilentChange(t *testing.T) {
 		t.Fatalf("O1 after a silent SVR change: %s", got)
 	}
 }
+
+// C4 hot/cold poll: only O2 is hot. At block 16 (not a multiple of 15) O1's vault and its polled
+// quote feed are NOT re-read (O1 keeps its price, is marked cold for the drift check); O2 is.
+// At block 30 everything is re-read.
+func TestPollHotCold(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	for _, h := range []string{"0x10", "0x1e"} {
+		f.copyBlock("0xa", h)
+		f.set(h, V, oracle.ConvertToAssetsCall(&sample), wu(u("1210000000000000000")))
+		f.set(h, O2, oracle.SelPrice, w(778))
+	}
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(context.Context, string) ([]eth.Log, error) { return nil, nil },
+		HotOracle: func(a oracle.Addr) bool { return a == O2 }, ColdEvery: 15}
+	if _, err := y.Load(ctx, []MarketRef{{[32]byte{1}, O1}, {[32]byte{2}, O2}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	o1, o2 := y.S.Oracles[O1], y.S.Oracles[O2]
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 16, Hash: "0x10"}); err != nil {
+		t.Fatal(err)
+	}
+	if o2.Price.Uint64() != 778 || o1.Price.Dec() != priceAtLoad || !y.coldSkip[O1] || y.coldSkip[O2] || y.Stats.PollColdSkipped == 0 {
+		t.Fatalf("block 16: o1 %s o2 %s cold %v skipped %d", o1.Price.Dec(), o2.Price.Dec(), y.coldSkip, y.Stats.PollColdSkipped)
+	}
+	if j := y.PrepareDrift("0x10"); !j.cold[indexOf(j.oracles, o1)] {
+		t.Fatal("drift must not compare a cold oracle that was not re-read")
+	}
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 30, Hash: "0x1e"}); err != nil {
+		t.Fatal(err)
+	}
+	// vault 1.2 -> 1.21: O1 = 1e16 x 1.21e18 x 3000e8 / 1e8 = 3.63e37
+	if o1.Price.Dec() != "36300000000000000000000000000000000000" || len(y.coldSkip) != 0 {
+		t.Fatalf("block 30: o1 %s cold %v", o1.Price.Dec(), y.coldSkip)
+	}
+}
+
+func indexOf(os []*oracle.Oracle, o *oracle.Oracle) int {
+	for i, x := range os {
+		if x == o {
+			return i
+		}
+	}
+	return -1
+}

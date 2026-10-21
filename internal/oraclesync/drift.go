@@ -18,6 +18,7 @@ type DriftJob struct {
 	prices    []uint256.Int
 	oks       []bool
 	polled    []bool // depends on the per-block poll
+	cold      []bool // its poll was skipped at this block (cold): not compared
 	kinds     []string
 	feeds     []*oracle.Feed // event feeds: is aggregator() still the one we follow?
 	aggs      []oracle.Addr
@@ -31,7 +32,9 @@ func (y *Syncer) PrepareDrift(blockHash string) *DriftJob {
 		j.oracles = append(j.oracles, o)
 		j.prices = append(j.prices, o.Price)
 		j.oks = append(j.oks, o.OK)
-		j.polled = append(j.polled, o.Kind == oracle.KindPolled || o.HasVault() || hasPolledFeed(o))
+		pl := o.Kind == oracle.KindPolled || o.HasVault() || hasPolledFeed(o)
+		j.polled = append(j.polled, pl)
+		j.cold = append(j.cold, pl && y.coldSkip[o.Addr])
 		j.kinds = append(j.kinds, o.Kind.String())
 	}
 	for _, f := range y.S.Feeds {
@@ -102,7 +105,7 @@ func (j *DriftJob) Run(ctx context.Context) (DriftResult, error) {
 		} else {
 			ok = false
 		}
-		if j.stale && j.polled[i] {
+		if (j.stale && j.polled[i]) || j.cold[i] {
 			continue
 		}
 		if ok != j.oks[i] || (ok && p != j.prices[i]) {
