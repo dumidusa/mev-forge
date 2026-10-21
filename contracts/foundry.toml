@@ -7,6 +7,11 @@ solc_version = "0.8.28"   # pinned (DEFI_CONTRACT_GUIDELINES §1)
 evm_version = "cancun"    # Base: all Cancun opcodes incl. TSTORE since Ecotone, 2024-03-14 (EXACT: Base docs upgrades/ecotone)
 optimizer = true
 optimizer_runs = 1000000  # the hot path runs often: favour cheap calls over deploy size (W4.7)
+# test-only budget: the fork replay is ONE test tx that tries 9 route x size attempts per case; their
+# state-diff lists stay in test memory, whose cost grows quadratically (2026-10-21: MemoryOOG at the
+# default 2^30 gas after 12 cases). Our contract's gas is measured per call (gasleft), not affected.
+gas_limit = "18446744073709551615"
+memory_limit = 1073741824  # 1 GiB
 
 # the fork replay reads its cases from here (tools/w4_replay_cases.py writes them)
 fs_permissions = [{ access = "read-write", path = "./test/fixtures" }]
