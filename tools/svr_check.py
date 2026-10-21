@@ -61,7 +61,10 @@ def main():
         sys.exit("need ALCHEMY_KEY or BASE_RPC")
     rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", a.rps)
     with open(a.liqs) as fh:
-        rows = [r for r in csv.DictReader(fh) if r.get("tx") and r.get("chain", "base") == "base"]
+        rows = [r for r in csv.DictReader(fh) if r.get("tx") and r.get("chain", "base") == "base"
+                # CLAUDE.md rule: no number whose oracle price does not match DefiLlama (Stage 1 "verified");
+                # run 2026-10-21 counted mETH/mUSD $2.39M + MAMO/AERO without it -> wrong "non-SVR pie"
+                and str(r.get("verified", "true")).lower() == "true"]
     rows.sort(key=lambda r: -float(r.get("bonus_usd") or 0))
     rows = rows[:a.top]
     cls_of, agg_of = {}, {}
