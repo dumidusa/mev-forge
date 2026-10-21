@@ -32,7 +32,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 - [x] W1.1 follow heads (websocket + poll), reorg undo — `internal/chain`
 - [x] W1.2 Morpho positions: discover → snapshot → follow → drift proof — `liqbot positions`
 - [x] W1.3 **Aave V3 positions** on Base (same 4 steps; scaled balances × index) — PR #4
-- [ ] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit)
+- [x] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit) · ✅ proven 2026-10-21 (detect report: stages p50/p95)
 
 **Done when:** `liqbot positions` follows Morpho + Aave for 1 hour with 0 drift mismatches.
 
@@ -68,13 +68,13 @@ work) with a strict per-liquidation net check — selling everything blindly the
 
 ## Week 2 — detect liquidatable positions live (log only, no tx) 🟡
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
-- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`) · code ✅, live proof: 30 min with drift 0
-- [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan) — `internal/liq/index.go`: sorted by borrowShares/collateral (interest never re-sorts it) · code ✅
-- [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)} — `liqbot detect` · Morpho math EXACT (`protocols/morpho/liquidate.go`), NET = R1 quotes in Go (`internal/dexquote`) · code ✅, live run pending
-- [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors — random test: two-stage == full scan; bench 0.23 ms/block for 60k borrowers (OBSERVED, offline) · code ✅
+- [x] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`) · code ✅, live proof: 30 min with drift 0 · ✅ LIVE PROOF 2026-10-21: 0 / 57,491 prices wrong in 60 min (incl. SVR fixes)
+- [x] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan) — `internal/liq/index.go`: sorted by borrowShares/collateral (interest never re-sorts it) · code ✅ · ✅ live 2026-10-21
+- [x] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)} — `liqbot detect` · Morpho math EXACT (`protocols/morpho/liquidate.go`), NET = R1 quotes in Go (`internal/dexquote`) · code ✅, live run pending · ✅ live 2026-10-21 (Morpho 188 / Aave 337 flags, positions 0 / 16,900 drift)
+- [x] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors — random test: two-stage == full scan; bench 0.23 ms/block for 60k borrowers (OBSERVED, offline) · code ✅ · ✅
 - [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd) — MARKET alert + oracle tracked from that block · code ✅
 - [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner? — every Morpho Liquidate / Aave LiquidationCall → SEEN / SAME-BLOCK / MISSED / UNEXPLAINED + lead in blocks and ms · code ✅, needs live liquidations
-- [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched)
+- [x] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched) · ✅ fired live 2026-10-21 (SVR transmitSecondary alert)
 
 Known limits (fix later, written down so we don't forget):
 - Aave stage 2: local exact HF (`internal/liq/aave_exact.go`, 2 rounding variants) **only if** the startup self-test matches `getUserAccountData` for every sampled user, re-proven every drift tick; else the eth_call (B6 ✅ code, live proof pending).
@@ -86,10 +86,10 @@ Known limits (fix later, written down so we don't forget):
 
 ## Week 3 — dry-run on a fork ⬜
 **Goal:** prove the full money path without sending real txs.
-- [ ] W3.1 fork Base at a real past liquidation block (anvil)
-- [ ] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth**
-- [x] W3.3 replay past liquidations: our net vs the winner's — `contracts/test/ReplayMorpho.t.sol` (2026-10-21): 12/14 replayed, repaid == winner's 12/12 (EXACT), NET after DEX 93% of GROSS; 2 fails = 148k/127k cbXRP too big for one route → W3.2
-- [ ] W3.4 measure: oracle update → decision → tx built (target p95 in ms)
+- [x] W3.1 fork Base at a real past liquidation block (anvil) — ✅ done with Foundry forks (ReplayMorpho.t.sol), no anvil needed
+- [x] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth** — ✅ 2026-10-21: routes × 100/50/25 %; the 2 big cbXRP cases (148k/127k) win at 50 % (88 % / 81 % kept)
+- [x] W3.3 replay past liquidations: our net vs the winner's — `contracts/test/ReplayMorpho.t.sol` (2026-10-21): 14/14 replayed (2026-10-21, with W3.2 sizes), repaid == winner's 12/12 full-size (EXACT), NET after DEX $35,833 of $40,272 GROSS = 88 % (before gas)
+- [x] W3.4 measure: oracle update → decision → tx built (target p95 in ms) — ✅ calldata build < 1 ms (internal/liqtx, 0.16 µs) · seen→decided p50 442 ms, p95 3.9 s at HOME (Alchemy free tier 429s + RTT) → re-measure on the server (W6)
 - [ ] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner
 
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
@@ -97,11 +97,11 @@ Known limits (fix later, written down so we don't forget):
 ## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
 - [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key)
 - [x] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
-- [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅
-- [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅
-- [ ] W4.7 (measured 575–709k cold single liq; winners amortize via batches → batch liquidation later) **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
+- [x] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅ · ✅
+- [x] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅ · ✅
+- [ ] W4.7 (measured 575–709k cold single liq; winners amortize via batches → batch liquidation later) **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx) · 2026-10-21 replay: ours 580–810k per single liq vs winners 688k–7.0M single/double-liq txs, 235k only when 11 liqs share one tx (OBSERVED) → batch liquidation is the lever, not micro-tuning
 - [ ] W4.5 Aave path with flash loan — Morpho flashLoan (fee 0) → liquidationCall → sell; offline tests ✅ (close factor case) · fork test later (Aave Base = SVR auction, not the fast path)
-- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ · fresh-eyes review ✅ (1 critical + 2 high found and fixed, contracts/README.md) · real gas: fork replay
+- [x] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ · fresh-eyes review ✅ (1 critical + 2 high found and fixed, contracts/README.md) · real gas: fork replay · ✅
 
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
 
