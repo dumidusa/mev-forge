@@ -52,6 +52,9 @@ CLAUDE.md
 │        all Base markets (Stage 1, VERIFIED prices only): non-SVR left ≈ cbETH/USDC $7.9k/30d NET all bots,
 │        98% one month (Oct 8 crash) → Base liquidations alone ≈ small for us. MAMO/AERO/mETH = unverified prices
 │        → strategy shifts to a portfolio: R20 SVR auction · R11 other chains · R9/R10 arbitrage · R12–R14 niches
+│     R20 ✅ (results/24): SVR auction on Base = Atlas, permissionless, BUT winning bid ≈ 99% of GROSS bonus (median,
+│        59 auctions, OBSERVED); winners keep ~7% before DEX + gas → ❌ not worth building
+│     RULE (Dumidu 2026-10-21): finish open PROOFS first, one at a time; no new building / parallel work until then
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction
