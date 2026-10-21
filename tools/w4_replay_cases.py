@@ -126,6 +126,27 @@ class Resolver:
         return "0x" + out
 
 
+def build_cases(rpc, q, res, r, rc, block, pre, nroutes, extra=None):
+    """Every Morpho liquidation of one winner's receipt -> fork-test cases (routes resolved at block - 1)."""
+    cases = []
+    for lq in parse_liquidations(rc):
+        raw = rpc.call("eth_call", [{"to": MORPHO, "data": SEL_ID_TO_PARAMS + lq["id"][2:]}, m.hx(block - 1)])
+        loan, coll = "0x" + raw[2:66][-40:], "0x" + raw[66:130][-40:]
+        routes = s2.discover(q, coll, loan, [(block - 1, lq["seized"])], nroutes)
+        hexes = [h for h in (res.route_hex(rt, block - 1) for rt in routes) if h]
+        if not hexes:
+            print(f"  {r['tx'][:12]} log {lq['logIndex']}: no route resolved, skipped")
+            continue
+        cases.append(dict(tx=r["tx"], block=block, id=lq["id"], borrower=lq["borrower"], seized=str(lq["seized"]),
+                          repaid=str(lq["repaid"]), badDebt=str(lq["badDebt"]),
+                          winnerGas=m.ih(rc["gasUsed"]) // lq["liqsInTx"], liqsInTx=lq["liqsInTx"],
+                          bonusCents=int(round(float(r.get("bonus_usd") or 0) * 100)), market=r.get("market", ""),
+                          routes=hexes, pre=pre, **(extra or {})))
+        print(f"  {r['tx'][:12]} block {block} {r.get('market', '')}: seized {lq['seized']} repaid {lq['repaid']}"
+              f" · {len(hexes)} routes · {len(pre)} price updates before it in the block")
+    return cases
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--liqs", default=next((p for p in DEFAULT_IN if os.path.exists(p)), DEFAULT_IN[0]))
@@ -148,21 +169,7 @@ def main():
         block = m.ih(rc["blockNumber"])
         blogs = rpc.call("eth_getLogs", [{"fromBlock": m.hx(block), "toBlock": m.hx(block), "topics": [TOPIC_ANSWER_UPDATED]}])
         pre = pre_updates(blogs, m.ih(rc["transactionIndex"]))
-        for lq in parse_liquidations(rc):
-            raw = rpc.call("eth_call", [{"to": MORPHO, "data": SEL_ID_TO_PARAMS + lq["id"][2:]}, m.hx(block - 1)])
-            loan, coll = "0x" + raw[2:66][-40:], "0x" + raw[66:130][-40:]
-            routes = s2.discover(q, coll, loan, [(block - 1, lq["seized"])], a.routes)
-            hexes = [h for h in (res.route_hex(rt, block - 1) for rt in routes) if h]
-            if not hexes:
-                print(f"  {r['tx'][:12]} log {lq['logIndex']}: no route resolved, skipped")
-                continue
-            cases.append(dict(tx=r["tx"], block=block, id=lq["id"], borrower=lq["borrower"], seized=str(lq["seized"]),
-                              repaid=str(lq["repaid"]), badDebt=str(lq["badDebt"]),
-                              winnerGas=m.ih(rc["gasUsed"]) // lq["liqsInTx"], liqsInTx=lq["liqsInTx"],
-                              bonusCents=int(round(float(r.get("bonus_usd") or 0) * 100)), market=r.get("market", ""),
-                              routes=hexes, pre=pre))
-            print(f"  {r['tx'][:12]} block {block} {r.get('market', '')}: seized {lq['seized']} repaid {lq['repaid']}"
-                  f" · {len(hexes)} routes · {len(pre)} price updates before it in the block")
+        cases += build_cases(rpc, q, res, r, rc, block, pre, a.routes)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w") as fh:
         json.dump(dict(source=a.liqs, n=len(cases), cases=cases), fh, indent=1)

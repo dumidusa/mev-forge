@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs
 
 test:
 	go test ./... -count=1
@@ -28,3 +28,7 @@ research-quick:
 # the open Week 2-4 proofs (~1 h 20 m): one log in results/_runs/ to attach
 proofs:
 	./tools/research_all.sh proofs
+
+# fork tests only (~5 min): W4.1 read, W3.2/W3.3 replay, W3.5 validity replay
+fork-proofs:
+	./tools/research_all.sh fork

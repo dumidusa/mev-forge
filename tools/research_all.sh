@@ -5,6 +5,7 @@
 #   make research-quick    fast: tests → Stage 2 (cbXRP, 100 liqs) → R2   (Stage 1 only if liqs.csv is missing)
 #   make proofs            the open Week 2-4 proofs, ~1 h 20 m: all offline tests → fork replay (W3.2 sizes)
 #                          → liqbot detect 60 min (W2.1 drift with SVR, C4 poll speed, W3.4 latency)
+#   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
@@ -35,7 +36,7 @@ run() {   # run <name> <command...>
 skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
-KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; [ "$MODE" = "proofs" ] && KEYS="ALCHEMY_KEY"
+KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ]; } && KEYS="ALCHEMY_KEY"
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
@@ -47,6 +48,23 @@ for t in tools/test_*.py; do
 done
 if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; fi
 
+CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
+[ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "fork" ]; then
+  if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho|ValidityReplay'" || ok=0
+    [ -f contracts/test/fixtures/replays.json ] || run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
+    [ -f contracts/test/fixtures/validity.json ] || run "W3.5 validity cases (same-block, non-SVR)" "$PY" tools/w3_validity_cases.py --liqs "$CASES_IN" --n 15
+    run "W4.1 fork read (Morpho getters == raw slots)" sh -c "cd contracts && forge test --match-contract ReadMorpho -vv"
+    run "W3.2 + W3.3 fork replay (routes x 100/50/25% size)" sh -c "cd contracts && forge test --match-contract ReplayMorpho -vv"
+    run "W3.5 validity-tx replay (update -> our liq)" sh -c "cd contracts && forge test --match-contract ValidityReplay -vv"
+  else
+    skip "fork tests" "forge not installed or forge-std missing (see contracts/README.md)"
+  fi
+  ok=0
+fi
+
 if [ "$ok" -eq 1 ] && [ "$MODE" = "proofs" ]; then
   run "Go vet + tests" sh -c "go vet ./... && go test ./... -count=1" || ok=0
   run "build liqbot" go build -o bin/liqbot ./cmd/liqbot || ok=0
@@ -56,11 +74,7 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "proofs" ]; then
     skip "W4 contract tests" "forge not installed or forge-std missing (see contracts/README.md)"
   fi
   if [ "$ok" -eq 1 ]; then
-    if [ ! -f contracts/test/fixtures/replays.json ]; then
-      CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
-      [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
-      run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
-    fi
+    [ -f contracts/test/fixtures/replays.json ] || run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
     [ -f contracts/test/fixtures/replays.json ] &&
       run "W3.2 + W3.3 fork replay (routes x 100/50/25% size)" sh -c "cd contracts && forge test --match-contract Replay -vv"
     run "W2.1 + C4 + W3.4 detect live (60 min)" ./bin/liqbot detect --duration 60m --quiet
@@ -124,13 +138,11 @@ if [ "$ok" -eq 1 ]; then
 
   # W4 contract: offline tests always; fork replay of real liquidations in full mode
   if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
-    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho'"
-    if [ "$MODE" = "full" ]; then
-      CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
-      [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
-      if [ -f "$CASES_IN" ] && run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25; then
-        run "W4 fork tests (read slots + replay)" sh -c "cd contracts && forge test --match-contract 'Replay|ReadMorpho' -vv"
-      fi
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho|ValidityReplay'"
+    if [ "$MODE" = "full" ] && [ -f "$CASES_IN" ]; then
+      run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
+      run "W3.5 validity cases (same-block, non-SVR)" "$PY" tools/w3_validity_cases.py --liqs "$CASES_IN" --n 15
+      run "W4 fork tests (read slots + replay + validity)" sh -c "cd contracts && forge test --match-contract 'Replay|ReadMorpho|ValidityReplay' -vv"
     fi
   else
     skip "W4 contract tests" "forge not installed or forge-std missing (see contracts/README.md)"
@@ -141,9 +153,9 @@ say ""
 say "════════ SUMMARY ════════"
 for i in "${!NAMES[@]}"; do say "$(printf '  %-45s %s' "${NAMES[$i]}" "${STATUS[$i]}")"; done
 say ""
-if [ "$MODE" = "proofs" ]; then
+if [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ]; then
   say "Key lines (also in the log above):"
-  KEY="$(grep -E '^(PASS|FAIL|WARN|INFO) |replayed [0-9]|USDC-loan cases|median gas|oracle drift|oracle poll \(C4\)|apply: where|seen -> decided \(total\)|decided -> tx built|hiccups|Suite result' "$LOG")"
+  KEY="$(grep -E '^(PASS|FAIL|WARN|INFO) |replayed [0-9]|USDC-loan cases|median gas|oracle drift|oracle poll \(C4\)|apply: where|seen -> decided \(total\)|decided -> tx built|hiccups|Suite result|\[FAIL|W3\.5:|not liquidatable right|FAILED on every|SKIP:' "$LOG")"
   say "$KEY"
   say ""
 fi
