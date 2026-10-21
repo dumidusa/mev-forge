@@ -36,6 +36,10 @@ contract ValidityReplayTest is ReplayBase {
         console.log(
             "case | market | GROSS at our moment (loan units, EXACT) | our profit | our gas | winner gas | route @ size | winner was N txs after the update"
         );
+        bytes32 forked;
+        uint256 preFork;
+        uint256 postFork;
+        uint256 post;
         for (uint256 i; i < t.n; ++i) {
             Case memory c = _case(js, i);
             string memory k = string.concat(".cases[", vm.toString(i), "]");
@@ -43,9 +47,19 @@ contract ValidityReplayTest is ReplayBase {
             uint256 gap = vm.parseJsonUint(js, string.concat(k, ".gap"));
             bool exact = vm.parseJsonBool(js, string.concat(k, ".updateExact"));
 
-            vm.createSelectFork("base", update); // just before the update tx
+            // one fork pair per update tx (several cases share one): `preFork` stays untouched (state just before
+            // the update), `postFork` gets the update applied once and a clean snapshot of that
+            if (update != forked) {
+                preFork = vm.createFork("base", update);
+                postFork = vm.createSelectFork("base", update);
+                vm.transact(update); // the Chainlink update, as the sequencer committed it
+                post = vm.snapshotState();
+                forked = update;
+            }
+            vm.selectFork(preFork);
             bool wasLiq = _liquidatable(c);
-            vm.transact(update); // the Chainlink update, as the sequencer committed it
+            vm.selectFork(postFork);
+            vm.revertToState(post); // right after the update, clean (undoes the previous case)
             if (wasLiq) t.before++;
             if (!_liquidatable(c)) {
                 console.log(
