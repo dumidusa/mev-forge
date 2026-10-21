@@ -43,6 +43,10 @@ CLAUDE.md
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │     R2 ✅ (results/08): all top Morpho markets on Base = Chainlink PUSH, no SVR auction → speed race holds
 │        oracle steps: alts ~0.5%, ETH/cbETH ~0.15% (W6.2 triggers) · JitoSOL = custom oracle (check by hand)
+│     ⚠️ R2 CORRECTED 2026-10-21: big cbXRP winners' txs START with SecondaryRoundIdUpdated (Chainlink SVR
+│        DualAggregator, XRP/USD 0xfa9e…): the OEV-auction winner writes the price inside its own liquidation tx.
+│        R2 only looked at AnswerUpdated → missed it. Likely all "slot 17" feeds (ETH XRP SOL BTC DOGE LTC ADA HYPE ZEC)
+│        → those markets' price-driven liqs = AUCTION, not speed/validity tx. R2b (tools/svr_check.py) measures the $ share
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

@@ -92,6 +92,10 @@ var (
 	SelBaseCurrencyUnit = selector(SigBaseCurrencyUnit)
 
 	TopicAnswerUpdated = func() string { h := keccak.Sum256([]byte(SigAnswerUpdated)); return eth.Hex(h[:]) }()
+
+	// Chainlink SVR DualAggregator: the OEV auction winner writes the price inside its own liquidation tx
+	// (seen 2026-10-21 as the first log of big cbXRP winners' txs: tools/w4_inspect_tx.py)
+	TopicSecondaryRoundIdUpdated = func() string { h := keccak.Sum256([]byte("SecondaryRoundIdUpdated(uint32)")); return eth.Hex(h[:]) }()
 )
 
 func selector(sig string) []byte { h := keccak.Sum256([]byte(sig)); return h[:4] }

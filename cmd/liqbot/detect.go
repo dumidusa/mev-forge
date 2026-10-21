@@ -1097,6 +1097,13 @@ func (d *detector) checkUpdateKinds(ctx context.Context, all []eth.Log) {
 		return
 	}
 	for _, l := range all {
+		// SVR secondary update on one of our feeds: the auction winner priced it inside its own tx (R2b)
+		if len(l.Topics) > 0 && strings.EqualFold(l.Topics[0], oracle.TopicSecondaryRoundIdUpdated) {
+			if agg, err := oracle.ParseAddr(l.Address); err == nil && len(d.osy.S.ByAgg[agg]) > 0 {
+				d.recordKind([2]string{l.Address, "transmitSecondary"}, l.BlockNumber)
+			}
+			continue
+		}
 		if len(l.Topics) == 0 || !strings.EqualFold(l.Topics[0], oracle.TopicAnswerUpdated) || d.kindSeen[l.TxHash] {
 			continue
 		}

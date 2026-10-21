@@ -31,7 +31,6 @@ contract ReplayMorphoTest is Test {
         string market;
         uint256 bonusUsd100; // GROSS bonus in cents
         bytes[] routes;
-        bytes32[] pre; // price-update txs of the same block before the winner (run first)
     }
 
     struct Result {
@@ -69,26 +68,20 @@ contract ReplayMorphoTest is Test {
             Case memory c = _case(js, i);
             // one fork per tx: several cases of the same tx (a bot liquidating many borrowers at once) reuse it
             if (c.tx != forkedTx) {
-                // fork at the END of the previous block (no replay of the block's earlier txs: fast). If one of
-                // them touched this position, Morpho's repaid amount differs and the case shows NOT exact.
-                vm.createSelectFork("base", c.block_ - 1);
-                // run "in" the winner's block: same number and time, so Morpho accrues the same interest
-                // (Base block time 2 s until Denim, Base docs; these blocks are all before it)
-                vm.roll(c.block_);
-                vm.warp(block.timestamp + 2);
-                // the Chainlink update(s) the winner reacted to, then us = what a validity tx does (W3.5)
-                (,,address oracle_,,) = MORPHO.idToMarketParams(c.id);
-                uint256 p0 = IOracle(oracle_).price();
-                for (uint256 j; j < c.pre.length; ++j) vm.transact(c.pre[j]);
-                console.log(string.concat("   fork block ", vm.toString(c.block_ - 1), " + ", vm.toString(c.pre.length),
-                    " update tx(s): oracle price ", vm.toString(p0), " -> ", vm.toString(IOracle(oracle_).price())));
-                if (!_liquidatable(c)) {
-                    // the price the winner saw is not in this state (run 3: a Chainlink step missing): use the
-                    // EXACT state right before the winner's tx (slow: forge replays the block up to it)
-                    console.log("   fast fork still healthy -> exact fork at the winner's tx (slow)");
-                    vm.createSelectFork("base", c.tx);
+                // the price the winner liquidated at: its own tx writes it (Chainlink SVR secondary report,
+                // SecondaryRoundIdUpdated as its first log - tools/w4_inspect_tx.py, 2026-10-21), so read the
+                // oracle at the END of the block, then fork right BEFORE the winner's tx and use that price
+                vm.clearMockedCalls();
+                vm.createSelectFork("base", c.block_);
+                (,, address oracle_,,) = MORPHO.idToMarketParams(c.id);
+                uint256 pWinner = IOracle(oracle_).price();
+                vm.createSelectFork("base", c.tx);
+                uint256 pBefore = IOracle(oracle_).price();
+                if (pWinner != pBefore) {
+                    vm.mockCall(oracle_, abi.encodeWithSelector(IOracle.price.selector), abi.encode(pWinner));
                 }
-                (forkedTx, base) = (c.tx, vm.snapshotState());
+                console.log(string.concat("   oracle before the winner's tx ", vm.toString(pBefore), " - after its block ",
+                    vm.toString(pWinner), pWinner != pBefore ? " (SVR: price set inside the winner's tx, used here)" : ""));
             } else {
                 vm.revertToState(base);
                 base = vm.snapshotState();
@@ -138,7 +131,6 @@ contract ReplayMorphoTest is Test {
         c.market = vm.parseJsonString(js, string.concat(k, ".market"));
         c.bonusUsd100 = vm.parseJsonUint(js, string.concat(k, ".bonusCents"));
         c.routes = vm.parseJsonBytesArray(js, string.concat(k, ".routes"));
-        c.pre = vm.parseJsonBytes32Array(js, string.concat(k, ".pre"));
     }
 
     /// Try every route at the pre-winner state and keep the best. Every account an attempt touched is made

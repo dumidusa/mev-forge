@@ -49,6 +49,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
 | R9 | **Base DEX arb with validity txs** (backrun only): study 06 said ❌ because spam ate profit (gas = 29% of gross); a validity tx that loses costs $0 → does the arb pie become worth it? | ⬜ | `results/12-arb-validity/` |
 | R10 | **CEX–DEX arbitrage on Base** (price gap Coinbase/Binance vs Base DEXes): how big is the pie, who takes it, capital needed? measure only, no money | ⬜ | `results/13-cex-dex/` |
+| R2b | **SVR share**: winners' txs that write the price themselves (SecondaryRoundIdUpdated before Liquidate) → % of GROSS $ by month / market. If big: validity-tx edge only on non-SVR feeds + interest-driven liqs; study joining the SVR auction | ⏳ `tools/svr_check.py` | `results/23-svr/` |
 | R11 | **crash-day study**: the 3–5 biggest crash days of 12 months, per EVM chain: GROSS pie, winners' delay + fees/bribes, number of bots → which chains are worth adding | ⬜ | `results/14-crash-days/` |
 | R12 | **scheduled liquidations**: timelocked LLTV / liquidation-threshold cuts (Aave governance, Morpho curators) → positions liquidatable at a block known days ahead | ⬜ | `results/15-scheduled/` |
 | R13 | **time-decay oracles** (Pendle PT markets on Morpho): exact liquidation second from the oracle formula + interest (`LiquidatableAt`) | ⬜ | `results/16-pt-decay/` |

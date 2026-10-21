@@ -86,6 +86,15 @@ if [ "$ok" -eq 1 ]; then
     skip "R3 deep study (60 days, failed attempts)" "full mode only (slow)"
   fi
 
+  # R2b: how much liquidation money goes through Chainlink SVR (price written inside the winner's tx)
+  SVR_IN="results/11-same-block/deep_recent/deep_liqs.csv"
+  [ -f "$SVR_IN" ] || SVR_IN="results/02-base-morpho-deep/deep_liqs.csv"
+  if [ -f "$SVR_IN" ]; then
+    run "R2b SVR check (300 biggest liquidations)" "$PY" tools/svr_check.py --liqs "$SVR_IN" --top 300
+  else
+    skip "R2b SVR check" "no deep_liqs.csv"
+  fi
+
   # W4 contract: offline tests always; fork replay of real liquidations in full mode
   if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
     run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho'"

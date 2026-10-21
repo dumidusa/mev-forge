@@ -9,6 +9,10 @@
 | W4.1 | fork test: Morpho slots == getters | ✅ on Mac |
 | Research | R1 R2 ✅, R5 🟡, R3 60-day ✅; R11–R19 + docs/IDEAS.md added | results/ |
 
+## ⚠️ New finding 2026-10-21
+Big cbXRP winners use **Chainlink SVR** (price written inside their own tx). R2 was wrong for those feeds.
+Run R2b (`python3 tools/svr_check.py --top 300`) before building more of the validity-tx path.
+
 ## Open — do these next, in order
 | # | Step | Command | Status |
 |---|---|---|---|
