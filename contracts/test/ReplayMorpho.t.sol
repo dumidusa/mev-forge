@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {Test, console, Vm} from "forge-std/Test.sol";
 import {Liquidator} from "../src/Liquidator.sol";
-import {IMorpho, Id, MarketParams} from "../src/interfaces/IMorpho.sol";
+import {IMorpho, IOracle, Id, MarketParams} from "../src/interfaces/IMorpho.sol";
 import {IERC20, IAavePool} from "../src/interfaces/IExternal.sol";
 
 // W4 + W3.3/W3.5: replay REAL past Morpho liquidations on Base with our contract.
@@ -77,12 +77,17 @@ contract ReplayMorphoTest is Test {
                 vm.roll(c.block_);
                 vm.warp(block.timestamp + 2);
                 // the Chainlink update(s) the winner reacted to, then us = what a validity tx does (W3.5)
+                (,,address oracle_,,) = MORPHO.idToMarketParams(c.id);
+                uint256 p0 = IOracle(oracle_).price();
                 for (uint256 j; j < c.pre.length; ++j) vm.transact(c.pre[j]);
+                console.log(string.concat("   fork block ", vm.toString(c.block_ - 1), " + ", vm.toString(c.pre.length),
+                    " update tx(s): oracle price ", vm.toString(p0), " -> ", vm.toString(IOracle(oracle_).price())));
                 (forkedTx, base) = (c.tx, vm.snapshotState());
             } else {
                 vm.revertToState(base);
                 base = vm.snapshotState();
             }
+            _health(c);
             Result memory r = _replay(c);
             vm.writeLine(PROGRESS, string.concat(vm.toString(i + 1), " / ", vm.toString(t.n), "  ", r.done ? "ok" : "failed",
                 r.done && !r.repaidExact ? " (repaid differs: state changed earlier in the block)" : ""));
@@ -164,6 +169,17 @@ contract ReplayMorphoTest is Test {
         r.repaidExact = IERC20(mp.loanToken).balanceOf(address(MORPHO)) - morphoBefore == c.repaid;
         r.gasTx = g + 21_000 + _calldataGas(cd);
         r.usdc = mp.loanToken == 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
+    }
+
+    /// diagnostics: Morpho's health inputs for this borrower at the fork state (not accrued: ~2 s of interest)
+    function _health(Case memory c) internal view {
+        (,, address oracle_,, uint256 lltv) = MORPHO.idToMarketParams(c.id);
+        (,, uint128 tba, uint128 tbs,,) = MORPHO.market(c.id);
+        (, uint128 bs, uint128 coll) = MORPHO.position(c.id, c.borrower);
+        uint256 borrowed = tbs == 0 ? 0 : (uint256(bs) * (uint256(tba) + 1) + tbs + 1e6 - 1) / (uint256(tbs) + 1e6);
+        uint256 maxBorrow = uint256(coll) * IOracle(oracle_).price() / 1e36 * lltv / 1e18;
+        console.log(string.concat("   borrower ", vm.toString(c.borrower), ": collateral ", vm.toString(uint256(coll)),
+            " borrowed ", vm.toString(borrowed), " maxBorrow ", vm.toString(maxBorrow), borrowed > maxBorrow ? " -> LIQUIDATABLE" : " -> healthy"));
     }
 
     function _setup(Case memory c) internal returns (Liquidator liq, MarketParams memory mp) {
