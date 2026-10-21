@@ -1,0 +1,45 @@
+# STRATEGY — what the bot earns with, in which order (2026-10-21)
+
+Rule (CLAUDE.md §6): est. NET capture ≥ $2k/month = module ✅ · $500–2k = cheap add-on ⚠️ · < $500 = park ❌.
+Wish: 5 modules ≥ $10k/month each. **Honest today: no data shows even one at ≥ $10k NET for us.**
+So the plan is: measure the 5 best candidates with ONE research sprint, then build the winners as modules.
+
+## Candidates (ranked by chance to reach $10k+)
+| # | Module | Evidence today | Must be true for $10k+ | Measured by |
+|---|---|---|---|---|
+| M1 | **Multi-chain liquidations** (Base + HyperEVM + Arbitrum + Avalanche + Ethereum + new chains; one module, one config per chain) | 🟡 Stage 1: Base $299k, ETH $636k, HyperEVM $49k GROSS/30d all bots; "est. you" ~$28–34k GROSS before SVR | after removing SVR / OEV auctions, public NET for us ≥ $10k | sprint 1: `svr_multi.py` + `strategy_report.py` |
+| M2 | **Ethereum DEX arbitrage** (backrun via builders) | 🟡 bots pay 58–82 % to builders; ~$8–16k at 5 % capture | NET after the builder bribe ≥ $10k | existing study 01; re-check later (BigQuery) |
+| M3 | **L2 arbitrage with validity txs** (Base first, R9) | 🟡 Base arb pie $123k in 1 day (all bots); spam ate profits | a lost validity attempt costs $0 → arb NET flips positive | sprint 1: `l2_arb_scan.py` (spam-free view) |
+| M4 | **Rate arb**: vault ↔ DEX + stablecoin depeg (F1 + F2) | 🔴 not measured | steady gap ≥ $300/day after gas + depeg days | sprint 2 (new tool) |
+| M5 | **CEX–DEX arbitrage** (R10) | 🔴 not measured; needs capital | our share with ≤ $5k inventory ≥ $10k | sprint 2 (new tool) |
+
+Niches (add-on modules after the 5; cheap ones measured in sprint 1 from the same data):
+R15 long-tail forks · R17 cross-chain borrowers · R18 bundled dust (sprint 1) ·
+R12 scheduled liquidations · R13 Pendle PT · R14 redemptions · R16 Dutch auctions · F3 LLAMMA · F6 new chains early (later) ·
+R19 AI rule-watcher (protects the others, Week 5+).
+
+## Module design
+```text
+            ┌──────────── CORE (shared, Week 5) ─────────────────────────┐
+ chain ───► │ state sync · oracle tracker · Flashblocks · executor ·     │
+ adapters   │ validity sender · nonce/fees · SAFETY (caps, kill switch)  │
+            └───────┬───────────┬───────────┬───────────┬────────────────┘
+                    │ Strategy interface: Detect → Simulate → Build
+             ┌──────┴──┐  ┌─────┴───┐  ┌────┴────┐  ┌───┴─────┐
+             │ M1 liq  │  │ M2 ETH  │  │ M3 L2   │  │ M4 rate │  …
+             └─────────┘  └─────────┘  └─────────┘  └─────────┘
+ each module: OFF by default · own $ cap · own kill switch · own P&L · 1 week dry-run before live
+              RULE 3: < $500/month for 3 months → switched off
+```
+
+## Research sprint 1 — `make research-strategies` (one command, one report)
+| Step | Script | Question |
+|---|---|---|
+| 1 | `tools/svr_multi.py` | per chain: which share of liquidation $ is won through an OEV auction (Chainlink SVR) vs public? |
+| 2 | `tools/strategy_report.py` | per chain × protocol: public GROSS, est. NET for us, bots, leader share, p10/median/p90, one-month concentration; niches R15 / R17 / R18 |
+| 3 | `tools/l2_arb_scan.py` (Base, 1 day) | M3: arb gross vs the cost of the winning tx only (a validity tx pays nothing when it loses) |
+Inputs: the Stage 1 `liqs.csv` files already on disk (no new 90-day download).
+
+## Decision after the sprint
+Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
+Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.

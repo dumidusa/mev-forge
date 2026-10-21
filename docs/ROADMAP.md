@@ -5,7 +5,7 @@ Every step = **write → run → look at the output together → next**. Rules: 
 All research scripts in one go: **`make research`** (or `make research-quick`) → attach the one log file from `results/_runs/`.
 
 ```text
-Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 🟡 ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
+Phase 0 ✅ ─► Week 1 ✅ ─► Week 2 ✅ ─► Week 3 ✅ ─► Week 4 ✅ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
    doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     strategy #2  more chains  NFT, Solana
                                 ▲
         Research R1–R10 run next to the weeks (they decide WHAT to build)
@@ -27,7 +27,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 ## Phase 0 — ready to build ✅
 `liqbot doctor` passes: keys, RPC, contracts, topics, latency baseline. Details: `docs/PHASE0.md`.
 
-## Week 1 — bot core 🟡
+## Week 1 — bot core ✅
 **Goal:** follow Base blocks, keep every borrower position exact.
 - [x] W1.1 follow heads (websocket + poll), reorg undo — `internal/chain`
 - [x] W1.2 Morpho positions: discover → snapshot → follow → drift proof — `liqbot positions`
@@ -66,7 +66,7 @@ New ideas go through **docs/IDEAS.md** (card → score → research → gate →
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.
 
-## Week 2 — detect liquidatable positions live (log only, no tx) 🟡
+## Week 2 — detect liquidatable positions live (log only, no tx) ✅ (W2.5/W2.6 live events → W5.7 dry-run)
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
 - [x] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`) · code ✅, live proof: 30 min with drift 0 · ✅ LIVE PROOF 2026-10-21: 0 / 57,491 prices wrong in 60 min (incl. SVR fixes)
 - [x] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan) — `internal/liq/index.go`: sorted by borrowShares/collateral (interest never re-sorts it) · code ✅ · ✅ live 2026-10-21
@@ -84,18 +84,18 @@ Known limits (fix later, written down so we don't forget):
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
 
-## Week 3 — dry-run on a fork ⬜
+## Week 3 — dry-run on a fork ✅
 **Goal:** prove the full money path without sending real txs.
 - [x] W3.1 fork Base at a real past liquidation block (anvil) — ✅ done with Foundry forks (ReplayMorpho.t.sol), no anvil needed
 - [x] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth** — ✅ 2026-10-21: routes × 100/50/25 %; the 2 big cbXRP cases (148k/127k) win at 50 % (88 % / 81 % kept)
 - [x] W3.3 replay past liquidations: our net vs the winner's — `contracts/test/ReplayMorpho.t.sol` (2026-10-21): 14/14 replayed (2026-10-21, with W3.2 sizes), repaid == winner's 12/12 full-size (EXACT), NET after DEX $35,833 of $40,272 GROSS = 88 % (before gas)
 - [x] W3.4 measure: oracle update → decision → tx built (target p95 in ms) — ✅ calldata build < 1 ms (internal/liqtx, 0.16 µs) · seen→decided p50 442 ms, p95 3.9 s at HOME (Alchemy free tier 429s + RTT) → re-measure on the server (W6)
-- [ ] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner
+- [x] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner — ✅ 2026-10-21 (`ValidityReplay.t.sol`): 32/32 liquidatable right after the update, 0 before it, 32/32 replayed with profit, repaid == winner's 31/32; NET after DEX $61,786 of $76,925 GROSS = 80 % (before gas + validity fee; Sept cbXRP push updates). Winners often 1 tx after the update → timing ties, the per-gas fee decides (W5.2)
 
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
 
-## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
-- [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key)
+## Week 4 — contract (Foundry) ✅ (W4.5 Aave fork, W4.7 batch → Week 5)   (learn order: DEFI_CONTRACT_GUIDELINES §12)
+- [x] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key) · ✅ fork run 2026-10-21: 4/4 pass
 - [x] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
 - [x] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅ · ✅
 - [x] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅ · ✅
@@ -113,6 +113,12 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
 - [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
 - [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
+- [ ] W5.0 **strategy decision first** (docs/STRATEGY.md): research sprint `make research-strategies` → pick the modules this week builds for
+- [ ] W5.0b **strategy plug-in interface** (Detect → Simulate → Build), each module OFF by default, own cap / kill switch / P&L
+- [ ] W5.1c 🔴 **Flashblocks inside `detect`** (flashwatch is separate today): 61–90 % of big liqs are won IN the update's block
+- [ ] W5.1d **route search in Go** (today only the fork test picks the route; the live tx is built with an empty route)
+- [ ] W5.1e **batch liquidation** (W4.7): many borrowers, one tx, one sale — winners pay 235k gas/liq that way
+- [ ] W5.7 **dry-run on the server, 1 week** (decide + build, no send): closes W2.5 / W2.6 live events, speed p95 < 1 s (home: 3.9 s), checks the 25 unproven IRMs and the 10 % hot buffer (ASSUMED) on real data
 
 **Done when:** dry-run mode on the server for 1 week, alerts fire in tests, kill switch tested.
 

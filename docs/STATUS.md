@@ -1,33 +1,34 @@
-# STATUS — where we stopped (2026-10-20, end of day)
+# STATUS — where we stopped (2026-10-21, end of day)
 
-## Done
-| Week | What | Proof |
+## Weeks 1–4: proven ✅ (all OBSERVED on real Base data)
+| ID | Proof | Result |
 |---|---|---|
-| W2 | detect: exact Morpho + Aave math, exact IRM, index, alerts, W2.6 classes, mock filter, outage-safe | live runs: positions 0 drift, IRM 1,084 markets exact, Aave local HF 0 mismatches |
-| W2 | flashwatch on pendingLogs (0.1 MB/h, 8/8 coverage, stream lead p50 923 ms) | 3-min check ✅ |
-| W4 | Liquidator.sol (Morpho + Aave via Morpho flash loan), 31 offline tests, 100% coverage, Slither, review (1 critical + 2 high fixed) | `forge test` on Mac: 36 pass ✅ |
-| W4.1 | fork test: Morpho slots == getters | ✅ on Mac |
-| Research | R1 R2 ✅, R5 🟡, R3 60-day ✅; R11–R19 + docs/IDEAS.md added | results/ |
+| W1 | positions exact | Morpho 0 / 11,400 · Aave 0 / 5,500 mismatches (60 min live) |
+| W2.1 | oracle prices exact (incl. Chainlink SVR fixes) | 0 / 57,491 wrong (60 min live) |
+| W2.7 | rule-change alert | fired live (SVR transmitSecondary) |
+| C4 | oracle poll per block | 1.6 s → 0.49 s |
+| W3.3 + W3.2 | replay of real liquidations (routes × 100/50/25 %) | 14 / 14, repaid == winner's 12 / 12, NET 88 % of GROSS |
+| W3.4 | calldata build | < 1 ms (0.16 µs, 0 allocs) |
+| W3.5 | validity-tx replay (update → our liq) | 32 / 32 ready + profitable, 0 already before, repaid exact 31 / 32, NET 80 % |
+| W4 | Liquidator.sol | 31 offline tests, 100 % coverage, Slither, review; W4.1 fork read 4 / 4 |
 
-## ⚠️ New finding 2026-10-21
-Big cbXRP winners use **Chainlink SVR** (price written inside their own tx). R2 was wrong for those feeds.
-Run R2b (`python3 tools/svr_check.py --top 300`) before building more of the validity-tx path.
+## Open, with the place where each one closes
+| Gap | Closes in |
+|---|---|
+| 🔴 Flashblocks inside `detect` | W5.1c |
+| route search in Go (live tx has an empty route) | W5.1d |
+| batch liquidation (winners: 235k gas/liq) | W5.1e |
+| W2.5 / W2.6 live events · speed p95 (3.9 s at home) · 25 unproven IRMs · 10 % hot buffer | W5.7 server dry-run |
+| Aave fork test | only if the chosen chain has non-SVR Aave |
 
-## Proofs still open (finish these first, ONE at a time — no new building)
-1. ✅ W3.3 / W4.2 replay: 12/14, repaid exact 12/12, 93% kept (2026-10-21)
-2. W2 2 h live run: detect + flashwatch (latency fix, W2.6, oracle drift lines)
-3. W2.1 oracle: follow SVR secondary prices (code fix) + explain the 16 drift mismatches
-4. W3.2 best size on the fork, W3.4 latency measurement
+## The business fact (do not forget)
+Base Morpho: **88 % of liquidation $ goes through the Chainlink SVR auction (Oct)**, the winning bid ≈ 99 % of the bonus
+→ the public part is small and shrinking. The proven bot is the core; WHERE it earns is decided by the strategy sprint.
 
-## Open — do these next, in order
-| # | Step | Command | Status |
-|---|---|---|---|
-| B | W4.2 + W3.3 replay of real liquidations | `python3 tools/w4_replay_cases.py --n 3` then `cd contracts && forge test --match-contract ReplayMorpho -vv` | ⏳ last fix 3ba7741 (price-update txs first) not run yet |
-| C | end of Week 2: 2 h live | `detect -duration 2h` + `flashwatch -duration 2h` together | ⬜ |
-| W3 rest | W3.4 latency, W3.5 validity replay (mostly = B) | I build | ⬜ |
-| W5 | sender + safety + strategy plug-in framework + validity sender on Sepolia | I build | ⬜ |
+## Next
+1. `docs/STRATEGY.md`: top 5 candidate modules + niches, module design
+2. research sprint `make research-strategies` (one command, one report) → pick modules → Week 5
 
-## Skipped / deferred on purpose
-- W3 as a separate week: its main item (replay) is done inside W4's ReplayMorpho
-- C1 snapshot on disk, C2 push logs, C4 near-only polling (measure first)
-- Aave fork test (Aave Base = SVR auction, not the fast path)
+## Commands that work
+- `make proofs` (offline + replay + detect 60 min) · `make fork-proofs` (fork tests, ~5 min)
+- `make research` / `make research-quick`
