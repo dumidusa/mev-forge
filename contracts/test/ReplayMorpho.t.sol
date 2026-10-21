@@ -40,6 +40,7 @@ contract ReplayMorphoTest is Test {
         uint256 route;
         bool repaidExact;
         bool usdc;
+        uint256 gross; // EXACT: seized x oracle price (the one the winner liquidated at) - repaid, loan units
     }
 
     struct Totals {
@@ -48,6 +49,7 @@ contract ReplayMorphoTest is Test {
         uint256 exact;
         uint256 profitCents; // USDC-loan cases only
         uint256 bonusCents;
+        uint256 grossCents; // USDC-loan cases, EXACT per case
     }
 
     function test_replay() public {
@@ -61,7 +63,7 @@ contract ReplayMorphoTest is Test {
         t.n = vm.parseJsonUint(js, ".n");
         uint256[] memory ours = new uint256[](t.n);
         uint256[] memory theirs = new uint256[](t.n);
-        console.log("case | market | GROSS bonus $ | our profit (loan units) | our gas (tx est.) | winner gas | route");
+        console.log("case | market | GROSS (loan units, EXACT) | our profit (loan units) | our gas (tx est., cold) | winner gas (tx / liqs in it) | route");
         bytes32 forkedTx;
         uint256 base;
         for (uint256 i; i < t.n; ++i) {
@@ -100,11 +102,15 @@ contract ReplayMorphoTest is Test {
             if (r.repaidExact) t.exact++;
             else console.log(string.concat("   case ", vm.toString(i), ": repaid differs (a tx earlier in block ", vm.toString(c.block_), " changed the position)"));
             t.bonusCents += c.bonusUsd100;
-            if (r.usdc) t.profitCents += r.profit / 1e4;
+            if (r.usdc) {
+                t.profitCents += r.profit / 1e4;
+                t.grossCents += r.gross / 1e4;
+            }
             _row(i, c, r);
         }
         console.log(string.concat("replayed ", vm.toString(t.ok), " / ", vm.toString(t.n), " - repaid == winner's: ", vm.toString(t.exact)));
-        console.log(string.concat("our profit $", vm.toString(t.profitCents / 100), " (USDC-loan cases) vs GROSS bonus $", vm.toString(t.bonusCents / 100), " (all replayed)"));
+        console.log(string.concat("USDC-loan cases: GROSS bonus $", vm.toString(t.grossCents / 100), " (EXACT, per case) - our NET after the DEX sale $",
+            vm.toString(t.profitCents / 100), " = ", vm.toString(t.grossCents == 0 ? 0 : t.profitCents * 100 / t.grossCents), "% kept (before gas)"));
         console.log(string.concat("median gas: ours ", vm.toString(_median(ours, t.ok)), " - winners ", vm.toString(_median(theirs, t.ok))));
         assertGe(t.exact * 10, t.ok * 8, "Morpho must take exactly the winner's repaidAssets in >= 80% of cases");
         assertGe(t.ok * 10, t.n * 8, "at least 80% of cases must replay");
@@ -113,7 +119,7 @@ contract ReplayMorphoTest is Test {
     function _row(uint256 i, Case memory c, Result memory r) internal pure {
         console.log(
             string.concat(
-                vm.toString(i), " | ", c.market, " | ", vm.toString(c.bonusUsd100 / 100), " | ", vm.toString(r.profit), " | ",
+                vm.toString(i), " | ", c.market, " | ", vm.toString(r.gross), " | ", vm.toString(r.profit), " | ",
                 vm.toString(r.gasTx), " | ", vm.toString(c.winnerGas), " | #", vm.toString(r.route)
             )
         );
@@ -167,6 +173,8 @@ contract ReplayMorphoTest is Test {
         r.repaidExact = IERC20(mp.loanToken).balanceOf(address(MORPHO)) - morphoBefore == c.repaid;
         r.gasTx = g + 21_000 + _calldataGas(cd);
         r.usdc = mp.loanToken == 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
+        uint256 value = c.seized * IOracle(mp.oracle).price() / 1e36;
+        r.gross = value > c.repaid ? value - c.repaid : 0;
     }
 
     function _liquidatable(Case memory c) internal view returns (bool) {
