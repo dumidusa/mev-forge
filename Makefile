@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick
+.PHONY: test build bench vet liqbot doctor research research-quick proofs
 
 test:
 	go test ./... -count=1
@@ -24,3 +24,7 @@ research:
 
 research-quick:
 	./tools/research_all.sh quick
+
+# the open Week 2-4 proofs (~1 h 20 m): one log in results/_runs/ to attach
+proofs:
+	./tools/research_all.sh proofs
