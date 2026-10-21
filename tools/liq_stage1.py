@@ -105,10 +105,10 @@ class HyperSync:
         self.url = os.environ.get(f"HYPERSYNC_URL_{chain.upper()}") or f"https://{host}.hypersync.xyz/query"
         self.token, self.gap, self.lock, self.last, self.calls = token, 1.0 / rps, threading.Lock(), 0.0, 0
 
-    def query(self, q):
+    def query(self, q, attempts=10):
         req = urllib.request.Request(self.url, data=json.dumps(q).encode(),
                                      headers={**UA, "Authorization": f"Bearer {self.token}"})
-        for attempt in range(10):
+        for attempt in range(attempts):
             with self.lock:
                 wait = self.last + self.gap - time.time()
                 if wait > 0:
@@ -126,12 +126,12 @@ class HyperSync:
                     body = e.read()[:300].decode(errors="ignore")
                 except Exception:
                     pass
-                if e.code == 400 or attempt == 9:
+                if e.code == 400 or attempt == attempts - 1:
                     raise RuntimeError(f"HyperSync HTTP {e.code}: {body}")
                 print(f"    HyperSync HTTP {e.code}, retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
             except Exception as e:
-                if attempt == 9:
+                if attempt == attempts - 1:
                     raise
                 print(f"    HyperSync error ({e}), retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
@@ -139,8 +139,18 @@ class HyperSync:
     def all(self, base_q, start, end, label):
         """Yield response batches for [start, end], following next_block."""
         frm, t0, last = start, time.time(), 0.0
+        span = end + 1 - start
         while frm <= end:
-            res = self.query(dict(base_q, from_block=frm, to_block=end + 1))
+            # a failing (huge) response is retried as a smaller block range, not resent as-is
+            # (2026-10-21: l2_arb_scan, 1 day of Base swaps: IncompleteRead at ~1 MB, 10 times in a row)
+            try:
+                res = self.query(dict(base_q, from_block=frm, to_block=min(frm + span, end + 1)), attempts=3)
+            except Exception as e:
+                if span <= 200:
+                    raise
+                span = max(span // 4, 200)
+                print(f"    HyperSync: range too big ({str(e)[:60]}), now {span} blocks per request", flush=True)
+                continue
             d = res.get("data") or []
             for bt in (d if isinstance(d, list) else [d]):
                 yield bt

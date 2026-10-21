@@ -373,7 +373,7 @@ class TestCollectAndAggregate(unittest.TestCase):
             def __init__(self):
                 self.calls, self.q = 0, []
 
-            def query(self, q):
+            def query(self, q, attempts=10):
                 self.q.append(q)
                 self.calls += 1
                 return pages[self.calls - 1]
@@ -386,6 +386,24 @@ class TestCollectAndAggregate(unittest.TestCase):
         e = evs[0]
         self.assertEqual((e["ts"], e["txi"], e["eoa"], e["gas_wei"]), (100, 4, "0xe", 100000 * 2 * 10 ** 9 + 5))
         self.assertAlmostEqual(e["prio_gwei"], 1.0)
+
+    def test_all_splits_a_range_that_keeps_failing(self):
+        # 2026-10-21: a 1-day Base query was cut off (IncompleteRead) on every retry -> ask for 1/4 of the range
+        class FlakyHS(s1.HyperSync):
+            def __init__(self):
+                self.q = []
+
+            def query(self, q, attempts=10):
+                self.q.append((q["from_block"], q["to_block"]))
+                if q["to_block"] - q["from_block"] > 300:
+                    raise IOError("IncompleteRead")
+                return {"data": [{"n": q["from_block"]}], "next_block": q["to_block"]}
+
+        hs = FlakyHS()
+        with redirect_stdout(io.StringIO()):
+            got = [b["n"] for b in hs.all({}, 0, 999, "x")]
+        self.assertEqual(hs.q[:3], [(0, 1000), (0, 250), (250, 500)])
+        self.assertEqual(got, [0, 250, 500, 750])
 
     def test_aggregate(self):
         rows = []

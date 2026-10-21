@@ -9,9 +9,17 @@ every chain and protocol in the Stage 1 data (Aave + forks, Compound V2/V3, Morp
   input    every results/04-stage1-lending/*/liqs.csv already on disk (verified prices only, CLAUDE.md §6);
            _superseded/ only for chains found nowhere else (Optimism)
   sample   per chain the --top biggest liquidations by GROSS bonus (one receipt per tx)
-  rule     SVR if a SecondaryRoundIdUpdated log comes before the first liquidation log in the tx (OBSERVED)
+  rule     SVR        a SecondaryRoundIdUpdated log comes before the first liquidation log IN the tx
+                      (Base / Atlas: the auction winner writes the price itself)                       (OBSERVED)
+           SVR_BUNDLE a SecondaryRoundIdUpdated log in an EARLIER tx of the same block (Ethereum: the SVR
+                      update is its own tx, backrun by the winner in one Flashbots bundle)            (OBSERVED)
            Only Chainlink SVR is detected; other OEV designs (API3, RedStone) count as PUBLIC (flagged in the report)
-  output   results/25-strategies/svr_multi.csv (chain, protocol, pair, tx, bonus_usd, cls) + svr_multi.txt
+  bribe    what the winner paid the block builder (OBSERVED, native token): priority fee
+           (effectiveGasPrice - baseFee) x gasUsed + direct ETH transfers to the block's coinbase
+           (debug_traceTransaction callTracer; if the RPC refuses traces: priority fee only, flagged)
+           -> USD at today's native price (ESTIMATED: the bonus is at the liquidation day's prices)
+  output   results/25-strategies/svr_multi.csv (chain, protocol, pair, tx, bonus_usd, cls, bribe_usd, traced)
+           + svr_multi.txt
 
 Needs: ALCHEMY_KEY (receipts; RPC_<CHAIN> env overrides a chain's URL).
 Run:   python3 tools/svr_multi.py --top 150
@@ -67,8 +75,9 @@ def load_liqs(paths):
     return rows
 
 
-def classify(receipt):
-    """'SVR' if a SecondaryRoundIdUpdated log comes before the first liquidation log (any protocol)."""
+def classify(receipt, block_svr_txis=()):
+    """'SVR' if a SecondaryRoundIdUpdated log comes before the first liquidation log (any protocol) in the tx;
+    'SVR_BUNDLE' if one is in an earlier tx of the same block (block_svr_txis: their tx indexes)."""
     first_liq, svr_seen = None, False
     for lg in sorted(receipt.get("logs", []), key=lambda l: m.ih(l["logIndex"])):
         t0 = lg["topics"][0].lower() if lg.get("topics") else ""
@@ -76,7 +85,37 @@ def classify(receipt):
             first_liq = m.ih(lg["logIndex"])
         if t0 == svr.TOPIC_SECONDARY and first_liq is None:
             svr_seen = True
-    return "SVR" if svr_seen else "PUBLIC"
+    if svr_seen:
+        return "SVR"
+    txi = m.ih(receipt["transactionIndex"]) if receipt.get("transactionIndex") is not None else None
+    if txi is not None and any(i < txi for i in block_svr_txis):
+        return "SVR_BUNDLE"
+    return "PUBLIC"
+
+
+def coinbase_paid(call, coinbase):
+    """Sum of value sent to the coinbase anywhere in a callTracer tree (wei)."""
+    total = 0
+    if (call.get("to") or "").lower() == coinbase and call.get("value"):
+        total += int(call["value"], 16)
+    for c in call.get("calls") or []:
+        total += coinbase_paid(c, coinbase)
+    return total
+
+
+def bribe_wei(receipt, header, trace):
+    """Priority fee + direct coinbase transfers (wei). trace None = priority fee only."""
+    base = int(header.get("baseFeePerGas") or "0x0", 16)
+    prio = max(int(receipt.get("effectiveGasPrice") or "0x0", 16) - base, 0) * int(receipt.get("gasUsed") or "0x0", 16)
+    direct = coinbase_paid(trace, (header.get("miner") or "").lower()) if trace else 0
+    return prio + direct
+
+
+def sm_num(v):
+    try:
+        return None if v in (None, "") else float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def sample(rows, top):
@@ -99,21 +138,27 @@ def summarize(sampled, rows):
     tot = defaultdict(float)
     for r in rows:
         tot[(r["chain"], r.get("protocol", ""))] += r["bonus_usd"]
-    agg = defaultdict(lambda: dict(n=0, usd=0.0, svr_usd=0.0, svr_n=0))
+    agg = defaultdict(lambda: dict(n=0, usd=0.0, svr_usd=0.0, svr_n=0, pub_usd=0.0, bribe_usd=0.0, bribed=0))
     for s in sampled:
-        if s.get("cls") not in ("SVR", "PUBLIC"):
+        if s.get("cls") not in ("SVR", "SVR_BUNDLE", "PUBLIC"):
             continue
         a = agg[(s["chain"], s["protocol"])]
         a["n"] += 1
         a["usd"] += s["bonus_usd"]
-        if s["cls"] == "SVR":
+        if s["cls"] != "PUBLIC":
             a["svr_n"] += 1
             a["svr_usd"] += s["bonus_usd"]
+        elif sm_num(s.get("bribe_usd")) is not None:
+            a["pub_usd"] += s["bonus_usd"]
+            a["bribe_usd"] += sm_num(s.get("bribe_usd"))
+            a["bribed"] += 1
     out = []
     for k, a in agg.items():
         out.append(dict(chain=k[0], protocol=k[1], sampled=a["n"], sampled_usd=round(a["usd"], 2),
                         svr_share=round(a["svr_usd"] / a["usd"], 3) if a["usd"] > 0 else 0.0,
-                        coverage=round(a["usd"] / tot[k], 3) if tot[k] > 0 else 0.0))
+                        coverage=round(a["usd"] / tot[k], 3) if tot[k] > 0 else 0.0,
+                        # share of the PUBLIC winners' bonus paid to builders (None = not measured)
+                        bribe_share=round(min(a["bribe_usd"] / a["pub_usd"], 1.0), 3) if a["pub_usd"] > 0 and a["bribed"] else None))
     return sorted(out, key=lambda x: -x["sampled_usd"])
 
 
@@ -133,34 +178,68 @@ def main():
     rows = load_liqs(paths)
     picked = sample(rows, a.top)
     print(f"{len(paths)} Stage 1 files, {len(rows)} verified liquidations, {len(picked)} txs to classify")
-    rpcs, dead = {}, set()
+    rpcs, dead, no_trace = {}, set(), set()
+    px = m.simple_prices({m.CHAINS[c][2] for c in {s["chain"] for s in picked} if c in m.CHAINS})
     for i, s in enumerate(picked):
         c = s["chain"]
+        s.update(bribe_usd="", traced="")
         if c in dead or c not in m.CHAINS:
             s["cls"] = "NO_RPC"
             continue
         if c not in rpcs:
             rpcs[c] = m.RPC(os.environ.get(f"RPC_{c.upper()}") or f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{key}", a.rps)
+        rpc = rpcs[c]
         try:
-            rc = rpcs[c].call("eth_getTransactionReceipt", [s["tx"]])
-            s["cls"] = classify(rc) if rc else "NO_RECEIPT"
+            rc = rpc.call("eth_getTransactionReceipt", [s["tx"]])
+            if not rc:
+                s["cls"] = "NO_RECEIPT"
+                continue
+            blk = rc["blockNumber"]
+            svr_logs = rpc.call("eth_getLogs", [{"fromBlock": blk, "toBlock": blk, "topics": [svr.TOPIC_SECONDARY]}]) or []
+            s["cls"] = classify(rc, [m.ih(lg["transactionIndex"]) for lg in svr_logs])
         except Exception as e:  # one chain's RPC down must not stop the others
             print(f"  {c}: receipts unavailable ({str(e)[:80]}) - chain skipped")
             dead.add(c)
             s["cls"] = "NO_RPC"
+            continue
+        if s["cls"] != "PUBLIC":
+            continue
+        try:
+            header = rpc.call("eth_getBlockByNumber", [blk, False])
+            trace = None
+            if c not in no_trace:
+                try:
+                    trace = rpc.call("debug_traceTransaction", [s["tx"], {"tracer": "callTracer"}], retries=2)
+                except m.RPCError:
+                    no_trace.add(c)
+                    print(f"  {c}: no debug_traceTransaction on this RPC -> priority fee only (coinbase transfers missed)")
+                except Exception:
+                    pass  # one slow trace: priority fee only for this tx (traced = False)
+            p = px.get(m.CHAINS[c][2])
+            if p:
+                s["bribe_usd"] = round(bribe_wei(rc, header, trace) / 1e18 * p, 2)
+                s["traced"] = trace is not None
+        except Exception as e:
+            print(f"  {c} {s['tx'][:12]}: bribe not measured ({str(e)[:60]})")
         if (i + 1) % 100 == 0:
             print(f"  {i + 1} / {len(picked)}")
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "svr_multi.csv"), "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["chain", "protocol", "pair", "tx", "bonus_usd", "cls"])
+        w = csv.DictWriter(fh, fieldnames=["chain", "protocol", "pair", "tx", "bonus_usd", "cls", "bribe_usd", "traced"])
         w.writeheader()
         w.writerows(picked)
     lines = ["SVR / OEV share of liquidation GROSS $ per chain x protocol (OBSERVED on the biggest txs; only Chainlink SVR detected)",
-             f"{'chain':10} {'protocol':8} {'txs':>5} {'sampled $':>12} {'SVR share':>10} {'coverage':>9}"]
+             f"{'chain':10} {'protocol':8} {'txs':>5} {'sampled $':>12} {'SVR share':>10} {'coverage':>9} {'bribe/bonus':>12}"]
     for r in summarize(picked, rows):
+        b = "-" if r["bribe_share"] is None else f"{100 * r['bribe_share']:.0f}%"
         lines.append(f"{r['chain']:10} {r['protocol']:8} {r['sampled']:5d} {r['sampled_usd']:12,.0f} "
-                     f"{100 * r['svr_share']:9.0f}% {100 * r['coverage']:8.0f}%")
+                     f"{100 * r['svr_share']:9.0f}% {100 * r['coverage']:8.0f}% {b:>12}")
+    n_b = sum(1 for s in picked if s["cls"] == "SVR_BUNDLE")
+    lines.append(f"SVR = in the winner's own tx or an earlier tx of its block ({n_b} txs were the bundle kind, Ethereum style)")
     lines.append("coverage = sampled $ / all of that chain x protocol's $ (the rest = smaller liquidations, assumed same share)")
+    lines.append("bribe/bonus = what PUBLIC winners paid the builder (priority fee + coinbase transfers) / their GROSS bonus")
+    if no_trace:
+        lines.append(f"  ⚠ no traces on {', '.join(sorted(no_trace))}: priority fee only -> bribe is a LOWER bound there")
     with open(os.path.join(a.out_dir, "svr_multi.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
     print("\n".join(lines))

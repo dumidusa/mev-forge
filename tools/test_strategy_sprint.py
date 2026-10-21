@@ -63,10 +63,34 @@ class TestSprint(unittest.TestCase):
         # SVR share 0.5 -> PUBLIC 5000 -> NET us = 5000 x 0.20 x 0.80 = 800 -> add-on
         rows = [row("base", "0x1", "A", 6000.0, ts=0), row("base", "0x2", "B", 3000.0, ts=15 * DAY),
                 row("base", "0x3", "C", 1000.0, ts=30 * DAY)]
-        mk = sr.rows_by_market(rows, {("base", "morpho"): 0.5}, sr.chain_days(rows))
+        mk = sr.rows_by_market(rows, {("base", "morpho"): (0.5, None)}, sr.chain_days(rows))
         r = mk[0]
         self.assertEqual((r["gross_30d"], r["public_30d"], r["capture"], r["net_us_30d"], r["verdict"]), (10000, 5000, 0.2, 800, "add-on"))
         self.assertEqual((r["bots"], r["leader"], r["median"]), (3, 0.6, 3000.0))
+
+    def test_bribe_cuts_net(self):
+        # same market, builders took 75 % of the public winners' bonus: 800 x (1 - 0.75) = 200 -> park
+        rows = [row("ethereum", "0x1", "A", 6000.0, ts=0), row("ethereum", "0x2", "B", 3000.0, ts=15 * DAY),
+                row("ethereum", "0x3", "C", 1000.0, ts=30 * DAY)]
+        r = sr.rows_by_market(rows, {("ethereum", "morpho"): (0.5, 0.75)}, sr.chain_days(rows))[0]
+        self.assertEqual((r["net_us_30d"], r["verdict"], r["bribe_share"]), (200, "park", 0.75))
+
+    def test_classify_bundle_and_bribe(self):
+        rc = dict(transactionIndex="0x5", logs=[log(9, s1.T_AAVE)], effectiveGasPrice=hex(30), gasUsed=hex(100))
+        self.assertEqual(sm.classify(rc, [3]), "SVR_BUNDLE")   # the SVR update tx at index 3, before ours (5)
+        self.assertEqual(sm.classify(rc, [7]), "PUBLIC")       # after ours: not the cause
+        # priority (30 - 10) x 100 = 2000 wei + a nested 500 wei coinbase transfer
+        header = dict(baseFeePerGas=hex(10), miner="0xCB")
+        trace = dict(to="0xbot", value="0x0", calls=[dict(to="0xpool", calls=[dict(to="0xcb", value=hex(500))])])
+        self.assertEqual(sm.bribe_wei(rc, header, trace), 2500)
+        self.assertEqual(sm.bribe_wei(rc, header, None), 2000)
+
+    def test_summarize_bribe_share_public_only(self):
+        s = [dict(chain="ethereum", protocol="aave", bonus_usd=100.0, cls="PUBLIC", bribe_usd="60"),
+             dict(chain="ethereum", protocol="aave", bonus_usd=300.0, cls="SVR_BUNDLE", bribe_usd=""),
+             dict(chain="ethereum", protocol="aave", bonus_usd=100.0, cls="PUBLIC", bribe_usd="20")]
+        r = sm.summarize(s, [])[0]
+        self.assertEqual((r["svr_share"], r["bribe_share"]), (0.6, 0.4))   # 300/500 SVR; (60+20)/200 bribe
 
     def test_unknown_svr_flagged_not_zeroed(self):
         rows = [row("arb", "0x1", "A", 100.0, ts=0), row("arb", "0x2", "B", 100.0, ts=30 * DAY)]

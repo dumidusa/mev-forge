@@ -5,9 +5,11 @@ Strategy sprint 1, step 2 - ONE report: where can the liquidation module (M1) ea
   input    Stage 1 liqs.csv files (verified prices only) + results/25-strategies/svr_multi.csv (svr_multi.py)
   per chain x protocol
            GROSS $/30d (all bots, EXACT bonus) · SVR share (OBSERVED on the biggest txs) · PUBLIC GROSS
-           est. NET for us = PUBLIC GROSS x capture x keep
+           est. NET for us = PUBLIC GROSS x capture x keep x (1 - bribe)
              capture = average share of bots #2-#10 (ESTIMATED, the Stage 1 "est. you" rule)
              keep    = 0.80 NET / GROSS after the DEX sale (OBSERVED in W3.5 on Base cbXRP; ASSUMED elsewhere)
+             bribe   = share of the PUBLIC winners' bonus paid to the builder (priority fee + coinbase transfers,
+                       OBSERVED on the biggest txs by svr_multi.py; '?' = not measured -> 0, too high)
            bots, leader share, p10 / median / p90 per liquidation, best month share (concentration flag > 50 %)
            verdict (CLAUDE.md §6): >= $2k focus · $500-2k add-on · < $500 park
   niches   R15 long-tail: venues with >= $500/30d GROSS and <= 3 bots
@@ -48,7 +50,7 @@ def pct(v, p):
 
 
 def load_svr(path):
-    """{(chain, protocol): SVR share of sampled $}; missing = unknown (treated as 0, flagged)."""
+    """{(chain, protocol): (SVR share, bribe share or None)} of the sampled $; missing = unknown (flagged)."""
     if not os.path.exists(path):
         return {}
     rows = []
@@ -56,7 +58,7 @@ def load_svr(path):
         for r in csv.DictReader(fh):
             r["bonus_usd"] = sm.num(r.get("bonus_usd"))
             rows.append(r)
-    return {(s["chain"], s["protocol"]): s["svr_share"] for s in sm.summarize(rows, [])}
+    return {(s["chain"], s["protocol"]): (s["svr_share"], s.get("bribe_share")) for s in sm.summarize(rows, [])}
 
 
 def verdict(net):
@@ -87,12 +89,12 @@ def rows_by_market(rows, svr, days):
         total = sum(ranked)
         rest = ranked[1:10]
         capture = (sum(rest) / len(rest) / total) if rest and total > 0 else 0.0
-        share = svr.get((chain, proto))
+        share, bribe = svr.get((chain, proto), (None, None))
         public = total * scale * (1 - (share or 0.0))
-        net = public * capture * KEEP
+        net = public * capture * KEEP * (1 - (bribe or 0.0))
         b = [e["bonus_usd"] for e in es]
         out.append(dict(chain=chain, protocol=proto, liqs=len(es), gross_30d=round(total * scale),
-                        svr_share=share, public_30d=round(public), bots=len(by_bot),
+                        svr_share=share, public_30d=round(public), bribe_share=bribe, bots=len(by_bot),
                         leader=round(ranked[0] / total, 3) if total > 0 else 0.0, capture=round(capture, 4),
                         net_us_30d=round(net), p10=round(pct(b, 10), 2), median=round(statistics.median(b), 2) if b else 0,
                         p90=round(pct(b, 90), 2), best_month_share=round(max(months.values()) / total, 3) if total > 0 else 0.0,
@@ -159,14 +161,16 @@ def main():
     mk = rows_by_market(rows, svr, days)
     L = ["STRATEGY SPRINT 1 - liquidation module (M1) per chain x protocol, $ per 30 days",
          f"GROSS = all bots (EXACT bonus) · PUBLIC = minus the Chainlink SVR auction share (OBSERVED on the biggest txs)",
-         f"NET us = PUBLIC x capture (avg share of bots #2-#10, ESTIMATED) x {KEEP:.2f} kept after the DEX sale (W3.5, ASSUMED off Base)",
+         f"NET us = PUBLIC x capture (avg share of bots #2-#10, ESTIMATED) x {KEEP:.2f} kept after the DEX sale (W3.5, ASSUMED off Base)"
+         " x (1 - bribe to the builder, OBSERVED)",
          "",
-         f"{'chain':10} {'protocol':8} {'liqs':>6} {'GROSS':>9} {'SVR':>5} {'PUBLIC':>9} {'bots':>5} {'leader':>6} "
+         f"{'chain':10} {'protocol':8} {'liqs':>6} {'GROSS':>9} {'SVR':>5} {'PUBLIC':>9} {'bribe':>6} {'bots':>5} {'leader':>6} "
          f"{'capture':>8} {'NET us':>8} {'p10':>8} {'median':>8} {'p90':>9} {'1 month':>7}  verdict"]
     for r in mk:
         s = "  ?" if r["svr_share"] is None else f"{100 * r['svr_share']:3.0f}%"
+        br = "?" if r["bribe_share"] is None else f"{100 * r['bribe_share']:.0f}%"
         flag = " ⚠" if r["best_month_share"] > 0.5 else ""
-        L.append(f"{r['chain']:10} {r['protocol']:8} {r['liqs']:6d} {r['gross_30d']:9,d} {s:>5} {r['public_30d']:9,d} "
+        L.append(f"{r['chain']:10} {r['protocol']:8} {r['liqs']:6d} {r['gross_30d']:9,d} {s:>5} {r['public_30d']:9,d} {br:>6} "
                  f"{r['bots']:5d} {100 * r['leader']:5.0f}% {100 * r['capture']:7.1f}% {r['net_us_30d']:8,d} "
                  f"{r['p10']:8,.2f} {r['median']:8,.2f} {r['p90']:9,.2f} {100 * r['best_month_share']:6.0f}%{flag}  {r['verdict']}")
     tot = defaultdict(int)
