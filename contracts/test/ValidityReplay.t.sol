@@ -15,6 +15,7 @@ import {ReplayBase} from "./ReplayBase.sol";
 // Needs: ALCHEMY_KEY (archive) and test/fixtures/validity.json; skipped without them.
 contract ValidityReplayTest is ReplayBase {
     string constant FIXTURE = "test/fixtures/validity.json";
+    string constant PROGRESS = "test/fixtures/progress_validity.txt"; // watch it: tail -f
 
     struct Totals {
         uint256 n;
@@ -31,6 +32,7 @@ contract ValidityReplayTest is ReplayBase {
             return;
         }
         string memory js = vm.readFile(FIXTURE);
+        vm.writeFile(PROGRESS, "validity replay started\n");
         Totals memory t;
         t.n = vm.parseJsonUint(js, ".n");
         console.log(
@@ -49,6 +51,12 @@ contract ValidityReplayTest is ReplayBase {
 
             // one fork pair per update tx (several cases share one): `preFork` stays untouched (state just before
             // the update), `postFork` gets the update applied once and a clean snapshot of that
+            vm.writeLine(
+                PROGRESS,
+                string.concat(
+                    "case ", vm.toString(i + 1), " / ", vm.toString(t.n), update != forked ? " (new fork)" : ""
+                )
+            );
             if (update != forked) {
                 preFork = vm.createFork("base", update);
                 postFork = vm.createSelectFork("base", update);
