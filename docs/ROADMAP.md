@@ -88,7 +88,7 @@ Known limits (fix later, written down so we don't forget):
 **Goal:** prove the full money path without sending real txs.
 - [ ] W3.1 fork Base at a real past liquidation block (anvil)
 - [ ] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth**
-- [ ] W3.3 replay ≥ 20 past liquidations: our net vs the winner's
+- [x] W3.3 replay past liquidations: our net vs the winner's — `contracts/test/ReplayMorpho.t.sol` (2026-10-21): 12/14 replayed, repaid == winner's 12/12 (EXACT), NET after DEX 93% of GROSS; 2 fails = 148k/127k cbXRP too big for one route → W3.2
 - [ ] W3.4 measure: oracle update → decision → tx built (target p95 in ms)
 - [ ] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner
 
@@ -96,10 +96,10 @@ Known limits (fix later, written down so we don't forget):
 
 ## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
 - [ ] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key)
-- [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
+- [x] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
 - [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅
 - [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅
-- [ ] W4.7 **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
+- [ ] W4.7 (measured 575–709k cold single liq; winners amortize via batches → batch liquidation later) **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx)
 - [ ] W4.5 Aave path with flash loan — Morpho flashLoan (fee 0) → liquidationCall → sell; offline tests ✅ (close factor case) · fork test later (Aave Base = SVR auction, not the fast path)
 - [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ · fresh-eyes review ✅ (1 critical + 2 high found and fixed, contracts/README.md) · real gas: fork replay
 

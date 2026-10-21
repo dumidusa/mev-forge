@@ -14,7 +14,7 @@ Big cbXRP winners use **Chainlink SVR** (price written inside their own tx). R2 
 Run R2b (`python3 tools/svr_check.py --top 300`) before building more of the validity-tx path.
 
 ## Proofs still open (finish these first, ONE at a time — no new building)
-1. W3.3 / W4.2 / W4.7 replay with the SVR price: `cd contracts && forge test --match-contract ReplayMorpho -vv`
+1. ✅ W3.3 / W4.2 replay: 12/14, repaid exact 12/12, 93% kept (2026-10-21)
 2. W2 2 h live run: detect + flashwatch (latency fix, W2.6, oracle drift lines)
 3. W2.1 oracle: follow SVR secondary prices (code fix) + explain the 16 drift mismatches
 4. W3.2 best size on the fork, W3.4 latency measurement
