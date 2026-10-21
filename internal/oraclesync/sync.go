@@ -62,6 +62,7 @@ type Stats struct {
 	PollTime                                      time.Duration
 	Demoted                                       int // oracles / feeds switched to polling after a drift finding
 	SVRUpdates                                    int // feed answers re-read after a Chainlink SVR (secondary) update
+	SVRPolled                                     int // SVR feeds switched to per-block polling
 }
 
 func blockTag(hash string) map[string]any { return map[string]any{"blockHash": hash} }
@@ -335,6 +336,22 @@ func vaultValues(o *oracle.Oracle, r []multicall.Result) (base, quote uint256.In
 
 func setVaults(o *oracle.Oracle, r []multicall.Result) {
 	o.BaseAssets, o.QuoteAssets, o.VaultFailed = vaultValues(o, r)
+}
+
+// PollFeedsOf switches every feed of an aggregator to polled latestRoundData (1 call per block).
+// For Chainlink SVR DualAggregators: their answer can change WITHOUT an event (secondary -> primary
+// after a delay, Chainlink SVR docs; detect 2026-10-21: 10 oracles drifted at once, no event).
+// Returns how many feeds were switched.
+func (y *Syncer) PollFeedsOf(agg oracle.Addr) int {
+	feeds := append([]*oracle.Feed(nil), y.S.ByAgg[agg]...)
+	for _, f := range feeds {
+		y.S.SetPolled(f)
+	}
+	if len(feeds) > 0 {
+		y.plan = nil // rebuild the per-block poll with these feeds
+		y.Stats.SVRPolled += len(feeds)
+	}
+	return len(feeds)
 }
 
 // svrFeeds: the event-followed feeds whose aggregator logged SecondaryRoundIdUpdated in this block.

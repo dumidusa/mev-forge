@@ -650,7 +650,7 @@ loop:
 		fmt.Fprintf(w, "%-34s %s · stage 2: %d users local, %d by eth_call · proof: %d compared, %d mismatches (EXACT)\n",
 			"aave math", d.aaveMath, d.aaveLocal, d.aaveRPC, d.aaveProofN, d.aaveProofBad)
 	}
-	fmt.Fprintf(w, "%-34s %d oracle prices checked, %d mismatches · %d Chainlink SVR price updates followed (OBSERVED)\n", "oracle drift", dOracles, dBad, osy.Stats.SVRUpdates)
+	fmt.Fprintf(w, "%-34s %d oracle prices checked, %d mismatches · %d Chainlink SVR price updates followed · %d SVR feeds switched to polling (OBSERVED)\n", "oracle drift", dOracles, dBad, osy.Stats.SVRUpdates, osy.Stats.SVRPolled)
 	fmt.Fprintf(w, "%-34s morpho %d checked, %d mismatches · aave %d checked, %d mismatches (OBSERVED)\n", "position drift", pDriftM, pDriftMBad, pDriftA, pDriftABad)
 	fmt.Fprintf(w, "%-34s %d refreshes of every IRM borrowRateView · exact IRM rate: %d proven IRMs, %d of %d markets in the last scan (rest ESTIMATED), %d demoted by the re-proof\n",
 		"borrow rates", rateRefreshes, d.rates.Proven(), d.exactMarket, d.lastStats.Markets, d.irmDemoted)
@@ -1135,6 +1135,11 @@ func (d *detector) checkUpdateKinds(ctx context.Context, all []eth.Log) {
 
 func (d *detector) recordKind(k [2]string, block uint64) {
 	d.kinds[k[1]]++
+	if k[1] == "transmitSecondary" { // SVR feed: its answer can change without an event -> poll it
+		if a, err := oracle.ParseAddr(k[0]); err == nil {
+			d.osy.PollFeedsOf(a)
+		}
+	}
 	if k[1] == "transmitSecondary" && !d.svrAlerted[k[0]] {
 		d.svrAlerted[k[0]] = true
 		desc := k[0]

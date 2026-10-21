@@ -321,3 +321,28 @@ func TestSVRSecondaryUpdateReprices(t *testing.T) {
 		t.Fatalf("updates %+v svr %d", res.Updates, y.Stats.SVRUpdates)
 	}
 }
+
+// SVR feed answer changes WITHOUT any event (secondary -> primary after a delay): once the feed is
+// polled, the next block's poll reprices it. ETH 3000 -> 3015, no logs: O1 = 3.6e37 x 1.005 = 3.618e37.
+func TestPollFeedsOfFollowsSilentChange(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	f.copyBlock("0xa", "0xd")
+	f.set("0xd", F1, oracle.SelLatestRoundData, round("301500000000"))
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(context.Context, string) ([]eth.Log, error) { return nil, nil }}
+	if _, err := y.Load(ctx, []MarketRef{{[32]byte{1}, O1}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	before := y.PollSize()
+	if n := y.PollFeedsOf(A1); n != 1 || len(y.S.Aggregators()) != 0 || y.PollSize() != before+1 || y.Stats.SVRPolled != 1 {
+		t.Fatalf("switched %d, aggregators %v, poll %d -> %d", n, y.S.Aggregators(), before, y.PollSize())
+	}
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 13, Hash: "0xd"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := y.S.Oracles[O1].Price.Dec(); got != "36180000000000000000000000000000000000" {
+		t.Fatalf("O1 after a silent SVR change: %s", got)
+	}
+}
