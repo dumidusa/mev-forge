@@ -700,6 +700,10 @@ def report(r, a, say):
         say(f"   {b:44} {len(xs):6d} {net:10,.0f} {sp[0] if sp else '-':>8} {sp[1] if sp else '-':>7} "
             f"{'-' if spam is None else f'{spam:,.0f}':>8} {pnl:10,.0f} {100 * ltp:4.0f}%")
     say(f"   top {len(rows)} bots P&L after spam: ${total_pnl:,.0f} (${total_pnl * 30 / max(d, 1e-9):,.0f} / 30 days)")
+    arb_net = sum(x["arb_net_usd"] for x in rows)
+    # M3 (docs/STRATEGY.md): a Base validity tx that loses is never included -> pays no gas -> no spam cost
+    say(f"   VALIDITY VIEW (M3): same arbs with $0 for lost attempts: ${arb_net:,.0f} (${arb_net * 30 / max(d, 1e-9):,.0f} / 30 days)"
+        f" vs ${total_pnl * 30 / max(d, 1e-9):,.0f} after spam - all bots together, before any validity fee")
     say(f"""
 net $      = profit tokens x DefiLlama price now - gas + L1 fee of the arb tx   [ESTIMATED USD, OBSERVED amounts]
 P&L $      = arb net - cost of every OTHER tx the bot sent (failed or no-arb probes)     [OBSERVED cost]

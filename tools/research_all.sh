@@ -6,6 +6,8 @@
 #   make proofs            the open Week 2-4 proofs, ~1 h 20 m: all offline tests → fork replay (W3.2 sizes)
 #                          → liqbot detect 60 min (W2.1 drift with SVR, C4 poll speed, W3.4 latency)
 #   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
+#   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
+#                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
@@ -50,6 +52,15 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
+  run "M1 SVR share per chain (biggest 150 txs each)" "$PY" tools/svr_multi.py --top 150
+  run "M1 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
+  run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb
+  say ""
+  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · l2-arb/"
+  ok=0
+fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "fork" ]; then
   if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
