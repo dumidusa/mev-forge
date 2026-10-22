@@ -207,7 +207,7 @@ class FakeHS:
     def __init__(self, pages):
         self.pages, self.calls = pages, 0
 
-    def all(self, q, start, end, label):
+    def all(self, q, start, end, label, min_span=200):
         for p in self.pages:
             self.calls += 1
             yield p

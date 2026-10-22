@@ -56,7 +56,7 @@ CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   run "M1 SVR share per chain (biggest 150 txs each)" "$PY" tools/svr_multi.py --top 150
   run "M1 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
-  run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb
+  run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb --reuse-last
   say ""
   say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · l2-arb/"
   ok=0

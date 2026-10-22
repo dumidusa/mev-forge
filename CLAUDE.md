@@ -55,6 +55,9 @@ CLAUDE.md
 │     R20 ✅ (results/24): SVR auction on Base = Atlas, permissionless, BUT winning bid ≈ 99% of GROSS bonus (median,
 │        59 auctions, OBSERVED); winners keep ~7% before DEX + gas → ❌ not worth building
 │     RULE (Dumidu 2026-10-21): finish open PROOFS first, one at a time; no new building / parallel work until then
+│     SPRINT 1 ✅ (results/25, 2026-10-22): M1 multi-chain liquidations ≈ $8–10k NET/month for us (ESTIMATED)
+│        Base ~4.8k (SVR 74%) · HyperEVM ~2.4k · Avalanche ~1.2k · ETH Aave <1.1k (SVR 92%, bundle style)
+│        ETH Morpho ~0 dependable (one event, leader 83%) · bribes = lower bound (no traces on Alchemy free)
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

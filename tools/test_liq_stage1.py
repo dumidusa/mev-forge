@@ -405,6 +405,25 @@ class TestCollectAndAggregate(unittest.TestCase):
         self.assertEqual(hs.q[:3], [(0, 1000), (0, 250), (250, 500)])
         self.assertEqual(got, [0, 250, 500, 750])
 
+    def test_all_min_span_goes_lower_for_spam_queries(self):
+        # bot txs: > 1 MB even per 200 blocks (2026-10-22) -> min_span=5 keeps splitting
+        class TinyHS(s1.HyperSync):
+            def __init__(self):
+                self.q = []
+
+            def query(self, q, attempts=10):
+                self.q.append(q["to_block"] - q["from_block"])
+                if q["to_block"] - q["from_block"] > 10:
+                    raise IOError("IncompleteRead")
+                return {"data": [], "next_block": q["to_block"]}
+
+        hs = TinyHS()
+        with redirect_stdout(io.StringIO()):
+            list(hs.all({}, 0, 199, "x", min_span=5))
+        self.assertEqual(hs.q[:4], [200, 50, 12, 5])
+        with redirect_stdout(io.StringIO()), self.assertRaises(IOError):
+            list(TinyHS().all({}, 0, 199, "x"))   # default 200: gives up as before
+
     def test_aggregate(self):
         rows = []
         for bot, bonus in (("a", 600), ("a", 300), ("b", 60), ("c", 40), ("d", None)):

@@ -34,8 +34,11 @@ Out:   results/06-l2-arbitrage/<chain>_<start>_<N>d/  report.txt arbs.csv bots.c
 import argparse
 import csv
 import datetime as dt
+import glob
+import gzip
 import json
 import os
+import pickle
 import statistics
 import sys
 import time
@@ -509,7 +512,8 @@ def bot_spend(hs, bots, start, end, say):
     q = {"transactions": [{"to": sorted(bots)}],
          "field_selection": {"transaction": ["hash", "to", "status", "gas_used", "effective_gas_price", "l1_fee"]}}
     out = defaultdict(lambda: [0, 0, 0])  # txs, failed, cost wei
-    for bt in hs.all(q, start, end, "bot txs"):
+    # bots spam many txs per block: > 1 MB per 200 blocks on Base (2026-10-22) -> allow tiny ranges
+    for bt in hs.all(q, start, end, "bot txs", min_span=5):
         for t in bt.get("transactions") or []:
             b = (t.get("to") or "").lower()
             if b not in bots:
@@ -525,20 +529,34 @@ def bot_spend(hs, bots, start, end, say):
 def scan_chain(chain, a, t0, t1, say):
     url = os.environ.get(f"RPC_{chain.upper()}") or f"https://{m.CHAINS[chain][0]}.g.alchemy.com/v2/{a.key}"
     rpc = m.RPC(url, a.rps)
-    say(f"[{chain}] finding the block range (about 50 RPC calls, ~10 s) ...")
-    latest = m.ih(rpc.call("eth_blockNumber", []))
-    head = rpc.call("eth_getBlockByNumber", [m.hx(latest), False])
-    now = m.ih(head["timestamp"])
-    start = m.block_at(rpc, t0, m.FIRST_EVM_BLOCK.get(chain, 0), latest)
-    end = m.block_at(rpc, min(t1, now), start, latest)
-    days = (min(t1, now) - t0) / 86400
-    say(f"[{chain}] blocks {start:,} .. {end:,}  ({days:.2f} days)")
     hs = HyperSync(chain, a.envio_token, rps=a.hs_rps)
     native_id = m.CHAINS[chain][2]
     wrapped = WRAPPED_NATIVE.get(chain, ZERO)
-
-    say(f"[{chain}] PASS 1: swaps")
-    txs, counts, info = fetch_swaps(hs, start, end, say)
+    # PASS 1 is the slow part (Base, 1 day: 100 min, 2.3M swaps): cached on disk, --reuse-last loads it
+    cdir = os.path.join(a.out_dir, "_cache")
+    old = [p for p in sorted(glob.glob(os.path.join(cdir, f"{chain}_pass1_*.pkl.gz")), key=os.path.getmtime)
+           if time.time() - os.path.getmtime(p) < 3 * 86400]   # never reuse data older than 3 days
+    if a.reuse_last and old:
+        with gzip.open(old[-1], "rb") as fh:
+            c = pickle.load(fh)
+        start, end, days, txs, counts, info = c["start"], c["end"], c["days"], c["txs"], c["counts"], c["info"]
+        say(f"[{chain}] PASS 1 from cache {old[-1]}: blocks {start:,} .. {end:,} ({days:.2f} days), {len(txs):,} multi-pool txs")
+    else:
+        say(f"[{chain}] finding the block range (about 50 RPC calls, ~10 s) ...")
+        latest = m.ih(rpc.call("eth_blockNumber", []))
+        head = rpc.call("eth_getBlockByNumber", [m.hx(latest), False])
+        now = m.ih(head["timestamp"])
+        start = m.block_at(rpc, t0, m.FIRST_EVM_BLOCK.get(chain, 0), latest)
+        end = m.block_at(rpc, min(t1, now), start, latest)
+        days = (min(t1, now) - t0) / 86400
+        say(f"[{chain}] blocks {start:,} .. {end:,}  ({days:.2f} days)")
+        say(f"[{chain}] PASS 1: swaps")
+        txs, counts, info = fetch_swaps(hs, start, end, say)
+        os.makedirs(cdir, exist_ok=True)
+        path = os.path.join(cdir, f"{chain}_pass1_{start}_{end}.pkl.gz")
+        with gzip.open(path, "wb") as fh:
+            pickle.dump(dict(start=start, end=end, days=days, txs=txs, counts=counts, info=info), fh)
+        say(f"   saved {path} (rerun with --reuse-last to skip PASS 1)")
     needed = {s[1] for t in txs.values() for s in t["swaps"] if needs_lookup(s[3])}
     say(f"[{chain}] PASS 2: pool tokens for {len(needed):,} pools")
     cache_path = os.path.join(a.out_dir, "_cache", f"{chain}_pools.json")
@@ -619,7 +637,11 @@ def scan_chain(chain, a, t0, t1, say):
         by_bot[x["bot"]] += x["net_usd"]
     top = [b for b, _ in sorted(by_bot.items(), key=lambda kv: -kv[1])[: a.top_bots]]
     say(f"[{chain}] PASS 4: all txs of the top {len(top)} bots (spam / failed probes)")
-    spend = bot_spend(hs, set(top), start, end, say)
+    try:
+        spend = bot_spend(hs, set(top), start, end, say)
+    except Exception as e:  # the VALIDITY VIEW does not need it: report without the spam cost
+        say(f"   ⚠ spam cost NOT measured ({str(e)[:80]}): P&L after spam unknown, VALIDITY VIEW still valid")
+        spend = None
     return dict(chain=chain, days=days, start=start, end=end, arbs=arbs, priced=priced, huge=huge,
                 skipped=skipped, leaks=leaks, unpriced=unpriced, majors=majors, prices=prices, nat_px=nat_px,
                 spend=spend, n_multi=len(txs), n_pools=len(counts), hs_calls=hs.calls, rpc_calls=rpc.calls)
@@ -685,7 +707,7 @@ def report(r, a, say):
     rows, total_pnl = [], 0.0
     for b, xs in sorted(by.items(), key=lambda kv: -sum(x["net_usd"] for x in kv[1]))[: a.top_bots]:
         net = sum(x["net_usd"] for x in xs)
-        sp = r["spend"].get(b)
+        sp = (r["spend"] or {}).get(b)
         if sp:
             all_cost = sp[2] / 1e18 * r["nat_px"]
             spam = max(all_cost - sum(x["cost_usd"] for x in xs if x["tx"] in arb_tx), 0.0)
@@ -699,11 +721,15 @@ def report(r, a, say):
                          pnl_usd=round(pnl, 2), long_tail_share=round(ltp, 3)))
         say(f"   {b:44} {len(xs):6d} {net:10,.0f} {sp[0] if sp else '-':>8} {sp[1] if sp else '-':>7} "
             f"{'-' if spam is None else f'{spam:,.0f}':>8} {pnl:10,.0f} {100 * ltp:4.0f}%")
-    say(f"   top {len(rows)} bots P&L after spam: ${total_pnl:,.0f} (${total_pnl * 30 / max(d, 1e-9):,.0f} / 30 days)")
+    if r["spend"] is None:
+        say("   top bots P&L after spam: NOT MEASURED (spam query failed)")
+    else:
+        say(f"   top {len(rows)} bots P&L after spam: ${total_pnl:,.0f} (${total_pnl * 30 / max(d, 1e-9):,.0f} / 30 days)")
     arb_net = sum(x["arb_net_usd"] for x in rows)
     # M3 (docs/STRATEGY.md): a Base validity tx that loses is never included -> pays no gas -> no spam cost
     say(f"   VALIDITY VIEW (M3): same arbs with $0 for lost attempts: ${arb_net:,.0f} (${arb_net * 30 / max(d, 1e-9):,.0f} / 30 days)"
-        f" vs ${total_pnl * 30 / max(d, 1e-9):,.0f} after spam - top {len(rows)} bots together, before any validity fee")
+        + (" (spam cost not measured)" if r["spend"] is None else f" vs ${total_pnl * 30 / max(d, 1e-9):,.0f} after spam")
+        + f" - top {len(rows)} bots together, before any validity fee")
     say(f"""
 net $      = profit tokens x DefiLlama price now - gas + L1 fee of the arb tx   [ESTIMATED USD, OBSERVED amounts]
 P&L $      = arb net - cost of every OTHER tx the bot sent (failed or no-arb probes)     [OBSERVED cost]
@@ -768,6 +794,7 @@ def main():
     ap.add_argument("--key", default=os.environ.get("ALCHEMY_KEY"))
     ap.add_argument("--envio-token", default=os.environ.get("ENVIO_API_TOKEN"))
     ap.add_argument("--out-dir", default=os.path.join("results", "06-l2-arbitrage"))
+    ap.add_argument("--reuse-last", action="store_true", help="load PASS 1 (swaps) from the newest cache of the chain")
     a = ap.parse_args()
     if not a.envio_token or not a.key:
         sys.exit("need ENVIO_API_TOKEN and ALCHEMY_KEY")

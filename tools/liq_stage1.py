@@ -136,7 +136,7 @@ class HyperSync:
                 print(f"    HyperSync error ({e}), retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
 
-    def all(self, base_q, start, end, label):
+    def all(self, base_q, start, end, label, min_span=200):
         """Yield response batches for [start, end], following next_block."""
         frm, t0, last = start, time.time(), 0.0
         span = end + 1 - start
@@ -146,9 +146,9 @@ class HyperSync:
             try:
                 res = self.query(dict(base_q, from_block=frm, to_block=min(frm + span, end + 1)), attempts=3)
             except Exception as e:
-                if span <= 200:
+                if span <= min_span:
                     raise
-                span = max(span // 4, 200)
+                span = max(span // 4, min_span)
                 print(f"    HyperSync: range too big ({str(e)[:60]}), now {span} blocks per request", flush=True)
                 continue
             d = res.get("data") or []

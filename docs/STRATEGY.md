@@ -40,6 +40,12 @@ R19 AI rule-watcher (protects the others, Week 5+).
 | 3 | `tools/l2_arb_scan.py` (Base, 1 day) | M3: arb gross vs the cost of the winning tx only (a validity tx pays nothing when it loses) |
 Inputs: the Stage 1 `liqs.csv` files already on disk (no new 90-day download).
 
+## Sprint 1 result (2026-10-22, results/25-strategies/README.md)
+M1 multi-chain liquidations ≈ **$8–10k NET/month** (ESTIMATED): Base ~$4.8k · HyperEVM ~$2.4k · Avalanche ~$1.2k ·
+Ethereum Aave < $1.1k (SVR 92 %) · Ethereum Morpho ~$0 dependable (one event, leader 83 %).
+→ M1 is ~$10k, not a sure ≥ $10k, but it is the cheapest first module (80 % built, same adapters).
+M3: pending (rerun after the spam-step fix).
+
 ## Decision after the sprint
 Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
 Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.
