@@ -93,6 +93,47 @@ class TestSprint(unittest.TestCase):
         r = sm.summarize(s, [])[0]
         self.assertEqual((r["svr_share"], r["bribe_share"]), (0.6, 0.4))   # 300/500 SVR; (60+20)/200 bribe
 
+    def test_oev_topics_match_keccak(self):
+        # second, independent keccak (pycryptodome) for the signatures read from the primary sources
+        try:
+            from Crypto.Hash import keccak
+        except ImportError:
+            self.skipTest("pycryptodome not installed")
+        k = lambda sig: "0x" + keccak.new(digest_bits=256, data=sig.encode()).hexdigest()
+        self.assertEqual(sm.T_PYTH_UPDATE, k("PriceFeedUpdate(bytes32,uint64,int64,uint64)"))
+        self.assertEqual(sm.T_ATLAS, {k("MetacallResult(address,address,bool,uint256,uint256)"),
+                                      k("SolverTxResult(address,address,address,address,uint256,bool,bool,uint256)")})
+        self.assertEqual(sm.T_API3_OEV, {k("PaidOevBid(uint256,address,uint256,uint256,address)"),
+                                         k("UpdatedDappOevDataFeed(uint256,address,bytes32,int224,uint32)"),
+                                         k("UpdatedOevProxyBeaconWithSignedData(bytes32,address,bytes32,int224,uint32)"),
+                                         k("UpdatedOevProxyBeaconSetWithSignedData(bytes32,address,bytes32,int224,uint32)")})
+
+    def test_classify_oev_and_pull(self):
+        atlas, api3 = sorted(sm.T_ATLAS)[0], sorted(sm.T_API3_OEV)[0]
+        rc = lambda *logs: dict(transactionIndex="0x5", logs=list(logs))
+        # RedStone Atom: Atlas logs its result AFTER the liquidation -> still an auction
+        self.assertEqual(sm.classify(rc(log(1, s1.T_MORPHO), log(2, atlas))), "ATLAS")
+        # Base Chainlink SVR also runs on Atlas: SVR wins the label (more specific)
+        self.assertEqual(sm.classify(rc(log(1, svr.TOPIC_SECONDARY), log(2, s1.T_MORPHO), log(3, atlas))), "SVR")
+        self.assertEqual(sm.classify(rc(log(1, api3), log(2, s1.T_AAVE))), "API3_OEV")
+        self.assertEqual(sm.classify(rc(log(1, sm.T_PYTH_UPDATE), log(2, s1.T_EULER))), "PULL_SELF")
+        self.assertEqual(sm.classify(rc(log(1, s1.T_EULER), log(2, sm.T_PYTH_UPDATE))), "PUBLIC")   # pushed after: not the trigger
+        self.assertEqual(sm.classify(rc(log(1, sm.T_PYTH_UPDATE), log(2, s1.T_EULER)), [4]), "SVR_BUNDLE")
+        # RedStone pull: payload + marker 0x000002ed57011e0000 at the end of the (forwarded) calldata
+        self.assertEqual(sm.classify(rc(log(1, s1.T_MORPHO)), (), "0xabcd" + "11" * 64 + "000002ED57011E0000"), "PULL_SELF")
+        self.assertEqual(sm.classify(rc(log(1, s1.T_MORPHO)), (), "0xabcd" + "11" * 64), "PUBLIC")
+
+    def test_summarize_class_split_and_pull_winners(self):
+        s = [dict(chain="hyperevm", protocol="morpho", tx="0x1", bonus_usd=600.0, cls="ATLAS", bribe_usd=""),
+             dict(chain="hyperevm", protocol="morpho", tx="0x2", bonus_usd=300.0, cls="PULL_SELF", bribe_usd="30"),
+             dict(chain="hyperevm", protocol="morpho", tx="0x3", bonus_usd=100.0, cls="PULL_SELF", bribe_usd="0")]
+        r = sm.summarize(s, [])[0]
+        self.assertEqual((r["svr_share"], r["atlas_share"], r["chainlink_share"], r["pull_share"], r["bribe_share"]),
+                         (0.6, 0.6, 0.0, 0.4, 0.075))   # bribe = 30 / (300 + 100)
+        rows = [dict(chain="hyperevm", tx="0x2", bot="A"), dict(chain="hyperevm", tx="0x3", bot="B")]
+        pw = sr.pull_winners(s, rows)[0]
+        self.assertEqual((pw["usd"], pw["bots"], pw["leader"]), (400, 2, 0.75))
+
     def test_unknown_svr_flagged_not_zeroed(self):
         rows = [row("arb", "0x1", "A", 100.0, ts=0), row("arb", "0x2", "B", 100.0, ts=30 * DAY)]
         r = sr.rows_by_market(rows, {}, sr.chain_days(rows))[0]

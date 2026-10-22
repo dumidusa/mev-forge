@@ -49,16 +49,37 @@ def pct(v, p):
     return v[i]
 
 
-def load_svr(path):
-    """{(chain, protocol): (SVR share, bribe share or None)} of the sampled $; missing = unknown (flagged)."""
+def read_classes(path):
+    """svr_multi.csv rows (one per classified tx); [] if missing."""
     if not os.path.exists(path):
-        return {}
+        return []
     rows = []
     with open(path) as fh:
         for r in csv.DictReader(fh):
             r["bonus_usd"] = sm.num(r.get("bonus_usd"))
             rows.append(r)
-    return {(s["chain"], s["protocol"]): (s["svr_share"], s.get("bribe_share")) for s in sm.summarize(rows, [])}
+    return rows
+
+
+def load_svr(path):
+    """{(chain, protocol): (OEV-auction share, bribe share or None)} of the sampled $; missing = unknown (flagged)."""
+    return {(s["chain"], s["protocol"]): (s["svr_share"], s.get("bribe_share")) for s in sm.summarize(read_classes(path), [])}
+
+
+def pull_winners(classes, rows):
+    """I4: per (chain, protocol) the PULL_SELF txs (winner pushed a Pyth price in its own tx): $, txs, distinct
+    winning bots, leader share - who already races on pull oracles (OBSERVED on the sampled biggest txs)."""
+    bot_of = {(r["chain"], r["tx"].lower()): r.get("bot", "") for r in rows}
+    agg = defaultdict(lambda: defaultdict(float))
+    for c in classes:
+        if c.get("cls") == "PULL_SELF":
+            agg[(c["chain"], c["protocol"])][bot_of.get((c["chain"], c["tx"].lower()), "?")] += c["bonus_usd"]
+    out = []
+    for k, by in agg.items():
+        tot = sum(by.values())
+        out.append(dict(chain=k[0], protocol=k[1], usd=round(tot), bots=len(by),
+                        leader=round(max(by.values()) / tot, 3) if tot > 0 else 0.0))
+    return sorted(out, key=lambda r: -r["usd"])
 
 
 def verdict(net):
@@ -160,11 +181,11 @@ def main():
     days = chain_days(rows)
     mk = rows_by_market(rows, svr, days)
     L = ["STRATEGY SPRINT 1 - liquidation module (M1) per chain x protocol, $ per 30 days",
-         f"GROSS = all bots (EXACT bonus) · PUBLIC = minus the Chainlink SVR auction share (OBSERVED on the biggest txs)",
+         f"GROSS = all bots (EXACT bonus) · OEV = auction share: Chainlink SVR + Atlas (RedStone Atom) + API3 (OBSERVED on the biggest txs) · PUBLIC = GROSS - OEV",
          f"NET us = PUBLIC x capture (avg share of bots #2-#10, ESTIMATED) x {KEEP:.2f} kept after the DEX sale (W3.5, ASSUMED off Base)"
          " x (1 - bribe to the builder, OBSERVED)",
          "",
-         f"{'chain':10} {'protocol':8} {'liqs':>6} {'GROSS':>9} {'SVR':>5} {'PUBLIC':>9} {'bribe':>6} {'bots':>5} {'leader':>6} "
+         f"{'chain':10} {'protocol':8} {'liqs':>6} {'GROSS':>9} {'OEV':>5} {'PUBLIC':>9} {'bribe':>6} {'bots':>5} {'leader':>6} "
          f"{'capture':>8} {'NET us':>8} {'p10':>8} {'median':>8} {'p90':>9} {'1 month':>7}  verdict"]
     for r in mk:
         s = "  ?" if r["svr_share"] is None else f"{100 * r['svr_share']:3.0f}%"
@@ -184,6 +205,11 @@ def main():
     top = max(tot.values()) if tot else 0
     if m1 > 0 and top / m1 > 0.5:
         L.append(f"  ⚠ concentration: one chain = {100 * top / m1:.0f}% of M1 (RULE 2a: > 80 % = add the next chain)")
+    pw = pull_winners(read_classes(a.svr), rows)
+    L += ["", "I4 PULL-ORACLE RACES (winner pushed a Pyth price inside its own liquidation tx; sampled biggest txs, OBSERVED):"]
+    L += [f"  {r['chain']:10} {r['protocol']:8} ${r['usd']:>9,} sampled  {r['bots']:3d} winning bots  leader {100 * r['leader']:3.0f}%"
+          for r in pw] or ["  none seen"]
+    L += ["  (the full OEV / PULL split per market is in svr_multi.txt)"]
     L += ["", "NICHES",
           "R15 long-tail venues (>= $500/30d GROSS, <= 3 bots):"]
     lt = long_tail(rows, days)

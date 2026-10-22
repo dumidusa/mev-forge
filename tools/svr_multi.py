@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Strategy sprint 1, step 1 (M1) - per chain: how much liquidation money is won through a Chainlink SVR
-OEV auction (the winner writes the price inside its own liquidation tx) vs the PUBLIC race?
+Strategy sprint 1+2 (M1, I4) - per chain: how much liquidation money is won through an OEV AUCTION
+(Chainlink SVR, FastLane Atlas = RedStone Atom, API3 OEV) vs an OPEN race (push oracle, or a Pyth pull price
+the winner pushes itself)?
 
 R2b (svr_check.py) answered this for Base Morpho only: 88 % of $ in Oct = SVR. This does the same for
 every chain and protocol in the Stage 1 data (Aave + forks, Compound V2/V3, Morpho, Euler, Fluid).
@@ -39,6 +40,24 @@ import liq_stage1 as s1  # noqa: E402
 import svr_check as svr  # noqa: E402
 
 LIQ_TOPICS = {s1.T_AAVE, s1.T_COMPV2, s1.T_MORPHO, s1.T_BUY, s1.T_EULER, s1.T_FLUID}
+# OEV auctions + pull oracles (I4, 2026-10-22). Signatures read from the primary sources, topics = keccak
+# (internal/keccak, pinned in tools/test_strategy_sprint.py):
+#   FastLane Atlas  src/contracts/types/AtlasEvents.sol: settles Chainlink SVR on Base AND RedStone Atom
+T_ATLAS = {"0x1c8af9222013876e762969f616bf76d9bd3a356e39ce598256dd515b6cb7f82b",   # MetacallResult(address,address,bool,uint256,uint256)
+           "0x94e79da376f3bc5202c947c2466a329832d3e9af2f4e094a18c160868453273c"}   # SolverTxResult(address,address,address,address,uint256,bool,bool,uint256)
+#   API3 api3-server-v1/interfaces/IApi3ServerV1OevExtension.sol (v2) + IOevDataFeedServer.sol (v1)
+T_API3_OEV = {"0x39b24cbe33ddb28dc22abcbaf14bf7f5544cc9c886c49dbb2f0d30e9dd144894",   # PaidOevBid(uint256,address,uint256,uint256,address)
+              "0xf775a9e1e1719e1dfecea2021e4b9861ac4d02846df440c4cba17e3ce855f913",   # UpdatedDappOevDataFeed(uint256,address,bytes32,int224,uint32)
+              "0xc856aaa4e639403f366ad68f07eb69bad4c044a35b0369c4ef1ea3a427a6a0ee",   # UpdatedOevProxyBeaconWithSignedData(bytes32,address,bytes32,int224,uint32)
+              "0xdd29860e0772a39dea2ff0520d79f8efdffe48c903d6bbbc0c2cc65dc6568a7f"}   # UpdatedOevProxyBeaconSetWithSignedData(...)
+#   Pyth pyth-sdk-solidity/IPythEvents.sol: a pull price pushed inside the liquidation tx = open speed race
+T_PYTH_UPDATE = "0xd06a6b7f4918494b3719217d1802786c1f5112a6c1d88fe2cfec00b4584f6aec"  # PriceFeedUpdate(bytes32,uint64,int64,uint64)
+#   RedStone core (pull): no event - the signed packages ride at the END of the calldata, which ends with this
+#   marker (redstone-oracles-monorepo evm-connector/contracts/core/RedstoneConstants.sol: REDSTONE_MARKER).
+#   A bot contract forwards the payload, so the tx input contains it (substring check, 9 fixed bytes)
+REDSTONE_MARKER = "000002ed57011e0000"
+AUCTION = ("SVR", "SVR_BUNDLE", "ATLAS", "API3_OEV")   # the bonus is bid away in an OEV auction
+OPEN = ("PUBLIC", "PULL_SELF")                        # a race a new bot can enter
 BUNDLE_GAP = 3   # SVR_BUNDLE: the update must be at most this many txs before the liquidation (ASSUMED)
 DEFAULT_GLOB = "results/04-stage1-lending/*/liqs.csv"
 OUT_DIR = "results/25-strategies"
@@ -78,22 +97,38 @@ def load_liqs(paths):
     return rows
 
 
-def classify(receipt, block_svr_txis=()):
-    """'SVR' if a SecondaryRoundIdUpdated log comes before the first liquidation log (any protocol) in the tx;
-    'SVR_BUNDLE' if one is in an earlier tx of the same block (block_svr_txis: their tx indexes)."""
-    first_liq, svr_seen = None, False
+def classify(receipt, block_svr_txis=(), tx_input=None):
+    """How the winner got this liquidation (evidence in its own receipt, OBSERVED):
+      SVR        Chainlink SecondaryRoundIdUpdated before the first liquidation log in the tx
+      SVR_BUNDLE the same in one of the BUNDLE_GAP txs right before it (Ethereum: separate bundle tx)
+      ATLAS      an Atlas metacall in the tx without Chainlink SVR (RedStone Atom, other Atlas auctions)
+      API3_OEV   an API3 OEV bid payment / OEV feed update in the tx
+      PULL_SELF  a Pyth price update before the liquidation in the same tx, or (tx_input given) a RedStone
+                 payload in the calldata: the winner pushed a pull price itself (open race)
+      PUBLIC     none of these (push oracle, open race)"""
+    first_liq, svr_seen, atlas, api3, pyth = None, False, False, False, False
     for lg in sorted(receipt.get("logs", []), key=lambda l: m.ih(l["logIndex"])):
         t0 = lg["topics"][0].lower() if lg.get("topics") else ""
         if t0 in LIQ_TOPICS and first_liq is None:
             first_liq = m.ih(lg["logIndex"])
         if t0 == svr.TOPIC_SECONDARY and first_liq is None:
             svr_seen = True
+        atlas |= t0 in T_ATLAS            # Atlas logs its result AFTER the solver call: anywhere in the tx
+        api3 |= t0 in T_API3_OEV
+        if t0 == T_PYTH_UPDATE and first_liq is None:
+            pyth = True
     if svr_seen:
         return "SVR"
+    if atlas:
+        return "ATLAS"
+    if api3:
+        return "API3_OEV"
     txi = m.ih(receipt["transactionIndex"]) if receipt.get("transactionIndex") is not None else None
     # the bundle puts the SVR update right before its backrun; any feed's update 50 txs earlier is not this one
     if txi is not None and any(txi - BUNDLE_GAP <= i < txi for i in block_svr_txis):
         return "SVR_BUNDLE"
+    if pyth or (tx_input and REDSTONE_MARKER in tx_input.lower()):
+        return "PULL_SELF"
     return "PUBLIC"
 
 
@@ -170,14 +205,16 @@ def summarize(sampled, rows):
     tot = defaultdict(float)
     for r in rows:
         tot[(r["chain"], r.get("protocol", ""))] += r["bonus_usd"]
-    agg = defaultdict(lambda: dict(n=0, usd=0.0, svr_usd=0.0, svr_n=0, pub_usd=0.0, bribe_usd=0.0, bribed=0))
+    agg = defaultdict(lambda: dict(n=0, usd=0.0, svr_usd=0.0, svr_n=0, pub_usd=0.0, bribe_usd=0.0, bribed=0,
+                                   by_cls=defaultdict(float)))
     for s in sampled:
-        if s.get("cls") not in ("SVR", "SVR_BUNDLE", "PUBLIC"):
+        if s.get("cls") not in AUCTION + OPEN:
             continue
         a = agg[(s["chain"], s["protocol"])]
         a["n"] += 1
         a["usd"] += s["bonus_usd"]
-        if s["cls"] != "PUBLIC":
+        a["by_cls"][s["cls"]] += s["bonus_usd"]
+        if s["cls"] in AUCTION:
             a["svr_n"] += 1
             a["svr_usd"] += s["bonus_usd"]
         elif sm_num(s.get("bribe_usd")) is not None:
@@ -186,8 +223,12 @@ def summarize(sampled, rows):
             a["bribed"] += 1
     out = []
     for k, a in agg.items():
+        sh = (lambda *cs: round(sum(a["by_cls"][c] for c in cs) / a["usd"], 3) if a["usd"] > 0 else 0.0)
         out.append(dict(chain=k[0], protocol=k[1], sampled=a["n"], sampled_usd=round(a["usd"], 2),
+                        # svr_share = ALL OEV auctions (name kept for strategy_report); split below
                         svr_share=round(a["svr_usd"] / a["usd"], 3) if a["usd"] > 0 else 0.0,
+                        chainlink_share=sh("SVR", "SVR_BUNDLE"), atlas_share=sh("ATLAS"), api3_share=sh("API3_OEV"),
+                        pull_share=sh("PULL_SELF"),
                         coverage=round(a["usd"] / tot[k], 3) if tot[k] > 0 else 0.0,
                         # share of the PUBLIC winners' bonus paid to builders (None = not measured)
                         bribe_share=round(min(a["bribe_usd"] / a["pub_usd"], 1.0), 3) if a["pub_usd"] > 0 and a["bribed"] else None))
@@ -230,12 +271,15 @@ def main():
                 continue
             blk = rc["blockNumber"]
             s["cls"] = classify(rc, svr_txis(rpc, blk))
+            if s["cls"] == "PUBLIC":   # RedStone pull leaves no log: look for its payload in the calldata
+                tx = rpc.call("eth_getTransactionByHash", [s["tx"]]) or {}
+                s["cls"] = classify(rc, (), tx.get("input") or "")
         except Exception as e:  # one chain's RPC down must not stop the others
             print(f"  {c}: receipts unavailable ({str(e)[:80]}) - chain skipped")
             dead.add(c)
             s["cls"] = "NO_RPC"
             continue
-        if s["cls"] != "PUBLIC":
+        if s["cls"] not in OPEN:
             continue
         try:
             header = rpc.call("eth_getBlockByNumber", [blk, False])
@@ -262,14 +306,20 @@ def main():
         w = csv.DictWriter(fh, fieldnames=["chain", "protocol", "pair", "tx", "bonus_usd", "cls", "bribe_usd", "traced"])
         w.writeheader()
         w.writerows(picked)
-    lines = ["SVR / OEV share of liquidation GROSS $ per chain x protocol (OBSERVED on the biggest txs; only Chainlink SVR detected)",
-             f"{'chain':10} {'protocol':8} {'txs':>5} {'sampled $':>12} {'SVR share':>10} {'coverage':>9} {'bribe/bonus':>12}"]
+    lines = ["OEV-auction share of liquidation GROSS $ per chain x protocol (OBSERVED on the biggest txs)",
+             "  AUCTION = Chainlink SVR + Atlas (RedStone Atom) + API3 OEV  ·  PULL = Pyth price pushed by the winner in its own tx",
+             f"{'chain':10} {'protocol':8} {'txs':>5} {'sampled $':>12} {'AUCTION':>8} {'chainlk':>8} {'atlas':>6} {'api3':>6} "
+             f"{'PULL':>6} {'coverage':>9} {'bribe/bonus':>12}"]
+    pc = lambda v: f"{100 * v:.0f}%"
     for r in summarize(picked, rows):
         b = "-" if r["bribe_share"] is None else f"{100 * r['bribe_share']:.0f}%"
-        lines.append(f"{r['chain']:10} {r['protocol']:8} {r['sampled']:5d} {r['sampled_usd']:12,.0f} "
-                     f"{100 * r['svr_share']:9.0f}% {100 * r['coverage']:8.0f}% {b:>12}")
-    n_b = sum(1 for s in picked if s["cls"] == "SVR_BUNDLE")
-    lines.append(f"SVR = in the winner's own tx or an earlier tx of its block ({n_b} txs were the bundle kind, Ethereum style)")
+        lines.append(f"{r['chain']:10} {r['protocol']:8} {r['sampled']:5d} {r['sampled_usd']:12,.0f} {pc(r['svr_share']):>8} "
+                     f"{pc(r['chainlink_share']):>8} {pc(r['atlas_share']):>6} {pc(r['api3_share']):>6} {pc(r['pull_share']):>6} "
+                     f"{100 * r['coverage']:8.0f}% {b:>12}")
+    n_cls = defaultdict(int)
+    for s in picked:
+        n_cls[s["cls"]] += 1
+    lines.append("txs per class: " + " · ".join(f"{k} {v}" for k, v in sorted(n_cls.items(), key=lambda x: -x[1])))
     lines.append("coverage = sampled $ / all of that chain x protocol's $ (the rest = smaller liquidations, assumed same share)")
     lines.append("bribe/bonus = what PUBLIC winners paid the builder (priority fee + coinbase transfers) / their GROSS bonus")
     if no_trace:
