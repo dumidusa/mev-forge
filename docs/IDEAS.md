@@ -58,7 +58,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | F7 | deleverage-as-a-service (user pays a fee) | 4 | 2 scored | queue: a product, needs users |
 | I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) |
 | I2 | lending protocols Stage 1 does not cover (Silo, Dolomite, Fluid T2–T4, Liquity v2 forks) | 7 | 2 scored | sprint 2 (#2) |
-| I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | 2 scored | park: check first if keepers are permissioned |
+| I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | ❌ closed | GMX v2 `executeLiquidation` is `onlyLiquidationKeeper` (gmx-synthetics LiquidationHandler.sol, 2026-10-22) = permissioned; Gains: NFT-holder bots (gated) |
 | I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 2 scored | sprint 2 (#1) |
 | I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |

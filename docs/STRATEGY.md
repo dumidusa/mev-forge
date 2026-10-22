@@ -56,7 +56,8 @@ Order = highest score and cheapest test first. One study at a time, each added t
 | 4 | rate arb: vault ↔ DEX + depeg | M4 = F1 + F2 | new tool | medium |
 | 5 | intent solving volume + fillers | I1 (6) | Fill events, 30 days | medium |
 | 6 | CEX–DEX | M5 | new tool (CEX candles) | medium |
-Parked: I3 perp liquidations (keepers likely permissioned: verify in docs) · I6 Solana (gate).
+Closed: I3 perp liquidations ❌ (GMX v2 code: onlyLiquidationKeeper role; Gains: gated bots). Parked: I6 Solana (gate).
+Done in code (2026-10-22, run pending): #1 I4 · #2 I2 + I5 (Silo v2, Dolomite, chain probe) · #3 M3 fix.
 Cost: ~1–2 weeks before Week 5 (ESTIMATED). Week 5 then builds the core + the best 1–2 modules.
 
 ## Decision after the sprint
