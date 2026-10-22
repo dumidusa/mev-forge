@@ -80,7 +80,7 @@ def across_chain(chain, a, rpc, start, end, say):
                                      "topic2", "topic3", "data"],
                              "transaction": ["hash", "gas_used", "effective_gas_price", "l1_fee"]}}
     fills, gas = [], {}
-    for bt in HyperSync(chain, a.envio_token, rps=a.hs_rps).all(q, start, end, "across fills", min_span=50):
+    for bt in HyperSync(chain, a.envio_token, rps=a.hs_rps).all(q, start, end, "across fills", min_span=20, skip_failed=True):
         for t in bt.get("transactions") or []:
             gas[t["hash"].lower()] = m.ih(t.get("gas_used") or 0) * m.ih(t.get("effective_gas_price") or 0) + m.ih(t.get("l1_fee") or 0)
         for lg in bt.get("logs") or []:

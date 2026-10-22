@@ -483,6 +483,23 @@ class TestCollectAndAggregate(unittest.TestCase):
         self.assertEqual(hs.q[:3], [(0, 1000), (0, 250), (250, 500)])
         self.assertEqual(got, [0, 250, 500, 750])
 
+    def test_all_skips_a_range_that_fails_at_min_span(self):
+        class Bad(s1.HyperSync):
+            def __init__(self):
+                pass
+
+            def query(self, q, attempts=10):
+                if q["from_block"] < 300 <= q["to_block"] - 1 or 300 <= q["from_block"] < 302:
+                    raise IOError("IncompleteRead")
+                return {"data": [{"f": q["from_block"]}], "next_block": q["to_block"]}
+
+        hs = Bad()
+        with redirect_stdout(io.StringIO()):
+            got = [b["f"] for b in hs.all({}, 0, 399, "x", min_span=2, skip_failed=True)]
+        self.assertEqual(hs.skipped_blocks, 2)              # only blocks 300..301 lost
+        self.assertIn(0, got)
+        self.assertTrue(any(f >= 302 for f in got))
+
     def test_all_waits_on_429_without_shrinking(self):
         class RateLimited(s1.HyperSync):
             def __init__(self):

@@ -53,6 +53,15 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
 
+if [ "$ok" -eq 1 ] && [ "$MODE" = "retry" ]; then
+  run "M4 rate arb, Ethereum (30 days, skips ranges that are too big)" "$PY" tools/rate_arb_scan.py --chains ethereum --days 30 --out-dir results/26-rate-arb/ethereum
+  run "I1 intents, Ethereum (Across + UniswapX, 30 days)" "$PY" tools/intent_scan.py --across-chains ethereum --uniswapx-chains ethereum --days 30 --out-dir results/27-intents/ethereum
+  run "M5 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
+  say ""
+  say "Reports:  results/26-rate-arb/ethereum/report.txt · results/27-intents/ethereum/report.txt · results/28-cexdex/report.txt"
+  ok=0
+fi
+
 if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   # sprint 2 (docs/STRATEGY.md): I5 new chains + I2 Silo v2 / Dolomite, then the classification (I4) over ALL data
   S2="results/04-stage1-lending/sprint2"

@@ -242,7 +242,7 @@ def fetch(hs, venues, start, end):
                              "transaction": ["hash", "from", "to", "value", "gas_used", "effective_gas_price", "l1_fee", "status"],
                              "block": ["number", "timestamp"]}}
     txs, logs, ts = {}, defaultdict(dict), {}
-    for bt in hs.all(q, start, end, "venue txs", min_span=20):
+    for bt in hs.all(q, start, end, "venue txs", min_span=2, skip_failed=True):
         for b in bt.get("blocks") or []:
             ts[m.ih(b["number"])] = m.ih(b.get("timestamp") or 0)
         for t in bt.get("transactions") or []:
@@ -277,7 +277,11 @@ def scan_chain(chain, a, say):
     now = m.ih(rpc.call("eth_getBlockByNumber", [m.hx(latest), False])["timestamp"])
     start = m.block_at(rpc, now - int(a.days * 86400), 0, latest)
     say(f"[{chain}] blocks {start:,} .. {latest:,} ({a.days:g} days)")
-    data = fetch(HyperSync(chain, a.envio_token, rps=a.hs_rps), venues, start, latest)
+    hs = HyperSync(chain, a.envio_token, rps=a.hs_rps)
+    data = fetch(hs, venues, start, latest)
+    cov = 1 - getattr(hs, "skipped_blocks", 0) / max(latest - start, 1)
+    if cov < 1:
+        say(f"[{chain}] ⚠ coverage {100 * cov:.1f} % of the blocks (rest skipped: responses too big) -> $/30d is scaled by 1/coverage")
     venue_by_addr = {addr: name for name, addr, _ in venues}
     # JoinAll check: a tx whose logs are ONLY venue logs was not joined -> receipt by RPC (bounded)
     thin = [h for h, (_, ls, _) in data.items() if all((lg.get("address") or "").lower() in venue_by_addr for lg in ls)]
@@ -320,7 +324,7 @@ def scan_chain(chain, a, say):
     for x in sorted(arbs, key=lambda x: -x["profit_usd"] / max(x["out_usd"], 1e-9))[:5]:
         say(f"   check by hand (biggest edge): {x['tx']} {100 * x['profit_usd'] / x['out_usd']:.2f} % "
             f"${x['profit_usd']:,.2f} on ${x['out_usd']:,.0f} via {x['bot']}")
-    return dict(chain=chain, arbs=arbs, rows=summarize(arbs, a.days), txs=len(data), thin=len(thin))
+    return dict(chain=chain, arbs=arbs, rows=summarize(arbs, a.days * cov), txs=len(data), thin=len(thin))
 
 
 def main():

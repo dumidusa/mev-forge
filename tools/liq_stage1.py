@@ -149,7 +149,10 @@ class HyperSync:
                 print(f"    HyperSync error ({e}), retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
 
-    def all(self, base_q, start, end, label, min_span=200):
+    def all(self, base_q, start, end, label, min_span=200, skip_failed=False):
+        """skip_failed: a range that fails even at min_span is SKIPPED (counted in self.skipped_blocks) instead of
+        stopping the whole study (2026-10-22: Ethereum JoinAll responses > 1 MB per 20 blocks)."""
+        self.skipped_blocks = getattr(self, "skipped_blocks", 0)
         """Yield response batches for [start, end], following next_block."""
         frm, t0, last = start, time.time(), 0.0
         span = end + 1 - start
@@ -161,7 +164,7 @@ class HyperSync:
             except Exception as e:
                 if "429" in str(e):    # rate limit = too FAST, not too big: wait, same range (2026-10-22 run)
                     waited = getattr(self, "_waited", 0)
-                    if waited >= 30 * 60:
+                    if waited >= 90 * 60:
                         raise
                     pause = min(60, 10 + waited // 10)
                     print(f"    HyperSync rate limit (429): waiting {pause} s ({waited // 60} min so far)", flush=True)
@@ -169,7 +172,13 @@ class HyperSync:
                     self._waited = waited + pause
                     continue
                 if span <= min_span:
-                    raise
+                    if not skip_failed:
+                        raise
+                    to = min(frm + span, end + 1)
+                    self.skipped_blocks += to - frm
+                    print(f"    HyperSync: blocks {frm:,}..{to:,} SKIPPED ({str(e)[:50]}); {self.skipped_blocks:,} skipped so far", flush=True)
+                    frm = to
+                    continue
                 span = max(span // 4, min_span)
                 print(f"    HyperSync: range too big ({str(e)[:60]}), now {span} blocks per request", flush=True)
                 continue
