@@ -61,6 +61,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | ❌ closed | GMX v2 `executeLiquidation` is `onlyLiquidationKeeper` (gmx-synthetics LiquidationHandler.sol, 2026-10-22) = permissioned; Gains: NFT-holder bots (gated) |
 | I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 2 scored | sprint 2 (#1) |
 | I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
+| I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
 
 ## Cards: flash-loan ideas (2026-10-21)
@@ -158,6 +159,24 @@ I6 Solana                                                 score 2·1·0·1·1 = 
 What:            Kamino / MarginFi / Drift liquidations, Jupiter arb
 Why others miss: they don't: crowded, Jito bundles
 Cheapest test:   later; new stack (Rust/TS SDKs), CLAUDE.md: modules only after the core earns
+```
+
+## Card: I7 EVM memecoin pool arb (Dumidu 2026-10-22)
+
+```text
+I7 memecoin pool arb                                       score 1·1·2·1·2 = 7
+What:            new memecoin -> more pools (V3, V4 hooks, Aerodrome) -> prices drift -> atomic cycle WETH -> MEME -> WETH
+Launch types:    direct-to-pool (Clanker, Zora) · bonding curve -> graduation (Virtuals, IMF, Pons) · V4 hooks (Flaunch, Pons V2)
+Why others miss: V4 hook / dynamic fees misquoted; new pools not indexed yet (our own scan resolved only 181 of 3,025 V4 pool ids)
+Money source:    arb gap · capital: V4<->V4 inside one unlock() = 0; V4<->V3/Aero = Morpho flash loan WETH; never hold MEME
+Safety:          WETH after >= WETH before + fees else revert · honeypot / sell-tax check (scan saw 7,819 fee-on-transfer leaks / day)
+Data so far:     Base long-tail class (M3 scan, 1 day, OBSERVED): $115k/30d all bots, 207 bots, leader 35 %, est. you ~$4.5k,
+                 median $0.00 - lumpy: fBOMB $42.8k (leader 93 %), "?" tokens ~$40k each (unreliable prices)
+Overlap:         this IS the long-tail part of M3 -> never add both numbers
+Chains:          Base (validity txs) · Robinhood Chain (UNVERIFIED: chain_probe first) · Ethereum (bribes ~90 %: big gaps only)
+STEP 1 test:     l2_arb_scan --age --v4-scan + launch tag (factory) + hook-fee tag, per chain, 1 day (~2 h each)
+STEP 2 test:     Method B in Go: replay pool states, gaps > fees, best size, taken within 1-2 blocks? (after Week 5)
+Go / no-go:      RULE 4 (>= $500/month NET, no capital via flash accounting) -> module; >= $2k -> focus
 ```
 
 ## Parked

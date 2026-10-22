@@ -72,6 +72,11 @@ Cost: ~1–2 weeks before Week 5 (ESTIMATED). Week 5 then builds the core + the 
 | M5 CEX–DEX | **capital + CEX account** | only if ≥ $2k |
 | I1 UniswapX filling | capital / CEX hedge | only if ≥ $2k |
 
+## Candidate I7 — EVM memecoin pool arb (card in docs/IDEAS.md)
+= the long-tail part of M3 (do not double count). Base data: est. you ~$4.5k/30d before cleaning lumpy tokens.
+STEP 1 (research, no building): extend l2_arb_scan (--age, --v4-scan, launch + hook tags) + chain_probe Robinhood Chain.
+STEP 2 (Method B, Go) after Week 5. Build only if RULE 4 passes.
+
 ## Decision after the sprint
 Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
 Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.
