@@ -111,6 +111,35 @@ class TestDecode(unittest.TestCase):
         self.assertEqual(s1.TOPICS[s1.T_EULER], "euler")
         self.assertEqual(s1.TOPICS[s1.T_FLUID], "fluid")
 
+    def test_silo_and_dolomite_decode_and_topics(self):
+        try:
+            from Crypto.Hash import keccak
+        except ImportError:
+            self.skipTest("pycryptodome not installed")
+        k = lambda sig: "0x" + keccak.new(digest_bits=256, data=sig.encode()).hexdigest()
+        BU = "((bool,uint256),(bool,uint128))"
+        self.assertEqual(s1.T_SILO, k("LiquidationCall(address,address,address,uint256,uint256,bool)"))
+        self.assertEqual(s1.T_DOLOMITE, k(f"LogLiquidate(address,uint256,address,uint256,uint256,uint256,{BU},{BU},{BU},{BU})"))
+        for name, sig in (("config", "config()"), ("getSilos", "getSilos()"), ("getConfig", "getConfig(address)"),
+                          ("quote", "quote(uint256,address)"), ("quoteToken", "quoteToken()"),
+                          ("getMarketPrice", "getMarketPrice(uint256)"),
+                          ("getMarketTokenAddress", "getMarketTokenAddress(uint256)")):
+            self.assertEqual(s1.SEL[name], k(sig)[:10], name)
+        t = lambda n: "0x" + word(int(A(n), 16))
+        e = s1.decode("silo", {"address": A(0x50), "block_number": 5, "log_index": 1, "transaction_hash": "0x1",
+                               "topic1": t(0xB0), "topic2": t(0xD1), "topic3": t(0x77), "data": ret(1000 * E6, 35 * E18 // 100, 0)})
+        self.assertEqual((e["bot"], e["debt_silo"], e["borrower"], e["repaid"], e["seized"]),
+                         (A(0xB0), A(0xD1), A(0x77), 1000 * E6, 35 * E18 // 100))
+        # Dolomite: solid (liquidator) gets +0.35 WETH held, pays -1000 USDC owed; liquid side mirrors it
+        data = ret(0, 0, 0, 2, 1, 35 * E18 // 100, 1, 0, 0, 1000 * E6, 0, 0, 0, 35 * E18 // 100, 1, 5, 1, 1000 * E6, 0, 0)
+        d = s1.decode("dolomite", {"address": A(0xD0), "block_number": 5, "log_index": 1, "transaction_hash": "0x1",
+                                   "topic1": t(0xB0), "topic2": t(0x77), "data": data})
+        self.assertEqual((d["bot"], d["borrower"], d["held_market"], d["owed_market"], d["seized"], d["repaid"]),
+                         (A(0xB0), A(0x77), 0, 2, 35 * E18 // 100, 1000 * E6))
+        self.assertIsNone(s1.decode("dolomite", dict({"address": A(0xD0), "block_number": 5, "log_index": 1,
+                                                       "transaction_hash": "0x1", "topic1": t(0xB0), "topic2": t(0x77)},
+                                                      data=ret(1, 2, 3))))
+
     def test_malformed_is_skipped(self):
         self.assertIsNone(s1.decode("aave", {"address": A(1), "block_number": 1, "log_index": 0,
                                              "transaction_hash": "0x1", "data": "0x"}))
@@ -257,6 +286,38 @@ class TestValuation(unittest.TestCase):
         self.assertIsNone(e["bonus_usd"])
         self.assertIn("not a T1 vault", e["price_src"])
 
+    def test_silo_v2_hand_computed(self):
+        # debt silo D: USDC, no oracle (= the quote token) · collateral silo C: WETH, oracle O quotes in USDC
+        # quote(0.35 WETH) = 1050 USDC -> seized $1050, repaid 1000 USDC = $1000 -> bonus $50
+        D, C, CFG, O = A(0xD1), A(0xC1), A(0xCF), A(0x0C)
+        self.rpc.on(D, s1.SEL["config"], ret(int(CFG, 16)))
+        self.rpc.on(CFG, s1.SEL["getSilos"], ret(int(C, 16), int(D, 16)))
+        conf = lambda silo, tok, orc: ret(0, 0, int(silo, 16), int(tok, 16), 1, 2, 3, int(orc, 16), 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        self.rpc.on(CFG, s1.SEL["getConfig"] + s1.w32(D), conf(D, USDC, A(0)))
+        self.rpc.on(CFG, s1.SEL["getConfig"] + s1.w32(C), conf(C, WETH, O))
+        self.rpc.on(O, s1.SEL["quote"] + s1.w32(35 * E18 // 100) + s1.w32(WETH), ret(1050 * E6))
+        self.rpc.on(O, s1.SEL["quoteToken"], ret(int(USDC, 16)))
+        e = self.v.value(ev(protocol="silo", venue=A(0x50), debt_silo=D, repaid=1000 * E6, seized=35 * E18 // 100))
+        self.assertAlmostEqual(e["repaid_usd"], 1000.0, places=6)
+        self.assertAlmostEqual(e["bonus_usd"], 50.0, places=6)
+        self.assertEqual(e["pair"], "WETH/USDC")
+        self.assertAlmostEqual(e["px_c"], 3000.0, places=6)
+
+    def test_dolomite_hand_computed(self):
+        # getMarketPrice: USD x 1e36 / 10^decimals -> WETH 3000e18 (= 3000 x 1e36 / 1e18), USDC 1e30
+        M = A(0xD0)
+        self.rpc.on(M, s1.SEL["getMarketPrice"] + s1.w32(0), ret(3000 * E18))
+        self.rpc.on(M, s1.SEL["getMarketPrice"] + s1.w32(2), ret(10 ** 30))
+        self.rpc.on(M, s1.SEL["getMarketTokenAddress"] + s1.w32(0), ret(int(WETH, 16)))
+        self.rpc.on(M, s1.SEL["getMarketTokenAddress"] + s1.w32(2), ret(int(USDC, 16)))
+        e = self.v.value(ev(protocol="dolomite", venue=M, held_market=0, owed_market=2,
+                            repaid=1000 * E6, seized=35 * E18 // 100))
+        self.assertAlmostEqual(e["seized_usd"], 1050.0, places=6)    # 0.35e18 x 3000e18 / 1e36
+        self.assertAlmostEqual(e["bonus_usd"], 50.0, places=6)
+        self.assertEqual((e["pair"], e["tok_c"]), ("WETH/USDC", WETH))
+        self.assertAlmostEqual(e["px_c"], 3000.0, places=6)
+        self.assertAlmostEqual(e["px_d"], 1.0, places=6)
+
     def test_suspicious_and_missing_prices_are_excluded(self):
         pool = self.aave_setup()
         e = self.v.value(ev(protocol="aave", venue=pool, collateral=WETH, debt=USDC, repaid=1000 * E6,
@@ -386,6 +447,23 @@ class TestCollectAndAggregate(unittest.TestCase):
         e = evs[0]
         self.assertEqual((e["ts"], e["txi"], e["eoa"], e["gas_wei"]), (100, 4, "0xe", 100000 * 2 * 10 ** 9 + 5))
         self.assertAlmostEqual(e["prio_gwei"], 1.0)
+
+    def test_collect_asks_only_for_the_chosen_protocols(self):
+        class OneShot(s1.HyperSync):
+            def __init__(self):
+                self.q = None
+
+            def query(self, q, attempts=10):
+                self.q = q
+                return {"data": [], "next_block": q["to_block"]}
+
+        hs = OneShot()
+        with redirect_stdout(io.StringIO()):
+            s1.collect(hs, 10, 20, {"silo", "dolomite"})
+        self.assertEqual(sorted(hs.q["logs"][0]["topics"][0]), sorted([s1.T_SILO, s1.T_DOLOMITE]))
+        with redirect_stdout(io.StringIO()):
+            s1.collect(hs, 10, 20)
+        self.assertEqual(len(hs.q["logs"][0]["topics"][0]), len(s1.TOPICS))
 
     def test_all_splits_a_range_that_keeps_failing(self):
         # 2026-10-21: a 1-day Base query was cut off (IncompleteRead) on every retry -> ask for 1/4 of the range

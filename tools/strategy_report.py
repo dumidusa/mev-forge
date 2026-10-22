@@ -173,7 +173,7 @@ def main():
     ap.add_argument("--svr", default=os.path.join(sm.OUT_DIR, "svr_multi.csv"))
     ap.add_argument("--out-dir", default=sm.OUT_DIR)
     a = ap.parse_args()
-    paths = glob.glob(a.liqs)
+    paths = glob.glob(a.liqs, recursive=True)
     if not paths:
         sys.exit(f"no Stage 1 files at {a.liqs}")
     rows = sm.load_liqs(paths)

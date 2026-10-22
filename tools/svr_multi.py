@@ -39,7 +39,7 @@ import liq_survey_multi as m  # noqa: E402
 import liq_stage1 as s1  # noqa: E402
 import svr_check as svr  # noqa: E402
 
-LIQ_TOPICS = {s1.T_AAVE, s1.T_COMPV2, s1.T_MORPHO, s1.T_BUY, s1.T_EULER, s1.T_FLUID}
+LIQ_TOPICS = set(s1.TOPICS)   # every liquidation event Stage 1 knows (incl. Silo v2, Dolomite)
 # OEV auctions + pull oracles (I4, 2026-10-22). Signatures read from the primary sources, topics = keccak
 # (internal/keccak, pinned in tools/test_strategy_sprint.py):
 #   FastLane Atlas  src/contracts/types/AtlasEvents.sol: settles Chainlink SVR on Base AND RedStone Atom
@@ -59,7 +59,7 @@ REDSTONE_MARKER = "000002ed57011e0000"
 AUCTION = ("SVR", "SVR_BUNDLE", "ATLAS", "API3_OEV")   # the bonus is bid away in an OEV auction
 OPEN = ("PUBLIC", "PULL_SELF")                        # a race a new bot can enter
 BUNDLE_GAP = 3   # SVR_BUNDLE: the update must be at most this many txs before the liquidation (ASSUMED)
-DEFAULT_GLOB = "results/04-stage1-lending/*/liqs.csv"
+DEFAULT_GLOB = "results/04-stage1-lending/**/liqs.csv"   # recursive: sprint 2 runs sit one level deeper
 OUT_DIR = "results/25-strategies"
 
 
@@ -245,7 +245,7 @@ def main():
     key = os.environ.get("ALCHEMY_KEY")
     if not key:
         sys.exit("need ALCHEMY_KEY")
-    paths = glob.glob(a.liqs)
+    paths = glob.glob(a.liqs, recursive=True)
     if not paths:
         sys.exit(f"no Stage 1 files at {a.liqs} (run tools/liq_stage1.py first)")
     rows = load_liqs(paths)

@@ -54,11 +54,24 @@ CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
-  run "M1 SVR share per chain (biggest 150 txs each)" "$PY" tools/svr_multi.py --top 150
-  run "M1 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
+  # sprint 2 (docs/STRATEGY.md): I5 new chains + I2 Silo v2 / Dolomite, then the classification (I4) over ALL data
+  S2="results/04-stage1-lending/sprint2"
+  fresh() { [ "${FORCE:-0}" != "1" ] && [ -n "$(find "$1" -name liqs.csv -mmin -4320 2>/dev/null)" ]; }   # < 3 days
+  run "I5 chain probe (RPC, archive 90 d, HyperSync)" "$PY" tools/chain_probe.py --chains linea,sei,mantle,fraxtal,metis,mode
+  NEW="$(cat results/25-strategies/chains_ok.txt 2>/dev/null)"
+  if [ -z "$NEW" ]; then skip "I5 Stage 1 on new chains" "no chain passed the probe (see chain_probe.txt)"
+  elif fresh "$S2/new_chains"; then skip "I5 Stage 1 on new chains" "done < 3 days ago; FORCE=1 to rerun"
+  else run "I5 Stage 1 on new chains ($NEW, 90 days)" "$PY" tools/liq_stage1.py --chains "$NEW" --days 90 --out-dir "$S2/new_chains"
+  fi
+  SD="ethereum,arbitrum,sonic,avalanche,berachain,mantle,base,polygon"
+  if fresh "$S2/silo_dolomite"; then skip "I2 Stage 1 Silo v2 + Dolomite" "done < 3 days ago; FORCE=1 to rerun"
+  else run "I2 Stage 1 Silo v2 + Dolomite ($SD, 90 days)" "$PY" tools/liq_stage1.py --chains "$SD" --protocols silo,dolomite --days 90 --out-dir "$S2/silo_dolomite"
+  fi
+  run "M1 + I4 how each liquidation was won (OEV auctions vs open, biggest 150 txs/chain)" "$PY" tools/svr_multi.py --top 150
+  run "M1 + I4 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
   run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb --reuse-last
   say ""
-  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · l2-arb/"
+  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · chain_probe.txt · l2-arb/"
   ok=0
 fi
 
