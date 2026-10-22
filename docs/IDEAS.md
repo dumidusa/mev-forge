@@ -56,6 +56,12 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | F5 | Ethereum mainnet liquidations (non-SVR markets) | 8 | 2 scored | first after proofs (Stage 1 already has Ethereum) |
 | F6 | new chains early (Monad, MegaETH, new L2s) | 7 | 2 scored | queue (pairs with R11) |
 | F7 | deleverage-as-a-service (user pays a fee) | 4 | 2 scored | queue: a product, needs users |
+| I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) |
+| I2 | lending protocols Stage 1 does not cover (Silo, Dolomite, Fluid T2–T4, Liquity v2 forks) | 7 | 2 scored | sprint 2 (#2) |
+| I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | 2 scored | park: check first if keepers are permissioned |
+| I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 2 scored | sprint 2 (#1) |
+| I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
+| I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
 
 ## Cards: flash-loan ideas (2026-10-21)
 
@@ -110,6 +116,48 @@ Why others miss: a product (UI, trust), not a bot
 Money source:    user fee · flash loan yes
 Cheapest test:   none with data we have: needs users → queue
 Est. us:         $0–5k/month (ASSUMED)
+```
+
+## Cards: unexplored areas (2026-10-22)
+
+Scores = size · competition · reuse · test cost · risk (2 each). All $ = ASSUMED until researched.
+
+```text
+I1 intent solving                                         score 2·1·1·1·1 = 6
+What:            fill users' signed orders (UniswapX, CoW, 1inch Fusion, Across) better than their limit; keep the gap
+Why others miss: solver/filler onboarding, inventory, per-protocol APIs; fewer teams than plain arb
+Money source:    order surplus · flash loan sometimes (fill-then-swap) · NOT front-running: the user signs for it
+Cheapest test:   Fill events of the reactors / settlement contracts, 30 days: volume, # fillers, leader share
+Risk:            some need whitelisting (CoW solvers bond), inventory for cross-chain (Across)
+
+I2 lending protocols not in Stage 1                       score 1·2·2·1·2 = 7
+What:            Silo v2, Dolomite, Fluid smart vaults (T2–T4), Liquity v2 forks: more liquidation pies
+Why others miss: each needs its own adapter; big bots cover Aave/Morpho first
+Money source:    liquidation bonus · flash loan yes (same Liquidator pattern)
+Cheapest test:   add their events to tools/liq_stage1.py, 90 days on the chains where they live
+
+I3 perp-DEX liquidations                                  score 1·1·1·1·0 = 3
+What:            liquidate leveraged traders on GMX v2, Gains, …
+Why others miss: protocol-specific
+Money source:    liquidation fee
+Cheapest test:   FIRST read the docs: GMX v2 / Gains use their own keepers (permissioned?) -> if yes, no access ❌
+
+I4 pull-oracle markets                                    score 1·2·2·2·2 = 9
+What:            markets priced by Pyth / RedStone pull oracles: the liquidator posts the price update itself, then liquidates
+Why others miss: needs the off-chain price feed (Hermes API) wired into the bot
+Money source:    liquidation bonus · no Chainlink SVR auction on these -> a speed race we can win
+Cheapest test:   Stage 1 liqs.csv on disk + read each market's oracle once: $ share on Pyth / RedStone per chain
+
+I5 chains Stage 1 skipped                                 score 1·1·2·1·2 = 7
+What:            Linea, Sei (old RPC had no history), Mantle, Fraxtal, Metis, Mode
+Why others miss: smaller chains, fewer bots
+Money source:    liquidation bonus (same adapters)
+Cheapest test:   tools/liq_stage1.py with an RPC that has history (Alchemy where it exists, else RPC_<CHAIN>)
+
+I6 Solana                                                 score 2·1·0·1·1 = 5 -> park (gate)
+What:            Kamino / MarginFi / Drift liquidations, Jupiter arb
+Why others miss: they don't: crowded, Jito bundles
+Cheapest test:   later; new stack (Rust/TS SDKs), CLAUDE.md: modules only after the core earns
 ```
 
 ## Parked

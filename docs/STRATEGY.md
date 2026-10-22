@@ -46,6 +46,19 @@ Ethereum Aave < $1.1k (SVR 92 %) · Ethereum Morpho ~$0 dependable (one event, l
 → M1 is ~$10k, not a sure ≥ $10k, but it is the cheapest first module (80 % built, same adapters).
 M3: pending (rerun after the spam-step fix).
 
+## Sprint 2 — BEFORE Week 5 (Dumidu 2026-10-22: clear the ideas first)
+Order = highest score and cheapest test first. One study at a time, each added to `make research-strategies`.
+| # | Study | Card | Test | New code |
+|---|---|---|---|---|
+| 1 | pull-oracle markets ($ share on Pyth / RedStone, no SVR) | I4 (9) | Stage 1 files on disk + 1 oracle read per market | small |
+| 2 | more protocols + skipped chains | I2 + I5 (7) | Stage 1 with new adapters (Silo, Dolomite, Fluid T2–T4) + Linea, Sei, Mantle, … | medium |
+| 3 | L2 arb with validity txs | M3 | rerun (fix done) | none |
+| 4 | rate arb: vault ↔ DEX + depeg | M4 = F1 + F2 | new tool | medium |
+| 5 | intent solving volume + fillers | I1 (6) | Fill events, 30 days | medium |
+| 6 | CEX–DEX | M5 | new tool (CEX candles) | medium |
+Parked: I3 perp liquidations (keepers likely permissioned: verify in docs) · I6 Solana (gate).
+Cost: ~1–2 weeks before Week 5 (ESTIMATED). Week 5 then builds the core + the best 1–2 modules.
+
 ## Decision after the sprint
 Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
 Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.
