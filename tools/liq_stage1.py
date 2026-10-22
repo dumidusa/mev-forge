@@ -159,6 +159,15 @@ class HyperSync:
             try:
                 res = self.query(dict(base_q, from_block=frm, to_block=min(frm + span, end + 1)), attempts=3)
             except Exception as e:
+                if "429" in str(e):    # rate limit = too FAST, not too big: wait, same range (2026-10-22 run)
+                    waited = getattr(self, "_waited", 0)
+                    if waited >= 30 * 60:
+                        raise
+                    pause = min(60, 10 + waited // 10)
+                    print(f"    HyperSync rate limit (429): waiting {pause} s ({waited // 60} min so far)", flush=True)
+                    time.sleep(pause)
+                    self._waited = waited + pause
+                    continue
                 if span <= min_span:
                     raise
                 span = max(span // 4, min_span)

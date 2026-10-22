@@ -44,7 +44,7 @@ Inputs: the Stage 1 `liqs.csv` files already on disk (no new 90-day download).
 M1 multi-chain liquidations ≈ **$8–10k NET/month** (ESTIMATED): Base ~$4.8k · HyperEVM ~$2.4k · Avalanche ~$1.2k ·
 Ethereum Aave < $1.1k (SVR 92 %) · Ethereum Morpho ~$0 dependable (one event, leader 83 %).
 → M1 is ~$10k, not a sure ≥ $10k, but it is the cheapest first module (80 % built, same adapters).
-M3: pending (rerun after the spam-step fix).
+M3 ✅ (2026-10-22): Base L2 arb steady pie ≈ $540k/30d all bots (one-off outlier removed), est. you ≈ $39k GROSS, leader 72 %, median arb $0 → with validity txs ≈ $5–20k/month for us (ESTIMATED) = strongest strategy-#2 candidate.
 
 ## Sprint 2 — BEFORE Week 5 (Dumidu 2026-10-22: clear the ideas first)
 Order = highest score and cheapest test first. One study at a time, each added to `make research-strategies`.

@@ -22,6 +22,11 @@ chain, receipts) + `tools/strategy_report.py` (Stage 1 files on disk, 90 days, v
 **Niches:** R15 4 venues ($0.6–2.6k GROSS, ≤ 3 bots) → small add-on · R17 59 borrowers, 77 h apart → no speed
 edge ❌ · R18 dust: Base $931/30d for ALL bots ❌.
 
-**M3 (L2 arb, validity view):** run failed in the spam step (bot txs > 1 MB per 200 blocks) → fixed
-(min 5-block requests, report continues without spam, PASS 1 cached). Rerun: `make research-strategies`
-(reuses PASS 1 if < 3 days old).
+**M3 (L2 arb on Base, 1 day 2026-10-21/22, OBSERVED amounts, ESTIMATED USD):** 2.39M swaps, 59,266 arb txs
+- all bots NET $53.6k/day ($1.6M/30d) — ⚠ one bot 0x470c… made $31.6k in 3 arbs (59 % of the day: one-off)
+  and long-tail "?" tokens show $40k with leader 100 % (illiquid DefiLlama prices) → not steady
+- steady part: major-token arbs without the outlier ≈ $18k/day ≈ **$540k/30d all bots**; v3+v4 leader 72 %
+- est. you (major, avg of bots #2–#10) ≈ **$39k/30d GROSS**; median arb $0.00
+- spam cost NOT measured (Envio HTTP 429; fixed: wait on 429 instead of shrinking the range)
+- read: biggest pie we have seen; with validity txs (lost attempt = $0) a realistic share ≈ $5–20k/month
+  (ESTIMATED, a per-gas fee race vs bots that win 72 %) → strongest strategy-#2 candidate, unproven

@@ -483,6 +483,27 @@ class TestCollectAndAggregate(unittest.TestCase):
         self.assertEqual(hs.q[:3], [(0, 1000), (0, 250), (250, 500)])
         self.assertEqual(got, [0, 250, 500, 750])
 
+    def test_all_waits_on_429_without_shrinking(self):
+        class RateLimited(s1.HyperSync):
+            def __init__(self):
+                self.q, self.n = [], 0
+
+            def query(self, q, attempts=10):
+                self.q.append(q["to_block"] - q["from_block"])
+                self.n += 1
+                if self.n <= 2:
+                    raise RuntimeError("HyperSync HTTP 429: ")
+                return {"data": [], "next_block": q["to_block"]}
+
+        hs = RateLimited()
+        orig, s1.time.sleep = s1.time.sleep, lambda x: None
+        try:
+            with redirect_stdout(io.StringIO()):
+                list(hs.all({}, 0, 999, "x"))
+        finally:
+            s1.time.sleep = orig
+        self.assertEqual(hs.q, [1000, 1000, 1000])     # same range each time, no split
+
     def test_all_min_span_goes_lower_for_spam_queries(self):
         # bot txs: > 1 MB even per 200 blocks (2026-10-22) -> min_span=5 keeps splitting
         class TinyHS(s1.HyperSync):
