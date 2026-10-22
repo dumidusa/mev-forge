@@ -106,6 +106,41 @@ class TestRateArb(unittest.TestCase):
         self.assertTrue(r.is_arb(dict(base, profit_usd=4.0, out_usd=100.0)))      # 4 %
         self.assertFalse(r.is_arb(dict(base, profit_usd=10.5, out_usd=100.0)))    # 10.5 %: smoke-test false arb
 
+    def test_native_correction(self):
+        # a fill / zap paying 0.4 ETH ($1000) to the user in NATIVE ETH: logs show only the $1000 coming in
+        class Bal:
+            def call(self, method, params):
+                assert method == "eth_getBalance"
+                a, blk = params[0], int(params[1], 16)
+                start = {BOT: 10 * E18, EOA: E18}[a]
+                spent = {BOT: 4 * E18 // 10, EOA: 2 * 10 ** 15}[a]       # 0.4 ETH out, 0.002 ETH gas
+                return hex(start - spent if blk == 100 else start)
+        r0 = dict(swap=True, priced=True, out_usd=1000.0, profit_usd=999.0, token_usd=1000.0, actors=[BOT, EOA])
+        c = r.correct_native(r0, Bal(), 100, 2500.0)
+        self.assertAlmostEqual(c["profit_usd"], 1000 - 1000 - 5.0, places=6)   # -0.402 ETH x 2500
+        self.assertFalse(r.is_arb(c))
+        small = dict(r0, profit_usd=5.0)                                   # 0.5 % edge: not checked (no calls)
+        self.assertIs(r.correct_native(small, None, 100, 2500.0), small)
+
+    def test_weth_unwrap_is_an_outflow(self):
+        # the real smoke-test fill: swapper USDC -> filler, filler USDC -> pool, pool WETH -> filler, filler unwraps
+        # the WETH (Withdrawal, no Transfer) and pays the swapper in ETH. Before the fix: +$13,270 "profit"
+        WETH, SW = "0x" + "77" * 20, "0x" + "5a" * 20
+        logs = [transfer(USDC, SW, BOT, 13265 * 10 ** 6, 1), transfer(USDC, BOT, POOL, 13265 * 10 ** 6, 2),
+                transfer(WETH, POOL, BOT, 5 * E18, 3),
+                dict(address=WETH, topic0=r.T_WETH_WITHDRAWAL, topic1=t(BOT), data=hex(5 * E18), log_index=hex(4))]
+        sent = {}
+        net = r.flows(logs, {BOT, EOA}, sent, WETH)
+        self.assertEqual(net, {})   # USDC in = out, WETH in = unwrapped out
+        self.assertEqual(sent[WETH], 5 * E18)
+        self.assertNotEqual(r.flows(logs, {BOT, EOA}), {})             # without weth: the bug (WETH +5 kept)
+        try:
+            from Crypto.Hash import keccak
+        except ImportError:
+            return
+        k = lambda s: "0x" + keccak.new(digest_bits=256, data=s.encode()).hexdigest()
+        self.assertEqual((r.T_WETH_DEPOSIT, r.T_WETH_WITHDRAWAL), (k("Deposit(address,uint256)"), k("Withdrawal(address,uint256)")))
+
     def test_summarize(self):
         day = 1_780_000_000
         arbs = [dict(venues=["sDAI"], profit_usd=p, bot=b, ts=day + i * 86400) for i, (p, b) in

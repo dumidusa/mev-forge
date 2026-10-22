@@ -45,7 +45,13 @@ T_SELLGEM = "0xef75f5a47cc9a929968796ceb84f19e7541617b4577f2c228ea95200e1572081"
 T_BUYGEM = "0x085d06ecf4c34b237767a31c0888e121d89546a77f186f1987c6b8715e1a8caa"    # BuyGem(address,uint256,uint256)
 T_PSM3_SWAP = "0xdba43ee9916cb156cc32a5d3406e87341e568126a46815294073ba25c9400246"  # Swap(a,a,a,a,u,u,u) spark-psm IPSM3
 T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"   # Transfer(address,address,uint256)
-KIND_TOPICS = {"4626": [T_DEPOSIT, T_WITHDRAW], "litepsm": [T_SELLGEM, T_BUYGEM], "psm3": [T_PSM3_SWAP]}
+# WETH9 wrap / unwrap emit NO Transfer (smoke test 2026-10-22: a filler unwrapped $13k WETH to pay a user in ETH
+# -> looked like a 99.9 % profit). Withdrawal(src) = WETH leaves src, Deposit(dst) = WETH arrives at dst
+T_WETH_DEPOSIT = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c"     # Deposit(address,uint256)
+T_WETH_WITHDRAWAL = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65"  # Withdrawal(address,uint256)
+T_UNIX_FILL = "0x78ad7ec0e9f89e74012afa58738b6b661c024cb0fd185ee2f616c0a28924bd66"  # Fill(bytes32,address,address,uint256) UniswapX ReactorEvents.sol
+KIND_TOPICS = {"4626": [T_DEPOSIT, T_WITHDRAW], "litepsm": [T_SELLGEM, T_BUYGEM], "psm3": [T_PSM3_SWAP],
+               "uniswapx": [T_UNIX_FILL]}   # uniswapx: used by tools/intent_scan.py (same fetch)
 # check call per kind (selector, must return a non-zero address): asset() / gem() / usdc()
 KIND_CHECK = {"4626": "0x38d52e0f", "litepsm": "0x7bd2bea7", "psm3": "0x3e413bee"}
 
@@ -67,12 +73,28 @@ def topic_addr(t):
     return "0x" + t[-40:].lower() if t else ""
 
 
-def flows(logs, actors, gross_out=None):
+def flows(logs, actors, gross_out=None, weth=None):
     """Net ERC-20 flow per token for the actor set (tx.from + tx.to): + in, - out, internal moves cancel.
-    gross_out (dict, optional) collects everything sent OUT per token (before netting)."""
+    gross_out (dict, optional) collects everything sent OUT per token (before netting).
+    weth: the chain's WETH9 - its unwrap (Withdrawal) / wrap (Deposit) by an actor count as out / in."""
     net = defaultdict(int)
     for lg in logs:
-        if (lg.get("topic0") or "").lower() != T_TRANSFER or not lg.get("topic2"):
+        t0, addr = (lg.get("topic0") or "").lower(), (lg.get("address") or "").lower()
+        if weth and addr == weth and t0 in (T_WETH_DEPOSIT, T_WETH_WITHDRAWAL) and lg.get("topic1"):
+            who = topic_addr(lg["topic1"])
+            try:
+                v = int(lg.get("data") or "0x0", 16)
+            except ValueError:
+                continue
+            if who in actors:
+                if t0 == T_WETH_WITHDRAWAL:
+                    net[weth] -= v
+                    if gross_out is not None:
+                        gross_out[weth] = gross_out.get(weth, 0) + v
+                else:
+                    net[weth] += v
+            continue
+        if t0 != T_TRANSFER or not lg.get("topic2"):
             continue
         tok = (lg.get("address") or "").lower()
         src, dst = topic_addr(lg.get("topic1")), topic_addr(lg["topic2"])
@@ -89,7 +111,7 @@ def flows(logs, actors, gross_out=None):
     return {k: v for k, v in net.items() if v}
 
 
-def analyse(tx, logs, venue_by_addr, prices, nat_px):
+def analyse(tx, logs, venue_by_addr, prices, nat_px, weth=None):
     """One tx -> dict(venues, swap, net_usd, gas_usd, profit_usd, priced) or None if it touches no venue."""
     touched = sorted({venue_by_addr[(lg.get("address") or "").lower()] for lg in logs
                       if (lg.get("address") or "").lower() in venue_by_addr})
@@ -98,7 +120,7 @@ def analyse(tx, logs, venue_by_addr, prices, nat_px):
     swap = any((lg.get("topic0") or "").lower() in l2.SWAPS for lg in logs)
     actors = {(tx.get("from") or "").lower(), (tx.get("to") or "").lower()} - {""}
     sent = {}
-    net, usd, out_usd, priced = flows(logs, actors, sent), 0.0, 0.0, True
+    net, usd, out_usd, priced = flows(logs, actors, sent, weth), 0.0, 0.0, True
     for tok, v in net.items():
         p = prices.get(tok)
         if not p:
@@ -111,13 +133,35 @@ def analyse(tx, logs, venue_by_addr, prices, nat_px):
             out_usd += v / 10 ** p[1] * p[0]
     # native coin sent with the tx (msg.value) leaves no Transfer log: an ETH -> sDAI user zap would look like pure
     # profit without it (test_native_eth_zap_is_not_an_arb)
+    token_usd = usd
     native_in = m.ih(tx.get("value") or 0) / 1e18 * (nat_px or 0.0)
     usd -= native_in
     out_usd += native_in
     gas_wei = m.ih(tx.get("gas_used") or 0) * m.ih(tx.get("effective_gas_price") or 0) + m.ih(tx.get("l1_fee") or 0)
     gas_usd = gas_wei / 1e18 * nat_px if nat_px else 0.0
     return dict(venues=touched, swap=swap, net_usd=usd, gas_usd=gas_usd, profit_usd=usd - gas_usd, priced=priced,
-                out_usd=out_usd, tokens=sorted(net))
+                out_usd=out_usd, token_usd=token_usd, tokens=sorted(net), actors=sorted(actors))
+
+
+NATIVE_CHECK_EDGE = 0.01   # profit above 1 % of what went out: check native ETH moves (invisible in logs)
+
+
+def native_delta_usd(rpc, actors, block, nat_px):
+    """Native-coin balance change of the actors over the tx's block (archive eth_getBalance at block-1 and block).
+    Catches what logs cannot show: ETH paid to a user / builder, ETH from unwrapped WETH, and the gas (paid by
+    tx.from). ASSUMED: no other tx of these actors in the same block."""
+    d = 0
+    for a in actors:
+        d += m.ih(rpc.call("eth_getBalance", [a, m.hx(block)])) - m.ih(rpc.call("eth_getBalance", [a, m.hx(block - 1)]))
+    return d / 1e18 * (nat_px or 0.0)
+
+
+def correct_native(r, rpc, block, nat_px):
+    """Suspicious edge -> profit = token flow + native balance change (gas inside it). Returns r (updated)."""
+    if not (r and r["swap"] and r["priced"] and r["out_usd"] > 0 and r["profit_usd"] > NATIVE_CHECK_EDGE * r["out_usd"]):
+        return r
+    nd = native_delta_usd(rpc, r["actors"], block, nat_px)
+    return dict(r, profit_usd=r["token_usd"] + nd, native_usd=nd, native_checked=True)
 
 
 MAX_EDGE = 0.05   # an arb sends value out and gets a little more back (smoke test 2026-10-22: real ones 0.001-0.2 %);
@@ -252,17 +296,25 @@ def scan_chain(chain, a, say):
             if (lg.get("topic0") or "").lower() == T_TRANSFER}
     prices, _ = l2.llama_prices(chain, toks, m.CHAINS[chain][2])
     nat = sm.native_prices({m.CHAINS[chain][2]}).get(m.CHAINS[chain][2])   # DefiLlama, like Stage 1
-    arbs, seen, senders = [], 0, defaultdict(set)
+    arbs, seen, senders, checked = [], 0, defaultdict(set), 0
     for h, (tx, ls, ts) in data.items():
         senders[(tx.get("to") or "").lower()].add((tx.get("from") or "").lower())
         if m.ih(tx.get("status", 1)) != 1:
             continue
-        r = analyse(tx, ls, venue_by_addr, prices, nat)
+        r = analyse(tx, ls, venue_by_addr, prices, nat, l2.WRAPPED_NATIVE.get(chain))
         seen += r is not None
+        if checked < a.max_native_checks:
+            before = r
+            try:
+                r = correct_native(r, rpc, m.ih(ls[0]["block_number"]), nat)
+            except Exception:
+                r = before
+            checked += r is not before
         if is_arb(r):
             arbs.append(dict(r, tx=h, ts=ts, bot=(tx.get("to") or "").lower(), eoa=(tx.get("from") or "").lower(),
                              chain=chain))
     arbs, drop = bot_filter(arbs, senders)
+    say(f"[{chain}] native ETH checked on {checked:,} suspicious txs (edge > {100 * NATIVE_CHECK_EDGE:.0f} %, archive balances)")
     say(f"[{chain}] {seen:,} txs analysed, {len(arbs):,} arbitrage txs (DEX swap + venue + profit > $0.50 after gas, "
         f"edge <= {100 * MAX_EDGE:.0f} %); not bots, dropped: {drop['router']} router/aggregator, {drop['self_call']} wallet self-calls")
     for x in sorted(arbs, key=lambda x: -x["profit_usd"] / max(x["out_usd"], 1e-9))[:5]:
@@ -276,6 +328,7 @@ def main():
     ap.add_argument("--chains", default="ethereum,base,arbitrum")
     ap.add_argument("--days", type=float, default=30)
     ap.add_argument("--max-receipts", type=int, default=3000)
+    ap.add_argument("--max-native-checks", type=int, default=3000, help="txs whose native ETH move is read (2 calls / actor)")
     ap.add_argument("--rps", type=float, default=10)
     ap.add_argument("--hs-rps", type=float, default=3)
     ap.add_argument("--key", default=os.environ.get("ALCHEMY_KEY"))

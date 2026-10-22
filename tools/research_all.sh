@@ -70,9 +70,10 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   run "M1 + I4 how each liquidation was won (OEV auctions vs open, biggest 150 txs/chain)" "$PY" tools/svr_multi.py --top 150
   run "M1 + I4 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
   run "M4 rate arb, realized (vaults + PSMs vs DEX, ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
+  run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
   run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb --reuse-last
   say ""
-  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · chain_probe.txt · l2-arb/ · results/26-rate-arb/report.txt"
+  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · chain_probe.txt · l2-arb/ · results/26-rate-arb/report.txt · results/27-intents/report.txt"
   ok=0
 fi
 
