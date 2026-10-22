@@ -22,6 +22,7 @@ Outputs go to `results/<study>/` (each script has `--out-dir`); see `results/REA
 | **`svr_multi.py`** | **Strategy sprint: how each liquidation was won per chain × protocol — OEV auction (Chainlink SVR, Atlas = RedStone Atom, API3) vs open race (push, or Pyth / RedStone pull price pushed by the winner, I4)** | `ALCHEMY_KEY` + Stage 1 `liqs.csv` | `results/25-strategies/` |
 | **`rate_arb_scan.py`** | **M4: REALIZED arbitrage between exact-rate venues (sDAI, sUSDS, sfrxETH, scrvUSD, Maker LitePSM, Spark PSM3) and DEXes: profit after gas, bots, leader, best-day share** | `ENVIO_API_TOKEN`, `ALCHEMY_KEY` | `results/26-rate-arb/` |
 | **`intent_scan.py`** | **I1: Across relayer fees (permissionless) + UniswapX filler P&L (realized): fills, $/30d, actors, leader, exclusive share** | `ENVIO_API_TOKEN`, `ALCHEMY_KEY` | `results/27-intents/` |
+| **`cexdex_scan.py`** | **M5: CEX–DEX bots on Base by MARKOUT (each single swap valued at the Binance 1 s price): NET per bot after gas + CEX fee, bots vs others** | `ENVIO_API_TOKEN`, `ALCHEMY_KEY`, api.binance.com | `results/28-cexdex/` |
 | `chain_probe.py` | I5: can Stage 1 scan a chain? RPC answers, archive state 90 days back, HyperSync host | `ALCHEMY_KEY` | `results/25-strategies/chain_probe.txt` |
 | **`strategy_report.py`** | **Strategy sprint: est. NET for us per chain × protocol (public part only), verdicts, niches R15 / R17 / R18** | Stage 1 `liqs.csv` + `svr_multi.csv` | `results/25-strategies/` |
 

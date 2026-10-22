@@ -57,7 +57,8 @@ Order = highest score and cheapest test first. One study at a time, each added t
 | 5 | intent solving volume + fillers | I1 (6) | Fill events, 30 days | medium |
 | 6 | CEX–DEX | M5 | new tool (CEX candles) | medium |
 Closed: I3 perp liquidations ❌ (GMX v2 code: onlyLiquidationKeeper role; Gains: gated bots). Parked: I6 Solana (gate).
-Done in code (2026-10-22, run pending): #1 I4 · #2 I2 + I5 (Silo v2, Dolomite, chain probe) · #3 M3 fix · #4 M4 rate arb (realized, smoke-tested on 45 real ETH txs: real arbs 0.002–0.17 % edge). · #5 I1 intents (Across: 139 real Base fills in 33 min, $27.6 gross on $69k = 0.04 %, 9 relayers, leader 71 %; UniswapX: fills ≈ −gas on-chain = CEX-hedging market makers).
+Done in code (2026-10-22, run pending): #1 I4 · #2 I2 + I5 (Silo v2, Dolomite, chain probe) · #3 M3 fix · #4 M4 rate arb (realized, smoke-tested on 45 real ETH txs: real arbs 0.002–0.17 % edge). · #5 I1 intents (Across: 139 real Base fills in 33 min, $27.6 gross on $69k = 0.04 %, 9 relayers, leader 71 %; UniswapX: fills ≈ −gas on-chain = CEX-hedging market makers). · #6 M5 CEX–DEX markout (Base, 5 deepest V3/Slipstream pools found on-chain; V4 not included = lower bound).
+All 6 sprint-2 studies are coded; ONE run: `make research-strategies`.
 Cost: ~1–2 weeks before Week 5 (ESTIMATED). Week 5 then builds the core + the best 1–2 modules.
 
 ## Decision after the sprint
