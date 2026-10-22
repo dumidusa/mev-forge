@@ -76,6 +76,10 @@ CLAUDE.md
 │             2b  when the Base bot is stable → add a 2nd STRATEGY (Ethereum arbitrage first),
 │                 so a quiet market for liquidations does not mean $0 everywhere
 │     RULE 3  a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
+│     RULE 4 (Dumidu 2026-10-22) est. NET ≥ $500/month AND no extra cost → add it as a module:
+│             no capital (flash loan or none) · no paid infra / data · no CEX account · fits the plug-in core
+│             (Detect → Simulate → Build), OFF by default, own cap + kill switch, 1 week dry-run first
+│             needs capital / CEX / paid infra → only if ≥ $2k/month (normal FOCUS rule)
 │
 ├── 7. DECISIONS (2026-10-13)
 │     Build the Base LIQUIDATION BOT first, in Go (we learn DeFi while building)

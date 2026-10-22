@@ -61,6 +61,17 @@ Done in code (2026-10-22, run pending): #1 I4 · #2 I2 + I5 (Silo v2, Dolomite, 
 All 6 sprint-2 studies are coded; ONE run: `make research-strategies`.
 Cost: ~1–2 weeks before Week 5 (ESTIMATED). Week 5 then builds the core + the best 1–2 modules.
 
+## RULE 4 (Dumidu 2026-10-22): ≥ $500/month NET + no extra cost → becomes a module
+| Candidate | Extra cost? | Fits RULE 4 if ≥ $500 |
+|---|---|---|
+| M1 liquidations, I2/I5 new protocols / chains | none (flash loan, adapters) | ✅ |
+| M3 L2 arb (validity txs) | none (flash loan / atomic) | ✅ |
+| M4 rate arb (vaults, PSMs) | none (flash loan, atomic) | ✅ |
+| R15 long-tail venues | none | ✅ |
+| I1 Across relaying | **capital** on every chain (inventory) | only if ≥ $2k |
+| M5 CEX–DEX | **capital + CEX account** | only if ≥ $2k |
+| I1 UniswapX filling | capital / CEX hedge | only if ≥ $2k |
+
 ## Decision after the sprint
 Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
 Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.
