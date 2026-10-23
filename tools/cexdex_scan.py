@@ -184,7 +184,10 @@ def main():
     kl = Klines(os.path.join(a.out_dir, "_klines"))
     nat = sm.native_prices({"ethereum"}).get("ethereum") or 0.0
     rows, missing = [], 0
-    for s in single:
+    say(f"pricing {len(single):,} swaps with Binance 1 s prices (~1 request per 1,000 s of time, cached on disk)")
+    for i, s in enumerate(single):
+        if i and i % 20000 == 0:
+            say(f"   {i:,} / {len(single):,} swaps priced")
         px = {USDC: 1.0}
         for tok in (s["t0"], s["t1"]):
             if tok != USDC:

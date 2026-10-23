@@ -130,7 +130,10 @@ def uniswapx_chain(chain, a, rpc, start, end, say):
     prices = l2.llama_prices(chain, toks, m.CHAINS[chain][2])[0]
     nat = sm.native_prices({m.CHAINS[chain][2]}).get(m.CHAINS[chain][2]) or 0.0
     rows, thin, checked = [], 0, 0
-    for h, (tx, ls, ts) in data.items():
+    say(f"[{chain}] UniswapX: pricing {len(data):,} reactor txs (native-ETH check on at most {a.max_native_checks:,})")
+    for i, (h, (tx, ls, ts)) in enumerate(data.items()):
+        if i and i % 2000 == 0:
+            say(f"   {i:,} / {len(data):,} txs, {checked:,} native checks so far")
         fills = [lg for lg in ls if (lg.get("topic0") or "").lower() == ra.T_UNIX_FILL]
         if not fills or m.ih(tx.get("status", 1)) != 1:
             continue
@@ -169,7 +172,7 @@ def main():
     ap.add_argument("--across-chains", default="ethereum,base,arbitrum,optimism")
     ap.add_argument("--uniswapx-chains", default="ethereum,base")
     ap.add_argument("--days", type=float, default=30)
-    ap.add_argument("--max-native-checks", type=int, default=3000)
+    ap.add_argument("--max-native-checks", type=int, default=500, help="6 RPC calls each on Ethereum: keep small")
     ap.add_argument("--rps", type=float, default=10)
     ap.add_argument("--hs-rps", type=float, default=3)
     ap.add_argument("--key", default=os.environ.get("ALCHEMY_KEY"))

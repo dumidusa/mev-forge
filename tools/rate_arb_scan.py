@@ -301,7 +301,9 @@ def scan_chain(chain, a, say):
     prices, _ = l2.llama_prices(chain, toks, m.CHAINS[chain][2])
     nat = sm.native_prices({m.CHAINS[chain][2]}).get(m.CHAINS[chain][2])   # DefiLlama, like Stage 1
     arbs, seen, senders, checked = [], 0, defaultdict(set), 0
-    for h, (tx, ls, ts) in data.items():
+    for i, (h, (tx, ls, ts)) in enumerate(data.items()):
+        if i and i % 5000 == 0:
+            say(f"   {i:,} / {len(data):,} txs analysed, {checked:,} native checks so far")
         senders[(tx.get("to") or "").lower()].add((tx.get("from") or "").lower())
         if m.ih(tx.get("status", 1)) != 1:
             continue
