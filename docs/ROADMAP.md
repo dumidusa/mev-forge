@@ -8,7 +8,7 @@ All research scripts in one go: **`make research`** (or `make research-quick`) �
 Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
    doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     strategy #2  more chains  NFT, Solana
                                 ▲
-        Research R1–R8 run next to the weeks (they decide WHAT to build)
+        Research R1–R9 run next to the weeks (they decide WHAT to build)
 ```
 
 ---
@@ -33,9 +33,10 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
 | R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |
-| R6 | **P(win) vs priority fee** from winners' txs (bid model) | ⬜ | from deep_liqs.csv |
+| R6 | **P(win) vs priority fee** from winners' txs (bid model) + **do winners batch many liquidations in ONE tx during waves?** (yes → batch liquidate in W4, no → drop) | ⬜ | from deep_liqs.csv |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
+| R9 | **UniswapX fills** (Base, Arbitrum): fills/day, filler shares, open-phase share (after RFQ exclusivity), long-tail share, would our route beat the winner? → PRIORITY rule decides (leader > 80% = no extra work) | ❌ Arbitrum: 130 fills/day, leader 80.8% → not a strategy (Base: optional re-check) | `results/10-uniswapx/` |
 
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.

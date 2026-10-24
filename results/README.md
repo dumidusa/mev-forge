@@ -13,6 +13,7 @@ Numbers are per 30 days unless written otherwise.
 | 06 | [L2 arbitrage](06-l2-arbitrage/) | Realized DEX arbitrage on Base, Arbitrum, Optimism (1 day each) | Pie (all bots) Base $123k · OP $26k · ARB $19k. Median arb **$0.00**, many bots lose money after spam. Realistic for you **~$3–8k** | ❌ not now |
 | 07 | [Stage 2 net](07-stage2-net/) | Net profit after selling the collateral on a DEX (Base, top 5 Morpho pairs) | **82% of gross kept** (cbXRP 86%, WETH 97%, SOL 88%; cbLTC 32%, cbDOGE 49%). Base NET est. you **≈ $17k** | ✅ plan holds, now NET |
 | 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | **All 7 Chainlink markets = PUSH** (0 SVR updates, 0% same-tx liqs); JitoSOL custom oracle | ✅ speed race, plan holds |
+| 10 | [UniswapX fills](10-uniswapx/) | R9: room for a new UniswapX filler? (Arbitrum, 1 day) | **130 fills/day**, one filler **80.8%**, 5 others share the rest. Realistic for you **< $500 NET** | ❌ not a strategy |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
 
 ## Where we are
