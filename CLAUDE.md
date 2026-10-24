@@ -69,7 +69,7 @@ CLAUDE.md
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
 │     Week 5 executor + safety · Week 6+ live tiny money · HyperEVM (chain #2, right after Week 6)
 │     · Scale · Modules (NFT, Solana) after the gate
-│     Research R1–R8 run next to the weeks (R1 ✅ R2 ✅; R8 = monthly concentration report)
+│     Research R1–R9 run next to the weeks (R1 ✅ R2 ✅; R8 = monthly concentration report; R9 = UniswapX)
 │
 │     When Dumidu types a SHORTCUT, do this:
 │       "week N" / "phase N" / an ID like "W2.3" or "R2"
