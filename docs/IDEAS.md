@@ -42,13 +42,15 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | R10 | CEX–DEX on Base | – | 3 research | ⬜ |
 | R11 | crash-day study (which chains) | – | 3 research | ⬜ |
 | R12 | scheduled liquidations (timelocks) | – | 3 research | ⬜ |
-| R13 | PT time-decay oracles | – | 3 research | ⬜ |
+| R13 | PT time-decay oracles · hard-exit collateral (PT, ERC-4626) | – | 3 research | ⬜ part A of `tools/trigger_scan.py` |
 | R14 | Liquity redemptions | – | 3 research | ⬜ |
 | R15 | long-tail forks | – | 3 research | ⬜ |
 | R16 | Dutch-auction liquidations | – | 3 research | ⬜ |
 | R17 | cross-chain borrowers | – | 3 research | ⬜ |
 | R18 | bundled dust | – | 3 research | ⬜ |
 | R19 | AI rule-watcher | – | 3 research | ⬜ |
+| R21 | interest-driven liquidations (no oracle move → no SVR auction) | 8 | 3 research | ⬜ `make research-triggers` |
+| R22 | bot teardown + gaps (how top bots win, where they are not) for M1 / M3 / M4 | – | 3 research | ⬜ `make research-triggers` (`tools/bot_teardown.py`) |
 | F1 | vault ↔ DEX arb (wstETH, sDAI/sUSDS, ERC-4626) | 7 | 2 scored | queue after proofs |
 | F2 | stablecoin depeg arb (flash-mint, PSM / redeem) | 7 | 2 scored | queue after proofs |
 | F3 | crvUSD LLAMMA band arb | 6 | 2 scored | queue |
@@ -56,7 +58,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | F5 | Ethereum mainnet liquidations (non-SVR markets) | 8 | 2 scored | first after proofs (Stage 1 already has Ethereum) |
 | F6 | new chains early (Monad, MegaETH, new L2s) | 7 | 2 scored | queue (pairs with R11) |
 | F7 | deleverage-as-a-service (user pays a fee) | 4 | 2 scored | queue: a product, needs users |
-| I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) · UniswapX ❌ (results/26: Arbitrum 130 fills/day, leader 80.8%) |
+| I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) · UniswapX ❌ (results/29: Arbitrum 130 fills/day, leader 80.8%) |
 | I2 | lending protocols Stage 1 does not cover (Silo, Dolomite, Fluid T2–T4, Liquity v2 forks) | 7 | 2 scored | sprint 2 (#2) |
 | I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | ❌ closed | GMX v2 `executeLiquidation` is `onlyLiquidationKeeper` (gmx-synthetics LiquidationHandler.sol, 2026-10-22) = permissioned; Gains: NFT-holder bots (gated) |
 | I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 2 scored | sprint 2 (#1) |
@@ -177,6 +179,18 @@ Chains:          Base (validity txs) · Robinhood Chain (UNVERIFIED: chain_probe
 STEP 1 test:     l2_arb_scan --age --v4-scan + launch tag (factory) + hook-fee tag, per chain, 1 day (~2 h each)
 STEP 2 test:     Method B in Go: replay pool states, gaps > fees, best size, taken within 1-2 blocks? (after Week 5)
 Go / no-go:      RULE 4 (>= $500/month NET, no capital via flash accounting) -> module; >= $2k -> focus
+```
+
+```text
+R21 interest-driven liquidations                          score 1·1·2·2·2 = 8
+What:            positions that cross LLTV from debt interest alone (no price update) → liquidatable at a block
+                 we can compute ahead; pre-signed validity tx waits for it
+Why others miss: SVR / OEV auctions only fire on a price update → these stay a public race; most bots trigger
+                 on oracle events, not on interest
+Money source:    liquidation bonus · flash loan / Morpho callback (no capital)
+Cheapest test:   tools/trigger_scan.py: biggest Morpho + Aave liqs per chain → oracle ratio at block−window,
+                 block−1, block (archive eth_call) → INTEREST / PRICE_NOW / PRICE_RECENT / AUCTION / PULL $ share
+Risk:            low (public liquidations); a user's own action (borrow / withdraw) also lands in INTEREST
 ```
 
 ## Parked

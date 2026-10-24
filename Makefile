@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep
 
 test:
 	go test ./... -count=1
@@ -36,6 +36,13 @@ fork-proofs:
 # strategy sprint 1 (docs/STRATEGY.md): one log in results/_runs/ to attach
 research-strategies:
 	./tools/research_all.sh strategies
+
+# R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps: ONE log in results/_runs/
+# (uses the study files on disk; ~40-60 min; ENVIO_API_TOKEN optional = bot activity)
+research-triggers:
+	./tools/research_all.sh triggers
+
+research-deep: research-triggers
 
 # rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
 research-retry:
