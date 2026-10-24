@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry
 
 test:
 	go test ./... -count=1
@@ -24,3 +24,19 @@ research:
 
 research-quick:
 	./tools/research_all.sh quick
+
+# the open Week 2-4 proofs (~1 h 20 m): one log in results/_runs/ to attach
+proofs:
+	./tools/research_all.sh proofs
+
+# fork tests only (~5 min): W4.1 read, W3.2/W3.3 replay, W3.5 validity replay
+fork-proofs:
+	./tools/research_all.sh fork
+
+# strategy sprint 1 (docs/STRATEGY.md): one log in results/_runs/ to attach
+research-strategies:
+	./tools/research_all.sh strategies
+
+# rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
+research-retry:
+	./tools/research_all.sh retry

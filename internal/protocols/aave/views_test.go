@@ -25,6 +25,9 @@ func TestViewSelectorsAndExtraTopics(t *testing.T) {
 		{SigScaledTotalSupply, eth.Hex(SelectorScaledTotalSupply), "0xb1bf962d"},
 		{SigUnderlyingAssetAddress, eth.Hex(SelectorUnderlyingAssetAddress), "0xb16a19de"},
 		{SigGetPoolConfigurator, eth.Hex(SelectorGetPoolConfigurator), "0x631adfca"},
+		{SigGetUserAccountData, eth.Hex(SelectorGetUserAccountData), "0xbf92857c"},   // pycryptodome 2026-10-20
+		{SigGetEModeCollateralConfig, eth.Hex(SelectorGetEModeConfig), "0xb286f467"}, // pycryptodome
+		{SigGetEModeCollateralBitmap, eth.Hex(SelectorGetEModeBitmap), "0xb0771dba"}, // pycryptodome
 		{SigTransfer, TopicTransfer, "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"},
 		{SigDeficitCreated, TopicDeficitCreated, "0x2bccfb3fad376d59d7accf970515eb77b2f27b082c90ed0fb15583dd5a942699"},
 		{SigUpgraded, TopicUpgraded, "0xbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b"},

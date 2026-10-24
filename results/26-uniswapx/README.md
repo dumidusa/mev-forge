@@ -1,4 +1,4 @@
-# 10 — UniswapX fills (R9): is there room for a new filler?
+# 26 — UniswapX fills (idea I1, intents): is there room for a new filler?
 
 **WHAT:** UniswapX users sign "sell X, want at least Y"; fillers compete to fill the order and keep the gap.
 Question: how many fills per day, and how many does one filler take?
@@ -32,6 +32,8 @@ LOOKBACK=345600 CHUNK=2000 RPC_URL=https://arb1.arbitrum.io/rpc go run .   # 1 d
 - Ceiling (ASSUMED $2–10 per fill, all 25 non-leader fills): $50–250/day GROSS → realistic **< $500/month NET** (ESTIMATED)
 
 **VERDICT:** ❌ **not a strategy** (Arbitrum). One dominant filler, low flow.
+Matches sprint 2 (I1, `tools/intent_scan.py`, docs/STRATEGY.md): on-chain UniswapX fills ≈ −gas = CEX-hedging
+market makers. This study adds the filler concentration (one filler 80.8%).
 Base not checked (needs the Base DutchV3 reactor address) — optional 1-day re-check only if UniswapX volume grows.
 
 Background (2024–2025 studies): top 2–3 market makers fill ~80–90%+ of UniswapX volume; most of it from

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
-#   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check
+#   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
 #   make research-quick    fast: tests → Stage 2 (cbXRP, 100 liqs) → R2   (Stage 1 only if liqs.csv is missing)
+#   make proofs            the open Week 2-4 proofs, ~1 h 20 m: all offline tests → fork replay (W3.2 sizes)
+#                          → liqbot detect 60 min (W2.1 drift with SVR, C4 poll speed, W3.4 latency)
+#   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
+#   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
+#                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
@@ -33,7 +38,8 @@ run() {   # run <name> <command...>
 skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
-for k in ALCHEMY_KEY ENVIO_API_TOKEN; do
+KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ]; } && KEYS="ALCHEMY_KEY"
+for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
 
@@ -43,6 +49,76 @@ for t in tools/test_*.py; do
   run "test $(basename "$t")" "$PY" "$t" || ok=0
 done
 if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; fi
+
+CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
+[ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "retry" ]; then
+  run "M4 rate arb, Ethereum (30 days, skips ranges that are too big)" "$PY" tools/rate_arb_scan.py --chains ethereum --days 30 --out-dir results/26-rate-arb/ethereum
+  run "I1 intents, Ethereum (Across + UniswapX, 30 days)" "$PY" tools/intent_scan.py --across-chains ethereum --uniswapx-chains ethereum --days 30 --out-dir results/27-intents/ethereum
+  run "M5 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
+  say ""
+  say "Reports:  results/26-rate-arb/ethereum/report.txt · results/27-intents/ethereum/report.txt · results/28-cexdex/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
+  # sprint 2 (docs/STRATEGY.md): I5 new chains + I2 Silo v2 / Dolomite, then the classification (I4) over ALL data
+  S2="results/04-stage1-lending/sprint2"
+  fresh() { [ "${FORCE:-0}" != "1" ] && [ -n "$(find "$1" -name liqs.csv -mmin -4320 2>/dev/null)" ]; }   # < 3 days
+  run "I5 chain probe (RPC, archive 90 d, HyperSync)" "$PY" tools/chain_probe.py --chains linea,sei,mantle,fraxtal,metis,mode
+  NEW="$(cat results/25-strategies/chains_ok.txt 2>/dev/null)"
+  if [ -z "$NEW" ]; then skip "I5 Stage 1 on new chains" "no chain passed the probe (see chain_probe.txt)"
+  elif fresh "$S2/new_chains"; then skip "I5 Stage 1 on new chains" "done < 3 days ago; FORCE=1 to rerun"
+  else run "I5 Stage 1 on new chains ($NEW, 90 days)" "$PY" tools/liq_stage1.py --chains "$NEW" --days 90 --out-dir "$S2/new_chains"
+  fi
+  SD="ethereum,arbitrum,sonic,avalanche,berachain,mantle,base,polygon"
+  if fresh "$S2/silo_dolomite"; then skip "I2 Stage 1 Silo v2 + Dolomite" "done < 3 days ago; FORCE=1 to rerun"
+  else run "I2 Stage 1 Silo v2 + Dolomite ($SD, 90 days)" "$PY" tools/liq_stage1.py --chains "$SD" --protocols silo,dolomite --days 90 --out-dir "$S2/silo_dolomite"
+  fi
+  run "M1 + I4 how each liquidation was won (OEV auctions vs open, biggest 150 txs/chain)" "$PY" tools/svr_multi.py --top 150
+  run "M1 + I4 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
+  run "M4 rate arb, realized (vaults + PSMs vs DEX, ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
+  run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
+  run "M5 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
+  run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb --reuse-last
+  say ""
+  say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · chain_probe.txt · l2-arb/ · results/26-rate-arb/report.txt · results/27-intents/report.txt · results/28-cexdex/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "fork" ]; then
+  if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho|ValidityReplay'" || ok=0
+    [ -f contracts/test/fixtures/replays.json ] || run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
+    [ -f contracts/test/fixtures/validity.json ] || run "W3.5 validity cases (same-block, non-SVR)" "$PY" tools/w3_validity_cases.py --liqs "$CASES_IN" --n 15
+    run "W4.1 fork read (Morpho getters == raw slots)" sh -c "cd contracts && forge test --match-contract ReadMorpho -vv"
+    run "W3.2 + W3.3 fork replay (routes x 100/50/25% size)" sh -c "cd contracts && forge test --match-contract ReplayMorpho -vv"
+    run "W3.5 validity-tx replay (update -> our liq)" sh -c "cd contracts && forge test --match-contract ValidityReplay -vv"
+  else
+    skip "fork tests" "forge not installed or forge-std missing (see contracts/README.md)"
+  fi
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "proofs" ]; then
+  run "Go vet + tests" sh -c "go vet ./... && go test ./... -count=1" || ok=0
+  run "build liqbot" go build -o bin/liqbot ./cmd/liqbot || ok=0
+  if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho'" || ok=0
+  else
+    skip "W4 contract tests" "forge not installed or forge-std missing (see contracts/README.md)"
+  fi
+  if [ "$ok" -eq 1 ]; then
+    [ -f contracts/test/fixtures/replays.json ] || run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
+    [ -f contracts/test/fixtures/replays.json ] &&
+      run "W3.2 + W3.3 fork replay (routes x 100/50/25% size)" sh -c "cd contracts && forge test --match-contract Replay -vv"
+    run "W2.1 + C4 + W3.4 detect live (60 min)" ./bin/liqbot detect --duration 60m --quiet
+  else
+    say ""; say "STOP: an offline test failed (see above). Nothing live was run."
+  fi
+  ok=0 # the research steps below are not part of the proofs
+fi
 
 if [ "$ok" -eq 1 ]; then
   # 2. Stage 1 (only if needed)
@@ -67,12 +143,59 @@ if [ "$ok" -eq 1 ]; then
 
   # 4. R2 oracle check
   run "R2 oracle check (top 8 markets, 30 days)" "$PY" tools/market_oracle_check.py
+
+  # 5. R5 same-block race: the full-year study 02 data (if present) + R3 recent 60 days WITH failed attempts
+  DEEP="results/02-base-morpho-deep/deep_liqs.csv"
+  if [ -f "$DEEP" ]; then
+    run "R5 same-block study (study 02, full year)" "$PY" tools/sameblock_study.py --liqs "$DEEP"
+  else
+    skip "R5 same-block study (study 02, full year)" "no $DEEP (run base_morpho_deep.py once, see results/11-same-block)"
+  fi
+  if [ "$MODE" = "full" ]; then
+    RECENT="results/11-same-block/deep_recent"
+    mkdir -p "$RECENT"
+    START="$(date -u -d '60 days ago' +%F 2>/dev/null || date -u -v-60d +%F)"
+    if run "R3 deep study, last 60 days, with failed attempts" "$PY" tools/base_morpho_deep.py --start "$START" --end "$(date -u +%F)" --out-dir "$RECENT"; then
+      run "R5 same-block study (last 60 days)" "$PY" tools/sameblock_study.py --liqs "$RECENT/deep_liqs.csv" --out-dir "$RECENT"
+    fi
+  else
+    skip "R3 deep study (60 days, failed attempts)" "full mode only (slow)"
+  fi
+
+  # R2b: how much liquidation money goes through Chainlink SVR (price written inside the winner's tx)
+  SVR_IN="results/11-same-block/deep_recent/deep_liqs.csv"
+  [ -f "$SVR_IN" ] || SVR_IN="results/02-base-morpho-deep/deep_liqs.csv"
+  if [ -f "$SVR_IN" ]; then
+    run "R2b SVR check (300 biggest liquidations)" "$PY" tools/svr_check.py --liqs "$SVR_IN" --top 300
+    run "R20 SVR auction bids (Atlas)" "$PY" tools/svr_bids.py --liqs "$SVR_IN" --top 300
+  else
+    skip "R2b SVR check" "no deep_liqs.csv"
+  fi
+
+  # W4 contract: offline tests always; fork replay of real liquidations in full mode
+  if command -v forge >/dev/null 2>&1 && [ -d contracts/lib/forge-std ]; then
+    run "W4 contract tests (offline)" sh -c "cd contracts && forge test --no-match-contract 'Replay|ReadMorpho|ValidityReplay'"
+    if [ "$MODE" = "full" ] && [ -f "$CASES_IN" ]; then
+      run "W4 replay cases (25 biggest)" "$PY" tools/w4_replay_cases.py --liqs "$CASES_IN" --n 25
+      run "W3.5 validity cases (same-block, non-SVR)" "$PY" tools/w3_validity_cases.py --liqs "$CASES_IN" --n 15
+      run "W4 fork tests (read slots + replay + validity)" sh -c "cd contracts && forge test --match-contract 'Replay|ReadMorpho|ValidityReplay' -vv"
+    fi
+  else
+    skip "W4 contract tests" "forge not installed or forge-std missing (see contracts/README.md)"
+  fi
 fi
 
 say ""
 say "════════ SUMMARY ════════"
 for i in "${!NAMES[@]}"; do say "$(printf '  %-45s %s' "${NAMES[$i]}" "${STATUS[$i]}")"; done
 say ""
+if [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ]; then
+  say "Key lines (also in the log above):"
+  KEY="$(grep -E '^(PASS|FAIL|WARN|INFO) |replayed [0-9]|USDC-loan cases|median gas|oracle drift|oracle poll \(C4\)|apply: where|seen -> decided \(total\)|decided -> tx built|hiccups|Suite result|\[FAIL|W3\.5:|not liquidatable right|FAILED on every|SKIP:' "$LOG")"
+  say "$KEY"
+  say ""
+fi
 say "Reports:  results/04-stage1-lending/base/report.txt · results/07-stage2-net/stage2_report.txt"
-say "          results/08-market-checks/oracle_report.txt"
+say "          results/08-market-checks/oracle_report.txt · results/11-same-block/sameblock_report.txt"
+say "          results/11-same-block/deep_recent/{deep_report.txt,sameblock_report.txt}"
 say "Attach this ONE file in chat:  $LOG"

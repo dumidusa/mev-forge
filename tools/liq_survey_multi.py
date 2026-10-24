@@ -73,11 +73,17 @@ CHAINS = {
     "worldchain": ("worldchain-mainnet", "world-chain", "ethereum"),
     "ink": ("ink-mainnet", "ink", "ethereum"),
     "celo": ("celo-mainnet", "celo", "celo"),
+    # I5 (2026-10-22): Alchemy subdomains follow <chain>-mainnet but are NOT verified for these three ->
+    # tools/chain_probe.py tests every chain (RPC, archive, HyperSync) before Stage 1 uses it
+    "fraxtal": ("frax-mainnet", "fraxtal", "frax-share"),
+    "metis": ("metis-mainnet", "metis-andromeda", "metis-token"),
+    "mode": ("mode-mainnet", "mode", "ethereum"),
 }
 CHAIN_ID = {"ethereum": 1, "arbitrum": 42161, "optimism": 10, "base": 8453, "polygon": 137, "bsc": 56,
             "avalanche": 43114, "linea": 59144, "scroll": 534352, "zksync": 324, "blast": 81457, "mantle": 5000,
             "gnosis": 100, "sonic": 146, "unichain": 130, "hyperevm": 999, "plasma": 9745, "berachain": 80094,
-            "katana": 747474, "monad": 143, "sei": 1329, "worldchain": 480, "ink": 57073, "celo": 42220}
+            "katana": 747474, "monad": 143, "sei": 1329, "worldchain": 480, "ink": 57073, "celo": 42220,
+            "fraxtal": 252, "metis": 1088, "mode": 34443}
 # first EVM block (block search must not go below it: earlier blocks crash some RPCs)
 FIRST_EVM_BLOCK = {"sei": 79_123_881}
 # HyperSync host when <chain-id>.hypersync.xyz does not resolve (docs.envio.dev supported networks)

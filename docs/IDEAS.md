@@ -1,0 +1,190 @@
+# IDEAS — how a new idea gets into the system (without breaking it)
+
+```text
+ 1 CARD      write 5 lines below (2 min)                         anyone, any time
+ 2 SCORE     5 questions → score 0–10                            in chat, 5 min
+ 3 RESEARCH  one read-only script in tools/ → results/<NN>/      gets an R-number in ROADMAP
+ 4 GATE      est. NET ≥ $2k/month → build · $500–2k → cheap add-on only · < $500 → park (CLAUDE.md §6)
+ 5 MODULE    adapter behind an interface, OFF by default (flag)  never edits the running core
+ 6 DRY-RUN   1 week on the server: decides, does not send
+ 7 LIVE      small caps first; monthly review: < $500/month for 3 months → switch off (RULE 3)
+```
+
+**Kill early:** an idea that fails a step is moved to "Parked" with the reason (it may come back when rules change).
+
+## Card template
+
+```text
+ID / name:
+What:            one sentence
+Why others miss it:
+Money source:    liquidation bonus / arb gap / redemption / ...   flash loan? yes/no
+Cheapest test:   which data, which script
+```
+
+## Score (2 points each, 0–10)
+
+| Question | 0 | 1 | 2 |
+|---|---|---|---|
+| size: NET $/month if it works (ESTIMATED) | < $500 | $500–2k | > $2k |
+| competition | crowded | some bots | few / none seen |
+| reuse: same core / contract / adapters? | new stack | partly | yes |
+| test cost | weeks / paid data | days | one script on data we have |
+| risk (rules, capital, legality) | high | medium | low (no user harm, no sandwich / front-run) |
+
+Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
+
+## Board
+
+| ID | Idea | Score | Step | Result / reason |
+|---|---|---|---|---|
+| R9 | L2 arb with validity txs | – | 3 research | ⬜ |
+| R10 | CEX–DEX on Base | – | 3 research | ⬜ |
+| R11 | crash-day study (which chains) | – | 3 research | ⬜ |
+| R12 | scheduled liquidations (timelocks) | – | 3 research | ⬜ |
+| R13 | PT time-decay oracles | – | 3 research | ⬜ |
+| R14 | Liquity redemptions | – | 3 research | ⬜ |
+| R15 | long-tail forks | – | 3 research | ⬜ |
+| R16 | Dutch-auction liquidations | – | 3 research | ⬜ |
+| R17 | cross-chain borrowers | – | 3 research | ⬜ |
+| R18 | bundled dust | – | 3 research | ⬜ |
+| R19 | AI rule-watcher | – | 3 research | ⬜ |
+| F1 | vault ↔ DEX arb (wstETH, sDAI/sUSDS, ERC-4626) | 7 | 2 scored | queue after proofs |
+| F2 | stablecoin depeg arb (flash-mint, PSM / redeem) | 7 | 2 scored | queue after proofs |
+| F3 | crvUSD LLAMMA band arb | 6 | 2 scored | queue |
+| F4 | Pendle PT/YT ↔ SY mint/redeem arb | 6 | 2 scored | queue (pairs with R13) |
+| F5 | Ethereum mainnet liquidations (non-SVR markets) | 8 | 2 scored | first after proofs (Stage 1 already has Ethereum) |
+| F6 | new chains early (Monad, MegaETH, new L2s) | 7 | 2 scored | queue (pairs with R11) |
+| F7 | deleverage-as-a-service (user pays a fee) | 4 | 2 scored | queue: a product, needs users |
+| I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) · UniswapX ❌ (results/26: Arbitrum 130 fills/day, leader 80.8%) |
+| I2 | lending protocols Stage 1 does not cover (Silo, Dolomite, Fluid T2–T4, Liquity v2 forks) | 7 | 2 scored | sprint 2 (#2) |
+| I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | ❌ closed | GMX v2 `executeLiquidation` is `onlyLiquidationKeeper` (gmx-synthetics LiquidationHandler.sol, 2026-10-22) = permissioned; Gains: NFT-holder bots (gated) |
+| I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 2 scored | sprint 2 (#1) |
+| I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
+| I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
+| I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
+
+## Cards: flash-loan ideas (2026-10-21)
+
+Scores = size · competition · reuse · test cost · risk (2 each). All $ = ASSUMED until researched.
+
+```text
+F1 vault ↔ DEX arb                                       score 1·1·2·1·2 = 7
+What:            DEX price of a vault share (wstETH, sDAI, sUSDS, sfrxETH, ERC-4626) != the vault's exact rate
+Why others miss: many small vaults on many chains; big bots cover only the top pairs
+Money source:    arb gap · flash loan yes: borrow → buy share cheap → redeem/convert at the exact rate → repay
+Cheapest test:   swap logs + convertToAssets() at the same block → gap after fee/gas, per vault, 30 days
+Est. us:         $1–6k/month (ASSUMED)
+
+F2 stablecoin depeg arb                                  score 2·1·1·1·2 = 7
+What:            a stable trades < $1 on a DEX while a PSM / redemption still pays $1
+Why others miss: rare days, nobody keeps a bot ready for them
+Money source:    arb gap · flash loan / flash mint yes
+Cheapest test:   the 5 biggest depeg days of 12 months (USDC Mar-23, crvUSD, GHO, USDe ...): gap × depth
+Est. us:         $0–10k/month, lumpy (crash-wave income)
+
+F3 crvUSD LLAMMA band arb                                score 1·1·1·1·2 = 6
+What:            LLAMMA bands soft-liquidate by trading; their price lags Curve / other pools
+Why others miss: Curve-specific math, few teams outside the Curve ecosystem
+Money source:    arb gap · flash loan yes
+Cheapest test:   LLAMMA TokenExchange logs vs pool prices at the same block, 30 days
+Est. us:         $1–5k/month (ASSUMED)
+
+F4 Pendle PT/YT ↔ SY arb                                 score 1·1·1·1·2 = 6
+What:            PT + YT price on the AMM != 1 SY (mint/redeem is exact)
+Why others miss: new markets every month, each with its own expiry
+Money source:    arb gap · flash loan yes: borrow → mint PT+YT → sell both → repay (or the reverse)
+Cheapest test:   Pendle market swap logs + SY rate per block, 30 days (shares the R13 data)
+Est. us:         $1–5k/month (ASSUMED)
+
+F5 Ethereum mainnet liquidations (non-SVR)               score 2·0·2·2·2 = 8
+What:            the same Morpho / Spark / Compound adapters on Ethereum; Aave ETH = SVR → skip it
+Why others miss: they don't — crowded; edge only in the long tail (small Morpho markets, new oracles)
+Money source:    liquidation bonus · flash loan yes (same Liquidator.sol)
+Cheapest test:   Stage 1 + svr_check.py on Ethereum (scripts exist), then Stage 2 on the top pairs
+Est. us:         $2–10k/month (ASSUMED)
+
+F6 new chains early                                      score 1·2·2·1·1 = 7
+What:            liquidations + arb in the first months of a new chain (Monad, MegaETH, new L2s)
+Why others miss: big teams wait for volume; first months have few bots
+Money source:    bonus + arb · flash loan yes where a flash lender exists
+Cheapest test:   R11 data per new chain: pie, number of distinct winners
+Est. us:         $1–8k/month for a few months (edge dies as bots arrive)
+
+F7 deleverage-as-a-service                               score 1·1·1·0·1 = 4
+What:            users pay a fee; our flash loan unwinds their position before they get liquidated
+Why others miss: a product (UI, trust), not a bot
+Money source:    user fee · flash loan yes
+Cheapest test:   none with data we have: needs users → queue
+Est. us:         $0–5k/month (ASSUMED)
+```
+
+## Cards: unexplored areas (2026-10-22)
+
+Scores = size · competition · reuse · test cost · risk (2 each). All $ = ASSUMED until researched.
+
+```text
+I1 intent solving                                         score 2·1·1·1·1 = 6
+What:            fill users' signed orders (UniswapX, CoW, 1inch Fusion, Across) better than their limit; keep the gap
+Why others miss: solver/filler onboarding, inventory, per-protocol APIs; fewer teams than plain arb
+Money source:    order surplus · flash loan sometimes (fill-then-swap) · NOT front-running: the user signs for it
+Cheapest test:   Fill events of the reactors / settlement contracts, 30 days: volume, # fillers, leader share
+Risk:            some need whitelisting (CoW solvers bond), inventory for cross-chain (Across)
+
+I2 lending protocols not in Stage 1                       score 1·2·2·1·2 = 7
+What:            Silo v2, Dolomite, Fluid smart vaults (T2–T4), Liquity v2 forks: more liquidation pies
+Why others miss: each needs its own adapter; big bots cover Aave/Morpho first
+Money source:    liquidation bonus · flash loan yes (same Liquidator pattern)
+Cheapest test:   add their events to tools/liq_stage1.py, 90 days on the chains where they live
+
+I3 perp-DEX liquidations                                  score 1·1·1·1·0 = 3
+What:            liquidate leveraged traders on GMX v2, Gains, …
+Why others miss: protocol-specific
+Money source:    liquidation fee
+Cheapest test:   FIRST read the docs: GMX v2 / Gains use their own keepers (permissioned?) -> if yes, no access ❌
+
+I4 pull-oracle markets                                    score 1·2·2·2·2 = 9
+What:            markets priced by Pyth / RedStone pull oracles: the liquidator posts the price update itself, then liquidates
+Why others miss: needs the off-chain price feed (Hermes API) wired into the bot
+Money source:    liquidation bonus · no Chainlink SVR auction on these -> a speed race we can win
+Cheapest test:   Stage 1 liqs.csv on disk + read each market's oracle once: $ share on Pyth / RedStone per chain
+
+I5 chains Stage 1 skipped                                 score 1·1·2·1·2 = 7
+What:            Linea, Sei (old RPC had no history), Mantle, Fraxtal, Metis, Mode
+Why others miss: smaller chains, fewer bots
+Money source:    liquidation bonus (same adapters)
+Cheapest test:   tools/liq_stage1.py with an RPC that has history (Alchemy where it exists, else RPC_<CHAIN>)
+
+I6 Solana                                                 score 2·1·0·1·1 = 5 -> park (gate)
+What:            Kamino / MarginFi / Drift liquidations, Jupiter arb
+Why others miss: they don't: crowded, Jito bundles
+Cheapest test:   later; new stack (Rust/TS SDKs), CLAUDE.md: modules only after the core earns
+```
+
+## Card: I7 EVM memecoin pool arb (Dumidu 2026-10-22)
+
+```text
+I7 memecoin pool arb                                       score 1·1·2·1·2 = 7
+What:            new memecoin -> more pools (V3, V4 hooks, Aerodrome) -> prices drift -> atomic cycle WETH -> MEME -> WETH
+Launch types:    direct-to-pool (Clanker, Zora) · bonding curve -> graduation (Virtuals, IMF, Pons) · V4 hooks (Flaunch, Pons V2)
+Why others miss: V4 hook / dynamic fees misquoted; new pools not indexed yet (our own scan resolved only 181 of 3,025 V4 pool ids)
+Money source:    arb gap · capital: V4<->V4 inside one unlock() = 0; V4<->V3/Aero = Morpho flash loan WETH; never hold MEME
+Safety:          WETH after >= WETH before + fees else revert · honeypot / sell-tax check (scan saw 7,819 fee-on-transfer leaks / day)
+Data so far:     Base long-tail class (M3 scan, 1 day, OBSERVED): $115k/30d all bots, 207 bots, leader 35 %, est. you ~$4.5k,
+                 median $0.00 - lumpy: fBOMB $42.8k (leader 93 %), "?" tokens ~$40k each (unreliable prices)
+Overlap:         this IS the long-tail part of M3 -> never add both numbers
+Chains:          Base (validity txs) · Robinhood Chain (UNVERIFIED: chain_probe first) · Ethereum (bribes ~90 %: big gaps only)
+STEP 1 test:     l2_arb_scan --age --v4-scan + launch tag (factory) + hook-fee tag, per chain, 1 day (~2 h each)
+STEP 2 test:     Method B in Go: replay pool states, gaps > fees, best size, taken within 1-2 blocks? (after Week 5)
+Go / no-go:      RULE 4 (>= $500/month NET, no capital via flash accounting) -> module; >= $2k -> focus
+```
+
+## Parked
+
+| Idea | Why | Re-check when |
+|---|---|---|
+| pre-liquidations | ~$0, dying (study) | Morpho changes pre-liq rules |
+| backrun-only bot | ~$0 now → only as an add-on | — |
+| L2 DEX arb (classic) | small pie, crowded, many bots lose after spam | R9 (validity txs) is positive |
+| JIT liquidity around a user swap | front-runs the user (never front-run, CLAUDE.md §9) | never |
+| flash-loan oracle manipulation / governance vote borrowing | an exploit / attack, not MEV | never |

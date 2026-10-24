@@ -545,10 +545,59 @@ type blockLogs struct {
 
 	hash string
 	logs []eth.Log
+
+	ahead     map[string][]eth.Log // prefetched blocks (by hash), used once
+	fetchTime time.Duration        // time spent waiting for log RPCs (OBSERVED)
+	fetches   int
+}
+
+// prefetch fetches the logs of several blocks IN PARALLEL (by hash, so a
+// reorg can never mix blocks): a bot that fell behind pays ~1 RTT, not N.
+func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
+	if len(hashes) < 2 || b.hot == nil {
+		return
+	}
+	var all []string
+	for _, f := range b.addrs {
+		all = append(all, f()...)
+	}
+	t0 := time.Now()
+	type res struct {
+		hash string
+		logs []eth.Log
+		err  error
+	}
+	ch := make(chan res, len(hashes))
+	sem := make(chan struct{}, 8)
+	for _, h := range hashes {
+		go func(h string) {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			c, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			l, err := b.hot.LogsByBlockHash(c, h, all)
+			ch <- res{h, l, err}
+		}(h)
+	}
+	b.ahead = map[string][]eth.Log{}
+	for range hashes {
+		r := <-ch
+		if r.err == nil { // a failed one is fetched again (with retries) by of()
+			b.ahead[r.hash] = r.logs
+		}
+	}
+	b.fetchTime += time.Since(t0)
+	b.fetches++
 }
 
 func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.Log, error) {
+	if l, ok := b.ahead[hash]; ok && hash != b.hash {
+		delete(b.ahead, hash)
+		b.hash, b.logs = hash, l
+	}
 	if hash != b.hash {
+		t0 := time.Now()
+		defer func() { b.fetchTime += time.Since(t0); b.fetches++ }()
 		var all []string
 		for _, f := range b.addrs {
 			all = append(all, f()...)
@@ -583,6 +632,14 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 		}
 	}
 	return out, nil
+}
+
+// all returns every followed log of the block (fetched once, like of).
+func (b *blockLogs) all(ctx context.Context, hash string) ([]eth.Log, error) {
+	if _, err := b.of(ctx, hash); err != nil {
+		return nil, err
+	}
+	return b.logs, nil
 }
 
 // scanHyperSync runs ONE HyperSync query over [from, to]. Each page goes to

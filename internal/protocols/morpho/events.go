@@ -53,3 +53,15 @@ func topic(sig string) string {
 	h := keccak.Sum256([]byte(sig))
 	return eth.Hex(h[:])
 }
+
+// Owner events (not in Events: rare, only for W2.7 alerts). EnableLltv =
+// a new LLTV level anyone can now create markets with.
+const (
+	SigEnableLltv = "EnableLltv(uint256)"
+	SigEnableIrm  = "EnableIrm(address)"
+)
+
+var (
+	TopicEnableLltv = topic(SigEnableLltv)
+	TopicEnableIrm  = topic(SigEnableIrm)
+)

@@ -251,6 +251,17 @@ func TestLoadFollowDriftRepairRevert(t *testing.T) {
 	if err != nil || res.PollErr == nil || y.Stats.PollFailed != 1 {
 		t.Fatalf("failed poll: %v %v", err, res.PollErr)
 	}
+
+	// catch-up: SkipPoll applies logs only (no eth_call at that block, so an
+	// unknown block cannot fail), polled values stay, and staleness is kept
+	logs["0xe"] = nil
+	y.SkipPoll = true
+	before := o2.Price.Uint64()
+	res, err = y.ApplyBlock(ctx, chain.Header{Number: 13, Hash: "0xe"})
+	y.SkipPoll = false
+	if err != nil || res.PollErr != nil || y.Stats.PollSkipped != 1 || y.Stats.PollFailed != 1 || o2.Price.Uint64() != before || !y.pollStale {
+		t.Fatalf("skip poll: %v %v skipped %d failed %d o2 %d stale %v", err, res.PollErr, y.Stats.PollSkipped, y.Stats.PollFailed, o2.Price.Uint64(), y.pollStale)
+	}
 }
 
 // The real Morpho markets give 4 feed getters + 2 vaults per oracle; make
@@ -281,3 +292,105 @@ func TestSharedFeedRepricesAll(t *testing.T) {
 }
 
 var _ multicall.Caller = (*fakeRPC)(nil)
+
+// Chainlink SVR (detect 2026-10-21): the auction winner's tx moves the price with only
+// SecondaryRoundIdUpdated (no AnswerUpdated). The feed must be re-read at that block and its
+// oracles repriced: ETH 3000 -> 3060 => O1 = 1e16 x 1.2e18 x 3060e8 / 1e8 = 3.672e37 (by hand).
+func TestSVRSecondaryUpdateReprices(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	f.copyBlock("0xa", "0xc")
+	f.set("0xc", F1, oracle.SelLatestRoundData, round("306000000000"))
+	svr := eth.Log{Address: A1.String(), Topics: []string{oracle.TopicSecondaryRoundIdUpdated, eth.Hex(w(7))}}
+	logs := map[string][]eth.Log{"0xc": {svr}}
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(_ context.Context, h string) ([]eth.Log, error) { return logs[h], nil }}
+	m1 := [32]byte{1}
+	if _, err := y.Load(ctx, []MarketRef{{m1, O1}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := y.ApplyBlock(ctx, chain.Header{Number: 12, Hash: "0xc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := y.S.Oracles[O1].Price.Dec(); got != "36720000000000000000000000000000000000" {
+		t.Fatalf("O1 after SVR update: %s", got)
+	}
+	if len(res.Updates) != 1 || res.Updates[0].New.Dec() != "306000000000" || y.Stats.SVRUpdates != 1 {
+		t.Fatalf("updates %+v svr %d", res.Updates, y.Stats.SVRUpdates)
+	}
+}
+
+// SVR feed answer changes WITHOUT any event (secondary -> primary after a delay): once the feed is
+// polled, the next block's poll reprices it. ETH 3000 -> 3015, no logs: O1 = 3.6e37 x 1.005 = 3.618e37.
+func TestPollFeedsOfFollowsSilentChange(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	f.copyBlock("0xa", "0xd")
+	f.set("0xd", F1, oracle.SelLatestRoundData, round("301500000000"))
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(context.Context, string) ([]eth.Log, error) { return nil, nil }}
+	if _, err := y.Load(ctx, []MarketRef{{[32]byte{1}, O1}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	before := y.PollSize()
+	if n := y.PollFeedsOf(A1); n != 1 || len(y.S.Aggregators()) != 0 || y.PollSize() != before+1 || y.Stats.SVRPolled != 1 {
+		t.Fatalf("switched %d, aggregators %v, poll %d -> %d", n, y.S.Aggregators(), before, y.PollSize())
+	}
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: 13, Hash: "0xd"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := y.S.Oracles[O1].Price.Dec(); got != "36180000000000000000000000000000000000" {
+		t.Fatalf("O1 after a silent SVR change: %s", got)
+	}
+}
+
+// C4 hot/cold poll: only O2 is hot. At block 16 (not a multiple of 15) O1's vault and its polled
+// quote feed are NOT re-read (O1 keeps its price, is marked cold for the drift check); O2 is.
+// At block 30 everything is re-read.
+func TestPollHotCold(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeRPC{state: map[string]map[string][]byte{}}
+	loadBlock(f, "0xa")
+	for _, h := range []string{"0x10", "0x1e"} {
+		f.copyBlock("0xa", h)
+		f.set(h, V, oracle.ConvertToAssetsCall(&sample), wu(u("1210000000000000000")))
+		f.set(h, O2, oracle.SelPrice, w(778))
+	}
+	y := &Syncer{S: oracle.NewState(), RPC: f, Hot: f, Multicall: "0x000000000000000000000000000000000000ca11",
+		Batch: 5, Parallel: 2, Logs: func(context.Context, string) ([]eth.Log, error) { return nil, nil },
+		HotOracle: func(a oracle.Addr) bool { return a == O2 }, ColdEvery: 15}
+	if _, err := y.Load(ctx, []MarketRef{{[32]byte{1}, O1}, {[32]byte{2}, O2}}, "0xa"); err != nil {
+		t.Fatal(err)
+	}
+	o1, o2 := y.S.Oracles[O1], y.S.Oracles[O2]
+	// staggered per oracle: O1 = 0x01.. is due when (block + 0x01 + 0x00) % 15 == 0 -> block 29
+	due := uint64(29)
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: due + 1, Hash: "0x10"}); err != nil {
+		t.Fatal(err)
+	}
+	if o2.Price.Uint64() != 778 || o1.Price.Dec() != priceAtLoad || !y.coldSkip[O1] || y.coldSkip[O2] || y.Stats.PollColdSkipped == 0 {
+		t.Fatalf("not due: o1 %s o2 %s cold %v skipped %d", o1.Price.Dec(), o2.Price.Dec(), y.coldSkip, y.Stats.PollColdSkipped)
+	}
+	if j := y.PrepareDrift("0x10"); !j.cold[indexOf(j.oracles, o1)] {
+		t.Fatal("drift must not compare a cold oracle that was not re-read")
+	}
+	if _, err := y.ApplyBlock(ctx, chain.Header{Number: due, Hash: "0x1e"}); err != nil {
+		t.Fatal(err)
+	}
+	// vault 1.2 -> 1.21: O1 = 1e16 x 1.21e18 x 3000e8 / 1e8 = 3.63e37
+	if o1.Price.Dec() != "36300000000000000000000000000000000000" || len(y.coldSkip) != 0 {
+		t.Fatalf("due: o1 %s cold %v", o1.Price.Dec(), y.coldSkip)
+	}
+}
+
+func indexOf(os []*oracle.Oracle, o *oracle.Oracle) int {
+	for i, x := range os {
+		if x == o {
+			return i
+		}
+	}
+	return -1
+}

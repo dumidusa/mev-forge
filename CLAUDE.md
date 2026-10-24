@@ -11,7 +11,7 @@ CLAUDE.md
 │
 ├── 3. PROJECT MAP
 │     cmd/mevsim + internal/   Go: arb simulator, preliq scanner, HyperSync client
-│     cmd/liqbot               the liquidation bot (Phase 0: `liqbot doctor`, docs/PHASE0.md)
+│     cmd/liqbot               the liquidation bot (doctor · positions · oracles · detect = Week 2, log only)
 │     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
@@ -43,6 +43,24 @@ CLAUDE.md
 │     ⚠️ concentration: cbXRP ≈ 2/3 of Base net, Base ≈ half of all liquidations → single-chain risk
 │     R2 ✅ (results/08): all top Morpho markets on Base = Chainlink PUSH, no SVR auction → speed race holds
 │        oracle steps: alts ~0.5%, ETH/cbETH ~0.15% (W6.2 triggers) · JitoSOL = custom oracle (check by hand)
+│     ⚠️ R2 CORRECTED 2026-10-21: big cbXRP winners' txs START with SecondaryRoundIdUpdated (Chainlink SVR
+│        DualAggregator, XRP/USD 0xfa9e…): the OEV-auction winner writes the price inside its own liquidation tx.
+│        R2 only looked at AnswerUpdated → missed it. Likely all "slot 17" feeds (ETH XRP SOL BTC DOGE LTC ADA HYPE ZEC)
+│        → those markets' price-driven liqs = AUCTION, not speed/validity tx. R2b (tools/svr_check.py) measures the $ share
+│     R2b ✅ (results/23-svr, 300 biggest, OBSERVED): SVR share of GROSS $ Aug 1.7% → Sep 69% → OCT 88%
+│        WETH/USDC 99.6% · cbXRP 65% (rising) → Base ≈ $17k NET is TOO HIGH; speed/validity bots get the PUBLIC rest
+│        all Base markets (Stage 1, VERIFIED prices only): non-SVR left ≈ cbETH/USDC $7.9k/30d NET all bots,
+│        98% one month (Oct 8 crash) → Base liquidations alone ≈ small for us. MAMO/AERO/mETH = unverified prices
+│        → strategy shifts to a portfolio: R20 SVR auction · R11 other chains · R9/R10 arbitrage · R12–R14 niches
+│     R20 ✅ (results/24): SVR auction on Base = Atlas, permissionless, BUT winning bid ≈ 99% of GROSS bonus (median,
+│        59 auctions, OBSERVED); winners keep ~7% before DEX + gas → ❌ not worth building
+│     RULE (Dumidu 2026-10-21): finish open PROOFS first, one at a time; no new building / parallel work until then
+│     SPRINT 1 ✅ (results/25, 2026-10-22): M1 multi-chain liquidations ≈ $8–10k NET/month for us (ESTIMATED)
+│        Base ~4.8k (SVR 74%) · HyperEVM ~2.4k · Avalanche ~1.2k · ETH Aave <1.1k (SVR 92%, bundle style)
+│        ETH Morpho ~0 dependable (one event, leader 83%) · bribes = lower bound (no traces on Alchemy free)
+│     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
+│        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
+│          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction
 │
 ├── 6. DECISION RULES
 │     PRIORITY (where to spend EXTRA work, not what the bot may take — see RULE 1):
@@ -58,18 +76,25 @@ CLAUDE.md
 │             2b  when the Base bot is stable → add a 2nd STRATEGY (Ethereum arbitrage first),
 │                 so a quiet market for liquidations does not mean $0 everywhere
 │     RULE 3  a chain / market with net < $500/month for 3 months in a row → move the effort elsewhere
+│     RULE 4 (Dumidu 2026-10-22) est. NET ≥ $500/month AND no extra cost → add it as a module:
+│             no capital (flash loan or none) · no paid infra / data · no CEX account · fits the plug-in core
+│             (Detect → Simulate → Build), OFF by default, own cap + kill switch, 1 week dry-run first
+│             needs capital / CEX / paid infra → only if ≥ $2k/month (normal FOCUS rule)
 │
 ├── 7. DECISIONS (2026-10-13)
 │     Build the Base LIQUIDATION BOT first, in Go (we learn DeFi while building)
 │     Chain #2 = HyperEVM (same protocols: Morpho + Aave forks → same adapters)
 │     Rust later only for a hot path (arb route search), only if measured too slow
 │     L2 DEX arb: not now (small pie, crowded). Maybe later as an add-on to the bot core
+│     2026-10-20: ⚡ validity-tx FAST PATH first (ROADMAP top): W2 proof → W3 fork → W4 Morpho contract (gas!)
+│        → W5.1b validity sender → W6. Aave extras later. New research: R9 arb with validity txs, R10 CEX–DEX
+│        Honest target: year 1 ≈ $30–50k/month; $100k needs top-3 share on Base + R9/R10 positive
 │
 ├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
 │     Week 5 executor + safety · Week 6+ live tiny money · HyperEVM (chain #2, right after Week 6)
 │     · Scale · Modules (NFT, Solana) after the gate
-│     Research R1–R9 run next to the weeks (R1 ✅ R2 ✅; R8 = monthly concentration report; R9 = UniswapX)
+│     Research R1–R10 run next to the weeks (R1 ✅ R2 ✅ R5 🟡; R6 urgent; R8 monthly; R9 R10 new)
 │
 │     When Dumidu types a SHORTCUT, do this:
 │       "week N" / "phase N" / an ID like "W2.3" or "R2"
@@ -80,6 +105,7 @@ CLAUDE.md
 │       "done"    → tick the finished item in ROADMAP.md (ask before commit/push), say what is next
 │       "explain X" → simple diagram + example for X, at the level the code needs right now
 │       "review"  → check the last change against the guidelines checklist and LESSONS below
+│       "idea X"  → write the card + score in docs/IDEAS.md (no code), say the next step
 │     Each answer ends with ONE line: "Next: <ID> <what>"
 │
 ├── 9. LESSONS (2026-10-19) — apply even if not asked
@@ -113,6 +139,12 @@ CLAUDE.md
 │     Weekly governance check (Aave, Morpho, Base, Chainlink); monthly re-run Stage 1 + 2. Edges die → keep a next one
 │   HONESTY
 │     Weak plan or number → say it directly with data, no hype. Correct earlier answers when new data shows they were wrong
+│   BEFORE HANDING DUMIDU A RUN (2026-10-21: many wasted runs)
+│     1 compile + ALL tests, check the exit code (never push code that does not build)
+│     2 list how the thing differs per chain / venue (e.g. SVR: inside the tx on Base, separate bundle tx on ETH)
+│     3 review against real RPC behaviour: errors, 429/403, huge responses, slow forks → bounded retries
+│     4 long runs: progress output + a small sample first; reuse forks / data on disk
+│     5 live smoke test here first when the cloud network allows it (public RPCs, no keys)
 │
 └── 10. RULES FOR CHANGES
       ALWAYS follow docs/ENGINEERING_GUIDELINES.md (low latency, exact math, safety), even if not asked

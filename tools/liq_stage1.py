@@ -59,8 +59,15 @@ T_MORPHO = "0xa4946ede45d0c6f06a0f5ce92c9ad3b4751452d2fe0e25010783bcab57a67e41" 
 T_BUY = "0xf891b2a411b0e66a5f0a6ff1368670fefa287a13f541eb633a386a1a9cc7046b"     # BuyCollateral (Comet)
 T_EULER = "0x8246cc71ab01533b5bebc672a636df812f10637ad720797319d5741d5ebb3962"   # Liquidate(a idx,a idx,a,u,u) Euler V2
 T_FLUID = "0x80fd9cc6b1821f4a510e45ffce6852ea3404807b5d3d833ffa85664408afcb66"   # LogLiquidate(a,u,u,a) Fluid vault
+# I2 (2026-10-22), signatures from the sources, topics keccak-verified (pinned in test_liq_stage1.py):
+#   Silo v2  silo-core/contracts/interfaces/IPartialLiquidation.sol (emitted by the hook; `silo` = the DEBT silo)
+T_SILO = "0x3a84f64446e8eada995aa9da2ddbfcd9b5d5d650503b19f024096d04c05ef2a9"    # LiquidationCall(a idx,a idx,a idx,u,u,bool)
+#   Dolomite dolomite-margin contracts/protocol/lib/Events.sol (4 x BalanceUpdate = ((bool,uint256),(bool,uint128)))
+T_DOLOMITE = "0x1b9e65b359b871d74b1af1fc8b13b11635bfb097c4631b091eb762fda7e67dc7"  # LogLiquidate(a idx,u,a idx,u,u,u,BU,BU,BU,BU)
+# Not covered (honest): Fluid smart vaults T2-T4 (collateral = DEX shares, no exact simple price) ·
+# Liquity v2 forks (the bonus goes to the Stability Pool; a liquidator only gets the gas compensation)
 TOPICS = {T_AAVE: "aave", T_COMPV2: "compv2", T_MORPHO: "morpho", T_BUY: "comet", T_EULER: "euler",
-          T_FLUID: "fluid"}
+          T_FLUID: "fluid", T_SILO: "silo", T_DOLOMITE: "dolomite"}
 USD_UNIT = "0x0000000000000000000000000000000000000348"   # Euler unit of account "USD" (ISO 4217 code 840)
 NATIVE_EEE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"   # Fluid native coin placeholder
 
@@ -73,6 +80,11 @@ SEL = {
     "baseToken": "0xc55dae63", "idToMarketParams": "0x2c3c9157", "price": "0xa035b1fe",
     "unitOfAccount": "0x3e833364", "asset": "0x38d52e0f", "getQuote": "0xae68676c",
     "convertToAssets": "0x07a2d13a", "constantsView": "0xb7791bf2", "getExchangeRateLiquidate": "0xf3190c89",
+    # Silo v2 (ISilo.config, ISiloConfig.getSilos / getConfig, ISiloOracle.quote / quoteToken)
+    "config": "0x79502c55", "getSilos": "0xaecc90cb", "getConfig": "0xe48a5f7b", "quote": "0x13b0be33",
+    "quoteToken": "0x217a4b70",
+    # Dolomite (IDolomiteMargin)
+    "getMarketPrice": "0x8928378e", "getMarketTokenAddress": "0x062bd3e9",
 }
 UA = {"Content-Type": "application/json", "User-Agent": "liq-stage1/1.0"}
 LLAMA = os.environ.get("LLAMA_COINS_URL", "https://coins.llama.fi")
@@ -80,7 +92,8 @@ LLAMA_CHAIN = {"ethereum": "ethereum", "arbitrum": "arbitrum", "optimism": "opti
                "polygon": "polygon", "bsc": "bsc", "avalanche": "avax", "linea": "linea", "scroll": "scroll",
                "zksync": "era", "blast": "blast", "mantle": "mantle", "gnosis": "xdai", "sonic": "sonic",
                "unichain": "unichain", "hyperevm": "hyperliquid", "plasma": "plasma", "berachain": "berachain",
-               "katana": "katana", "monad": "monad", "sei": "sei", "worldchain": "wc", "ink": "ink", "celo": "celo"}
+               "katana": "katana", "monad": "monad", "sei": "sei", "worldchain": "wc", "ink": "ink", "celo": "celo",
+               "fraxtal": "fraxtal", "metis": "metis", "mode": "mode"}
 MAX_ABS_BONUS = 0.5   # bonus > +50% of repaid = misread price/decimals -> SUSPICIOUS, excluded
 MAX_LOSS = 0.05       # bonus < -5% of repaid: liquidators do not take losses at the protocol's own price -> SUSPICIOUS
 MAX_PRICE_DIFF = 0.25  # oracle price vs DefiLlama (same day) differs more -> UNVERIFIED (mock / broken oracle)
@@ -105,10 +118,10 @@ class HyperSync:
         self.url = os.environ.get(f"HYPERSYNC_URL_{chain.upper()}") or f"https://{host}.hypersync.xyz/query"
         self.token, self.gap, self.lock, self.last, self.calls = token, 1.0 / rps, threading.Lock(), 0.0, 0
 
-    def query(self, q):
+    def query(self, q, attempts=10):
         req = urllib.request.Request(self.url, data=json.dumps(q).encode(),
                                      headers={**UA, "Authorization": f"Bearer {self.token}"})
-        for attempt in range(10):
+        for attempt in range(attempts):
             with self.lock:
                 wait = self.last + self.gap - time.time()
                 if wait > 0:
@@ -126,21 +139,49 @@ class HyperSync:
                     body = e.read()[:300].decode(errors="ignore")
                 except Exception:
                     pass
-                if e.code == 400 or attempt == 9:
+                if e.code == 400 or attempt == attempts - 1:
                     raise RuntimeError(f"HyperSync HTTP {e.code}: {body}")
                 print(f"    HyperSync HTTP {e.code}, retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
             except Exception as e:
-                if attempt == 9:
+                if attempt == attempts - 1:
                     raise
                 print(f"    HyperSync error ({e}), retry {attempt + 1}", flush=True)
                 time.sleep(min(2 ** attempt, 60))
 
-    def all(self, base_q, start, end, label):
+    def all(self, base_q, start, end, label, min_span=200, skip_failed=False):
+        """skip_failed: a range that fails even at min_span is SKIPPED (counted in self.skipped_blocks) instead of
+        stopping the whole study (2026-10-22: Ethereum JoinAll responses > 1 MB per 20 blocks)."""
+        self.skipped_blocks = getattr(self, "skipped_blocks", 0)
         """Yield response batches for [start, end], following next_block."""
         frm, t0, last = start, time.time(), 0.0
+        span = end + 1 - start
         while frm <= end:
-            res = self.query(dict(base_q, from_block=frm, to_block=end + 1))
+            # a failing (huge) response is retried as a smaller block range, not resent as-is
+            # (2026-10-21: l2_arb_scan, 1 day of Base swaps: IncompleteRead at ~1 MB, 10 times in a row)
+            try:
+                res = self.query(dict(base_q, from_block=frm, to_block=min(frm + span, end + 1)), attempts=3)
+            except Exception as e:
+                if "429" in str(e):    # rate limit = too FAST, not too big: wait, same range (2026-10-22 run)
+                    waited = getattr(self, "_waited", 0)
+                    if waited >= 90 * 60:
+                        raise
+                    pause = min(60, 10 + waited // 10)
+                    print(f"    HyperSync rate limit (429): waiting {pause} s ({waited // 60} min so far)", flush=True)
+                    time.sleep(pause)
+                    self._waited = waited + pause
+                    continue
+                if span <= min_span:
+                    if not skip_failed:
+                        raise
+                    to = min(frm + span, end + 1)
+                    self.skipped_blocks += to - frm
+                    print(f"    HyperSync: blocks {frm:,}..{to:,} SKIPPED ({str(e)[:50]}); {self.skipped_blocks:,} skipped so far", flush=True)
+                    frm = to
+                    continue
+                span = max(span // 4, min_span)
+                print(f"    HyperSync: range too big ({str(e)[:60]}), now {span} blocks per request", flush=True)
+                continue
             d = res.get("data") or []
             for bt in (d if isinstance(d, list) else [d]):
                 yield bt
@@ -154,9 +195,10 @@ class HyperSync:
             frm = nxt
 
 
-def collect(hs, start, end):
-    """All supported liquidation logs + their tx and block data in [start, end]."""
-    q = {"logs": [{"topics": [list(TOPICS)]}],
+def collect(hs, start, end, protocols=None):
+    """All supported liquidation logs (or only those of `protocols`) + their tx and block data in [start, end]."""
+    want = [t for t, k in TOPICS.items() if not protocols or k in protocols]
+    q = {"logs": [{"topics": [want]}],
          "field_selection": {
              "log": ["block_number", "log_index", "transaction_hash", "address", "topic0", "topic1", "topic2",
                      "topic3", "data"],
@@ -234,6 +276,20 @@ def decode(kind, lg):
             return None
         return dict(base, bot=_topic_addr(t1), borrower=_topic_addr(t2), collateral=word_addr(w[0]),
                     debt=base["venue"], repaid=w[1], seized=w[2])
+    if kind == "silo":
+        # LiquidationCall(liquidator idx, debtSilo idx, borrower idx, repayDebtAssets, withdrawCollateral, receiveSToken)
+        if len(w) < 2 or not (t1 and t2 and t3):
+            return None
+        return dict(base, bot=_topic_addr(t1), debt_silo=_topic_addr(t2), borrower=_topic_addr(t3),
+                    repaid=w[0], seized=w[1])
+    if kind == "dolomite":
+        # LogLiquidate(solidOwner idx, solidNum, liquidOwner idx, liquidNum, heldMarket, owedMarket,
+        #              solidHeld, solidOwed, liquidHeld, liquidOwed); each update = deltaWei(sign, value), newPar(sign, value)
+        # the solid account (liquidator) receives held (collateral) and pays owed (debt): |deltaWei| of each
+        if len(w) < 20 or not (t1 and t2):
+            return None
+        return dict(base, bot=_topic_addr(t1), borrower=_topic_addr(t2), held_market=w[2], owed_market=w[3],
+                    seized=w[5], repaid=w[9])
     if kind == "fluid":
         # LogLiquidate(liquidator, colAmt, debtAmt, to); nothing indexed; emitter = vault
         if len(w) < 4:
@@ -480,6 +536,77 @@ class Valuer:
         e["price_src"] = "fluid oracle@block" + ("" if (sym_d or "").upper() in m.STABLE else " x daily USD")
 
 
+def _silo_q(v, oracle, amount, token, blk):
+    """Silo solvency value of `amount` of `token` in the pair's quote token. Silo: no oracle = price 1
+    (that token IS the quote token) - SiloSolvencyLib."""
+    if int(oracle, 16) == 0:
+        return amount
+    return v.word(oracle, SEL["quote"] + w32(amount) + w32(token), blk)
+
+
+def _silo(self, e):
+    blk = m.hx(e["block"])
+    cfg = self.addr(e["debt_silo"], SEL["config"])
+    pair = self.call(cfg, SEL["getSilos"]) if cfg else None
+    pw = m.words(pair) if pair else []
+    if len(pw) < 2:
+        e["price_src"] = "silo config missing"
+        return
+    s0, s1_ = word_addr(pw[0]), word_addr(pw[1])
+    coll_silo = s1_ if s0 == e["debt_silo"] else s0
+    d = m.words(self.call(cfg, SEL["getConfig"] + w32(e["debt_silo"])) or "0x")
+    c = m.words(self.call(cfg, SEL["getConfig"] + w32(coll_silo)) or "0x")
+    if len(d) < 8 or len(c) < 8:
+        e["price_src"] = "silo getConfig missing"
+        return
+    tok_d, orc_d, tok_c, orc_c = word_addr(d[3]), word_addr(d[7]), word_addr(c[3]), word_addr(c[7])
+    sym_d, dec_d = self.token(tok_d)
+    sym_c, dec_c = self.token(tok_c)
+    e["pair"] = f"{sym_c}/{sym_d}"
+    q_d = _silo_q(self, orc_d, e["repaid"], tok_d, blk)
+    q_c = _silo_q(self, orc_c, e["seized"], tok_c, blk)
+    # the quote token: whichever side has an oracle tells it; no oracle on both = the debt token
+    qt = None
+    for o, t in ((orc_d, tok_d), (orc_c, tok_c)):
+        if int(o, 16) != 0:
+            qt = self.addr(o, SEL["quoteToken"])
+            break
+    qt = qt or tok_d
+    sym_q, dec_q = self.token(qt)
+    px_q = self.usd.token(self.chain, qt, sym_q, e["ts"])
+    if None in (q_d, q_c, dec_q, px_q, dec_c, dec_d):
+        e["price_src"] = "silo quote missing"
+        return
+    e["repaid_usd"] = q_d / 10 ** dec_q * px_q
+    e["seized_usd"] = q_c / 10 ** dec_q * px_q
+    e.update(tok_c=tok_c, tok_d=tok_d,
+             px_c=e["seized_usd"] / (e["seized"] / 10 ** dec_c) if e["seized"] else None,
+             px_d=e["repaid_usd"] / (e["repaid"] / 10 ** dec_d) if e["repaid"] else None)
+    e["price_src"] = "silo solvencyOracle@block" + ("" if (sym_q or "").upper() in m.STABLE else " x daily USD")
+
+
+def _dolomite(self, e):
+    """DolomiteMargin.getMarketPrice(id) = USD with (36 - token decimals) decimals -> USD = amount * price / 1e36."""
+    margin, blk = e["venue"], m.hx(e["block"])
+    p_h = self.word(margin, SEL["getMarketPrice"] + w32(e["held_market"]), blk)
+    p_o = self.word(margin, SEL["getMarketPrice"] + w32(e["owed_market"]), blk)
+    tok_c = self.addr(margin, SEL["getMarketTokenAddress"] + w32(e["held_market"]))
+    tok_d = self.addr(margin, SEL["getMarketTokenAddress"] + w32(e["owed_market"]))
+    if None in (p_h, p_o, tok_c, tok_d):
+        e["price_src"] = "dolomite price/market missing"
+        return
+    sym_c, dec_c = self.token(tok_c)
+    sym_d, dec_d = self.token(tok_d)
+    e["pair"] = f"{sym_c}/{sym_d}"
+    e["seized_usd"] = e["seized"] * p_h / 1e36
+    e["repaid_usd"] = e["repaid"] * p_o / 1e36
+    e.update(tok_c=tok_c, tok_d=tok_d, px_c=p_h * 10 ** (dec_c or 18) / 1e36, px_d=p_o * 10 ** (dec_d or 18) / 1e36)
+    e["price_src"] = "dolomite getMarketPrice@block"
+
+
+Valuer._silo, Valuer._dolomite = _silo, _dolomite
+
+
 class UsdPrices:
     """USD prices that are only second-order in Stage 1 (Morpho loan token, ETH-based Aave forks).
     Stablecoins = $1; others: daily DefiLlama history; fallback: current CoinGecko price."""
@@ -677,7 +804,7 @@ def scan_chain(chain, a, t0, t1, say):
                            "history for this chain (try RPC_<CHAIN>=<archive url>)")
     say(f"[{chain}] blocks {start:,} .. {end:,}")
     hs = HyperSync(chain, a.envio_token)
-    events = collect(hs, start, end)
+    events = collect(hs, start, end, a.protocols or None)
     say(f"[{chain}] {len(events)} liquidation events ({hs.calls} HyperSync requests); "
         + ", ".join(f"{k} {sum(1 for e in events if e['protocol'] == k)}" for k in sorted(set(TOPICS.values()))))
     if a.protocols:
@@ -794,7 +921,7 @@ def main():
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--start", help="YYYY-MM-DD (overrides --days)")
     ap.add_argument("--end", help="YYYY-MM-DD (default: now)")
-    ap.add_argument("--protocols", default="", help="limit to: aave,compv2,comet,morpho,euler,fluid")
+    ap.add_argument("--protocols", default="", help="limit to: aave,compv2,comet,morpho,euler,fluid,silo,dolomite")
     ap.add_argument("--big-usd", type=float, default=1000)
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--rps", type=float, default=15, help="RPC requests/second per chain")

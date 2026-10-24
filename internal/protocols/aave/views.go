@@ -20,6 +20,11 @@ const (
 	SigScaledTotalSupply      = "scaledTotalSupply()"           // aToken / variable debt token
 	SigUnderlyingAssetAddress = "UNDERLYING_ASSET_ADDRESS()"    // aToken / variable debt token
 	SigGetPoolConfigurator    = "getPoolConfigurator()"         // PoolAddressesProvider
+	SigGetUserAccountData     = "getUserAccountData(address)"   // Pool -> (collateral, debt, availableBorrows, liqThreshold, ltv, healthFactor)
+
+	// eMode (Pool v3.2+): (ltv, liquidationThreshold, liquidationBonus) and the collateral bitmap
+	SigGetEModeCollateralConfig = "getEModeCategoryCollateralConfig(uint8)"
+	SigGetEModeCollateralBitmap = "getEModeCategoryCollateralBitmap(uint8)"
 )
 
 var (
@@ -31,6 +36,9 @@ var (
 	SelectorScaledTotalSupply      = selector(SigScaledTotalSupply)
 	SelectorUnderlyingAssetAddress = selector(SigUnderlyingAssetAddress)
 	SelectorGetPoolConfigurator    = selector(SigGetPoolConfigurator)
+	SelectorGetUserAccountData     = selector(SigGetUserAccountData)
+	SelectorGetEModeConfig         = selector(SigGetEModeCollateralConfig)
+	SelectorGetEModeBitmap         = selector(SigGetEModeCollateralBitmap)
 )
 
 func withAddr(sel []byte, a Addr) []byte {
@@ -48,6 +56,27 @@ func ScaledBalanceCall(user Addr) []byte { return withAddr(SelectorScaledBalance
 func ScaledTotalSupplyCall() []byte      { return append([]byte{}, SelectorScaledTotalSupply...) }
 func UnderlyingCall() []byte             { return append([]byte{}, SelectorUnderlyingAssetAddress...) }
 func PoolConfiguratorCall() []byte       { return append([]byte{}, SelectorGetPoolConfigurator...) }
+func UserAccountDataCall(u Addr) []byte  { return withAddr(SelectorGetUserAccountData, u) }
+
+func EModeConfigCall(id uint8) []byte { return withUint8(SelectorGetEModeConfig, id) }
+func EModeBitmapCall(id uint8) []byte { return withUint8(SelectorGetEModeBitmap, id) }
+
+func withUint8(sel []byte, id uint8) []byte {
+	out := append(append([]byte{}, sel...), make([]byte, 32)...)
+	out[len(out)-1] = id
+	return out
+}
+
+// ParseHealthFactor reads healthFactor (word 5, 1e18 = 1.0) from
+// getUserAccountData. A user without debt gets type(uint256).max.
+func ParseHealthFactor(b []byte) (uint256.Int, error) {
+	if len(b) < 6*32 {
+		return uint256.Int{}, fmt.Errorf("getUserAccountData: %d bytes", len(b))
+	}
+	var hf uint256.Int
+	hf.SetBytes32(b[5*32 : 6*32])
+	return hf, nil
+}
 
 // ParseWord decodes a single uint256 answer.
 func ParseWord(b []byte) (uint256.Int, error) {

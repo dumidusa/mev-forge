@@ -43,6 +43,7 @@ type Syncer struct {
 	Configurator string // read from the provider by LoadConfigurator
 	Stats        Stats
 	Touched      []aave.Addr // accounts re-read by recent blocks (newest last, capped)
+	BlockTouched []aave.Addr // accounts the last ApplyBlock re-read (the detector re-checks only these between price moves)
 
 	dirty      map[aave.Addr]bool // re-read failed: try again on the next block
 	needReload bool
@@ -364,6 +365,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 		return fmt.Errorf("logs of block %d: %w", h.Number, err)
 	}
 	y.S.BeginBlock(h.Number)
+	y.BlockTouched = y.BlockTouched[:0]
 	pool, provider, conf := strings.ToLower(y.Pool), strings.ToLower(y.Provider), strings.ToLower(y.Configurator)
 	touched := map[aave.Addr]bool{}
 	reload := false
@@ -437,6 +439,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 				}
 			}
 			y.Stats.Reread += len(list)
+			y.BlockTouched = append(y.BlockTouched, list...)
 			y.Touched = append(y.Touched, list...)
 			if len(y.Touched) > maxTouched {
 				y.Touched = y.Touched[len(y.Touched)-maxTouched:]

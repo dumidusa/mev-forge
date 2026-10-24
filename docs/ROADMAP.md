@@ -5,23 +5,34 @@ Every step = **write → run → look at the output together → next**. Rules: 
 All research scripts in one go: **`make research`** (or `make research-quick`) → attach the one log file from `results/_runs/`.
 
 ```text
-Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4 ⬜ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
+Phase 0 ✅ ─► Week 1 ✅ ─► Week 2 ✅ ─► Week 3 ✅ ─► Week 4 ✅ ─► Week 5 ⬜ ─► Week 6+ ⬜ ─► HyperEVM ⬜ ─► ETH arb ⬜ ─► Scale ⬜ ─► Modules ⛔
    doctor     positions    detect live   fork dry-run  contract     exec + safety  live tiny $   chain #2     strategy #2  more chains  NFT, Solana
                                 ▲
-        Research R1–R9 run next to the weeks (they decide WHAT to build)
+        Research R1–R10 run next to the weeks (they decide WHAT to build)
 ```
+
+## ⚡ PRIORITY (decided 2026-10-20): the validity-tx fast path
+Why: Base changed the same-block race on **2026-09-30** (validity txs, R5). Early bots take the share before it
+becomes a crowded per-gas fee auction → **build speed is the edge now**. Order of work until Week 6:
+
+```text
+W1.4 + W2 live proof (your runs) ─► W3.1–3.3 + W3.5 fork (Morpho only) ─► W4.1–4.4 + W4.7 contract (Morpho only, gas-optimised)
+   ─► W5.1b validity sender (Sepolia first) + W5.2 bid + W5.3/W5.4 safety ─► W6 live tiny $
+later (not on the fast path): W4.5 Aave flash-loan path · Aave local exact math · W5.5/W5.6 beyond the minimum · Week 2 polish
+```
+Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs a top-3 share on Base **and** R9/R10 positive.
 
 ---
 
 ## Phase 0 — ready to build ✅
 `liqbot doctor` passes: keys, RPC, contracts, topics, latency baseline. Details: `docs/PHASE0.md`.
 
-## Week 1 — bot core 🟡
+## Week 1 — bot core ✅
 **Goal:** follow Base blocks, keep every borrower position exact.
 - [x] W1.1 follow heads (websocket + poll), reorg undo — `internal/chain`
 - [x] W1.2 Morpho positions: discover → snapshot → follow → drift proof — `liqbot positions`
 - [x] W1.3 **Aave V3 positions** on Base (same 4 steps; scaled balances × index) — PR #4
-- [ ] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit)
+- [x] W1.4 stage timestamps in logs from now on: `seen`, `decided` (+ p50/p95 printed at exit) · ✅ proven 2026-10-21 (detect report: stages p50/p95)
 
 **Done when:** `liqbot positions` follows Morpho + Aave for 1 hour with 0 drift mismatches.
 
@@ -32,59 +43,88 @@ Phase 0 ✅ ─► Week 1 🟡 ─► Week 2 ⬜ ─► Week 3 ⬜ ─► Week 4
 | R2 | For top Base markets: **OEV auction (SVR)?** **oracle push or pull?** | ✅ all Chainlink PUSH, no SVR; JitoSOL custom | `results/08-market-checks/` |
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
-| R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | ⬜ | `docs/BASE_ORDERING.md` (official docs only) |
-| R6 | **P(win) vs priority fee** from winners' txs (bid model) + **do winners batch many liquidations in ONE tx during waves?** (yes → batch liquidate in W4, no → drop) | ⬜ | from deep_liqs.csv |
+| R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | 🟡 research done: **validity txs** (Base Cobalt, 2026-09-30) let a liquidation wait inside the sequencer and land right after the price update; tools built, your runs pending | `docs/BASE_ORDERING.md` · `results/11-same-block/` |
+| R6 | **P(win) vs priority fee** from winners' txs (bid model) — ⚡ urgent: bids **after 2026-09-30** decide real profit | ⬜ | from deep_liqs.csv (`deep_recent/`) |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
-| R9 | **UniswapX fills** (Base, Arbitrum): fills/day, filler shares, open-phase share (after RFQ exclusivity), long-tail share, would our route beat the winner? → PRIORITY rule decides (leader > 80% = no extra work) | ❌ Arbitrum: 130 fills/day, leader 80.8% → not a strategy (Base: optional re-check) | `results/10-uniswapx/` |
+| R9 | **Base DEX arb with validity txs** (backrun only): study 06 said ❌ because spam ate profit (gas = 29% of gross); a validity tx that loses costs $0 → does the arb pie become worth it? | ⬜ | `results/12-arb-validity/` |
+| R10 | **CEX–DEX arbitrage on Base** (price gap Coinbase/Binance vs Base DEXes): how big is the pie, who takes it, capital needed? measure only, no money | ⬜ | `results/13-cex-dex/` |
+| R2b | **SVR share**: winners' txs that write the price themselves (SecondaryRoundIdUpdated before Liquidate) → % of GROSS $ by month / market. If big: validity-tx edge only on non-SVR feeds + interest-driven liqs; study joining the SVR auction | ✅ 300 biggest: Oct 88% SVR (WETH 99.6%, cbXRP 65%) · ⏳ all markets (Stage 1) | `results/23-svr/` |
+| R20 | **the Chainlink SVR auction on Base**: Atlas (FastLane) `0x583dcFef…` = winners' tx target (EXACT); **permissionless**, bond ~0.1 ETH, Go SDK (Chainlink docs). Bids are on-chain (Atlas SolverTxResult) → measure bid/bonus + solvers | ✅ bid ≈ 99% of bonus (median) → ❌ not worth it | `results/24-svr-auction/` |
+| R11 | **crash-day study**: the 3–5 biggest crash days of 12 months, per EVM chain: GROSS pie, winners' delay + fees/bribes, number of bots → which chains are worth adding | ⬜ | `results/14-crash-days/` |
+| R12 | **scheduled liquidations**: timelocked LLTV / liquidation-threshold cuts (Aave governance, Morpho curators) → positions liquidatable at a block known days ahead | ⬜ | `results/15-scheduled/` |
+| R13 | **time-decay oracles** (Pendle PT markets on Morpho): exact liquidation second from the oracle formula + interest (`LiquidatableAt`) | ⬜ | `results/16-pt-decay/` |
+| R14 | **Liquity-style redemption arbitrage** (Felix on HyperEVM, L2 forks): stable < $1 → flash loan, redeem | ⬜ | `results/17-redemptions/` |
+| R15 | **long-tail forks**: Aave / Compound forks nobody integrates, ranked by liquidation volume | ⬜ | `results/18-long-tail/` |
+| R16 | **Dutch-auction liquidations** (Euler V2, Ajna, Sky clipper): winners' timing vs the best second | ⬜ | `results/19-auctions/` |
+| R17 | **cross-chain borrowers**: same wallet on several chains, one liquidated → the others near | ⬜ | `results/20-cross-chain/` |
+| R18 | **bundled dust**: many unprofitable "stuck" positions in one tx, one gas cost | ⬜ | `results/21-dust/` |
+| R19 | **AI rule-watcher**: weekly agent reads governance forums, timelock queues, new markets/oracles → alert + adapter draft (extends W2.7) | ⬜ | `results/22-rule-watch/` |
+
+New ideas go through **docs/IDEAS.md** (card → score → research → gate → module) before they get an R-number.
 
 **After R1 (done 2026-10-19):** focus cbXRP, SOL, WETH (Morpho). cbLTC / cbDOGE are included too (same adapter, ~$0 extra
 work) with a strict per-liquidation net check — selling everything blindly there loses money (cbLTC −$42k/30d). "hold" looked good only because of one crash + rebound → R4 decides, not R1.
 
-## Week 2 — detect liquidatable positions live (log only, no tx) 🟡
+## Week 2 — detect liquidatable positions live (log only, no tx) ✅ (W2.5/W2.6 live events → W5.7 dry-run)
 **Goal:** know within milliseconds that a position became liquidatable, and what it is worth NET.
-- [ ] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`)
-- [ ] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan)
-- [ ] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)}
-- [ ] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors
-- [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd)
-- [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner?
-- [ ] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk)
+- [x] W2.1 **oracle tracker**: AnswerUpdated (+ pull-oracle feeds if R2 finds them) → price per market in memory — `liqbot oracles` (`internal/oracle`, `oraclesync`) · code ✅, live proof: 30 min with drift 0 · ✅ LIVE PROOF 2026-10-21: 0 / 57,491 prices wrong in 60 min (incl. SVR fixes)
+- [x] W2.2 **sorted liquidation-price index** per market → on a price update, check only the nearby range (no full scan) — `internal/liq/index.go`: sorted by borrowShares/collateral (interest never re-sorts it) · code ✅ · ✅ live 2026-10-21
+- [x] W2.3 **detector**: health < 1 → log {market, borrower, max seize, gross bonus, net (best size from R1 logic)} — `liqbot detect` · Morpho math EXACT (`protocols/morpho/liquidate.go`), NET = R1 quotes in Go (`internal/dexquote`) · code ✅, live run pending · ✅ live 2026-10-21 (Morpho 188 / Aave 337 flags, positions 0 / 16,900 drift)
+- [x] W2.4 **two-stage check**: float pre-filter → exact uint256 on survivors — random test: two-stage == full scan; bench 0.23 ms/block for 60k borrowers (OBSERVED, offline) · code ✅ · ✅
+- [ ] W2.5 **new-market watcher**: CreateMarket → log/alert volatile collateral + LLTV (be ready before the crowd) — MARKET alert + oracle tracked from that block · code ✅
+- [ ] W2.6 compare our log with real Liquidate events: did we see each one? how many ms before/after the winner? — every Morpho Liquidate / Aave LiquidationCall → SEEN / SAME-BLOCK / MISSED / UNEXPLAINED + lead in blocks and ms · code ✅, needs live liquidations
+- [x] W2.7 **rule-change alerts**: a market's oracle address / LLTV / curator changes, new OEV-style oracle → alert (single-chain risk) — Chainlink aggregator change, oracle starts reverting, Aave price source / risk config / eMode, Morpho new LLTV / IRM · code ✅ (Morpho market params are immutable; MetaMorpho curators do not change liquidation rules → not watched) · ✅ fired live 2026-10-21 (SVR transmitSecondary alert)
+
+Known limits (fix later, written down so we don't forget):
+- Aave stage 2: local exact HF (`internal/liq/aave_exact.go`, 2 rounding variants) **only if** the startup self-test matches `getUserAccountData` for every sampled user, re-proven every drift tick; else the eth_call (B6 ✅ code, live proof pending).
+- Morpho interest: exact AdaptiveCurveIrm (`protocols/morpho/irm.go`) for IRMs proven at start (our rate == `borrowRateView` for all their markets), `rateAtTarget` followed by `BorrowRateUpdate`, re-proven every drift tick; other IRMs: last borrow rate refreshed each minute (ESTIMATED) (3c ✅ code, live proof pending).
+- Not done on purpose (measure first): C1 snapshot on disk (restart = minutes; a state bug there is silent) · C2 push logs over WS (needed before Denim 200 ms blocks; first measure the `apply` stage in `detect`) · C4 poll only oracles near a liquidation (one multicall per block today; small gain).
+- **SAME-BLOCK risk** (study 02: 61% cbXRP / 90% WETH of big liqs, OBSERVED): block-by-block data is too late for those → answer = **validity txs** (R5, `docs/BASE_ORDERING.md`); W2.6 + `liqbot flashwatch` + `tools/sameblock_study.py` measure how much.
 
 **Done when:** for 1 week, every real liquidation on our markets was in our log first (or we know why not), with timing.
 
-## Week 3 — dry-run on a fork ⬜
+## Week 3 — dry-run on a fork ✅
 **Goal:** prove the full money path without sending real txs.
-- [ ] W3.1 fork Base at a real past liquidation block (anvil)
-- [ ] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth**
-- [ ] W3.3 replay ≥ 20 past liquidations: our net vs the winner's
-- [ ] W3.4 measure: oracle update → decision → tx built (target p95 in ms)
+- [x] W3.1 fork Base at a real past liquidation block (anvil) — ✅ done with Foundry forks (ReplayMorpho.t.sol), no anvil needed
+- [x] W3.2 simulate liquidate + collateral sale; pick the **best size vs DEX depth** — ✅ 2026-10-21: routes × 100/50/25 %; the 2 big cbXRP cases (148k/127k) win at 50 % (88 % / 81 % kept)
+- [x] W3.3 replay past liquidations: our net vs the winner's — `contracts/test/ReplayMorpho.t.sol` (2026-10-21): 14/14 replayed (2026-10-21, with W3.2 sizes), repaid == winner's 12/12 full-size (EXACT), NET after DEX $35,833 of $40,272 GROSS = 88 % (before gas)
+- [x] W3.4 measure: oracle update → decision → tx built (target p95 in ms) — ✅ calldata build < 1 ms (internal/liqtx, 0.16 µs) · seen→decided p50 442 ms, p95 3.9 s at HOME (Alchemy free tier 429s + RTT) → re-measure on the server (W6)
+- [x] W3.5 **validity-tx replay**: on the fork, apply the real Chainlink update tx, then our pre-built liquidation right after it (= what the sequencer does when our predicate matches) → net vs the winner — ✅ 2026-10-21 (`ValidityReplay.t.sol`): 32/32 liquidatable right after the update, 0 before it, 32/32 replayed with profit, repaid == winner's 31/32; NET after DEX $61,786 of $76,925 GROSS = 80 % (before gas + validity fee; Sept cbXRP push updates). Winners often 1 tx after the update → timing ties, the per-gas fee decides (W5.2)
 
 **Done when:** ≥ 20 replays match within rounding, latency p95 written in results.
 
-## Week 4 — contract (Foundry) ⬜   (learn order: DEFI_CONTRACT_GUIDELINES §12)
-- [ ] W4.1 Foundry project + fork test that reads a Morpho position
-- [ ] W4.2 `liquidateMorpho` with callback (no flash loan needed)
-- [ ] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail**
-- [ ] W4.4 swap + `minProfit` + `deadline` + fuzz tests
-- [ ] W4.5 Aave path with flash loan
-- [ ] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review
+## Week 4 — contract (Foundry) ✅ (W4.5 Aave fork, W4.7 batch → Week 5)   (learn order: DEFI_CONTRACT_GUIDELINES §12)
+- [x] W4.1 Foundry project + fork test that reads a Morpho position — `contracts/` (`test/ReadMorpho.t.sol`: getters == raw storage slots of market, params, position) · code ✅, fork run pending (needs your key) · ✅ fork run 2026-10-21: 4/4 pass
+- [x] W4.2 `liquidateMorpho` with callback (no flash loan needed) — `src/Liquidator.sol` · offline tests ✅ · fork replay of real liquidations (`test/ReplayMorpho.t.sol` + `tools/w4_replay_cases.py`) pending
+- [x] W4.3 onlyBot / onlyOwner + callback lock + **attack tests that must fail** — transient `stage` lock, 9 attack tests ✅ · ✅
+- [x] W4.4 swap + `minProfit` + `deadline` + fuzz tests — direct CL pool (Uniswap V3 / Slipstream) + Aerodrome V2 hops; profit fuzz ✅; "saved profit is never spent" test ✅ · ✅
+- [ ] W4.7 (measured 575–709k cold single liq; winners amortize via batches → batch liquidation later) **gas-optimised** liquidation path (gas used = bid edge in the validity-tx fee auction, R5 §5) + cheap revert when healthy · target ≤ ~196k gas = the real winner seen by `detect` 2026-10-20 (OBSERVED, 1 tx) · 2026-10-21 replay: ours 580–810k per single liq vs winners 688k–7.0M single/double-liq txs, 235k only when 11 liqs share one tx (OBSERVED) → batch liquidation is the lever, not micro-tuning
+- [ ] W4.5 Aave path with flash loan — Morpho flashLoan (fee 0) → liquidationCall → sell; offline tests ✅ (close factor case) · fork test later (Aave Base = SVR auction, not the fast path)
+- [x] W4.6 Slither, coverage ≥ 90%, gas report, fresh-eyes review — coverage 100% ✅ · Slither triaged ✅ · fresh-eyes review ✅ (1 critical + 2 high found and fixed, contracts/README.md) · real gas: fork replay · ✅
 
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
 
 ## Week 5 — executor + safety ⬜
 - [ ] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints
-- [ ] W5.2 bid rule from R5/R6 (priority fee), L1 data fee in profit math
+- [ ] W5.1b **validity-tx sender** (`internal/validity`): pre-signed liquidation per near position, 4 predicates, wallet pool (one waiting tx per nonce lane), re-send loop (≤ 60 s, every AnswerUpdated); end-to-end on **Base Sepolia** first
+- [ ] W5.2 bid rule from R5/R6 (priority fee **per gas** among waiting validity txs, measured after 2026-09-30), L1 data fee in profit math
 - [ ] W5.3 limits: max size, max gas/day, max loss/day; **kill switch** (N reverts in a row)
 - [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
 - [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
 - [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
+- [ ] W5.0 **strategy decision first** (docs/STRATEGY.md): sprint 1 ✅ (M1 ≈ $8–10k NET) · **sprint 2 before Week 5** (I4 pull oracles, I2+I5 protocols/chains, M3, M4, I1 intents, M5) → pick the modules this week builds for
+- [ ] W5.0b **strategy plug-in interface** (Detect → Simulate → Build), each module OFF by default, own cap / kill switch / P&L
+- [ ] W5.1c 🔴 **Flashblocks inside `detect`** (flashwatch is separate today): 61–90 % of big liqs are won IN the update's block
+- [ ] W5.1d **route search in Go** (today only the fork test picks the route; the live tx is built with an empty route)
+- [ ] W5.1e **batch liquidation** (W4.7): many borrowers, one tx, one sale — winners pay 235k gas/liq that way
+- [ ] W5.7 **dry-run on the server, 1 week** (decide + build, no send): closes W2.5 / W2.6 live events, speed p95 < 1 s (home: 3.9 s), checks the 25 unproven IRMs and the 10 % hot buffer (ASSUMED) on real data
 
 **Done when:** dry-run mode on the server for 1 week, alerts fire in tests, kill switch tested.
 
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market; every lost race → compare with winner (block, tx index, fee)
-- [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx
+- [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx = the validity tx of W5.1b (no spam, no exchange-price feed needed)
 - [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
 - [ ] W6.4 raise caps only after 2+ clean weeks
 

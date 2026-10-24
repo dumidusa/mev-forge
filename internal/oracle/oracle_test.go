@@ -43,6 +43,9 @@ func TestSelectorsAndTopic(t *testing.T) {
 		}
 	}
 	// base_morpho_deep.py T_ANSWER, used for study 02 + R2 on real Base logs
+	if TopicSecondaryRoundIdUpdated != "0x8d530b9ddc4b318d28fdd4c3a21fcfecece54c1a72a824f262985b99afef009b" { // pycryptodome 2026-10-21
+		t.Errorf("SecondaryRoundIdUpdated topic = %s", TopicSecondaryRoundIdUpdated)
+	}
 	if TopicAnswerUpdated != "0x0559884fd3a460db3073b7fc896cc77986f16e378210ded43186175bf646fc5f" {
 		t.Errorf("AnswerUpdated topic = %s", TopicAnswerUpdated)
 	}
