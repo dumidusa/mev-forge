@@ -8,7 +8,8 @@
 #   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
 #   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
 #                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
-#   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral (Stage 1 files on disk)
+#   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
+#                          (M1 / M3 / M4 study files on disk; ENVIO_API_TOKEN optional = bot activity)
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
@@ -80,6 +81,7 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   run "M1 + I4 how each liquidation was won (OEV auctions vs open, biggest 150 txs/chain)" "$PY" tools/svr_multi.py --top 150
   run "M1 + I4 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
   run "R21 interest-driven liqs + R13 hard-exit collateral" "$PY" tools/trigger_scan.py --top 100
+  run "R22 bot teardown + gaps (M1 / M3 / M4)" "$PY" tools/bot_teardown.py
   run "M4 rate arb, realized (vaults + PSMs vs DEX, ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
   run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
   run "M5 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
@@ -91,8 +93,9 @@ fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "triggers" ]; then
   run "R21 interest-driven liqs + R13 hard-exit collateral (Stage 1 files on disk)" "$PY" tools/trigger_scan.py --top 100
+  run "R22 bot teardown + gaps: how the top bots win + where they are not (M1 / M3 / M4)" "$PY" tools/bot_teardown.py
   say ""
-  say "Report:  results/30-triggers/report.txt"
+  say "Reports:  results/30-triggers/report.txt · results/31-teardown/report.txt"
   ok=0
 fi
 

@@ -50,6 +50,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | R18 | bundled dust | – | 3 research | ⬜ |
 | R19 | AI rule-watcher | – | 3 research | ⬜ |
 | R21 | interest-driven liquidations (no oracle move → no SVR auction) | 8 | 3 research | ⬜ `make research-triggers` |
+| R22 | bot teardown + gaps (how top bots win, where they are not) for M1 / M3 / M4 | – | 3 research | ⬜ `make research-triggers` (`tools/bot_teardown.py`) |
 | F1 | vault ↔ DEX arb (wstETH, sDAI/sUSDS, ERC-4626) | 7 | 2 scored | queue after proofs |
 | F2 | stablecoin depeg arb (flash-mint, PSM / redeem) | 7 | 2 scored | queue after proofs |
 | F3 | crvUSD LLAMMA band arb | 6 | 2 scored | queue |
