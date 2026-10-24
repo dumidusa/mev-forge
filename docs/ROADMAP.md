@@ -60,6 +60,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R17 | **cross-chain borrowers**: same wallet on several chains, one liquidated → the others near | ⬜ | `results/20-cross-chain/` |
 | R18 | **bundled dust**: many unprofitable "stuck" positions in one tx, one gas cost | ⬜ | `results/21-dust/` |
 | R19 | **AI rule-watcher**: weekly agent reads governance forums, timelock queues, new markets/oracles → alert + adapter draft (extends W2.7) | ⬜ | `results/22-rule-watch/` |
+| R21 | **interest-driven liquidations**: share of liquidation $ with NO oracle move (window + block) → no SVR auction, block computable ahead; + R13 part A: PT / ERC-4626 collateral pie, bots, leader | ⬜ `make research-triggers` | `results/30-triggers/` |
 
 New ideas go through **docs/IDEAS.md** (card → score → research → gate → module) before they get an R-number.
 

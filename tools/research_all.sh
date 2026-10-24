@@ -8,6 +8,7 @@
 #   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
 #   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
 #                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
+#   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral (Stage 1 files on disk)
 #
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
@@ -38,7 +39,7 @@ run() {   # run <name> <command...>
 skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
-KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ]; } && KEYS="ALCHEMY_KEY"
+KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ]; } && KEYS="ALCHEMY_KEY"
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
@@ -78,12 +79,20 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   fi
   run "M1 + I4 how each liquidation was won (OEV auctions vs open, biggest 150 txs/chain)" "$PY" tools/svr_multi.py --top 150
   run "M1 + I4 strategy report + niches R15 R17 R18" "$PY" tools/strategy_report.py
+  run "R21 interest-driven liqs + R13 hard-exit collateral" "$PY" tools/trigger_scan.py --top 100
   run "M4 rate arb, realized (vaults + PSMs vs DEX, ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
   run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
   run "M5 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
   run "M3 L2 arb, Base, 1 day (spam vs winning-tx cost)" "$PY" tools/l2_arb_scan.py --chains base --days 1 --out-dir results/25-strategies/l2-arb --reuse-last
   say ""
   say "Reports:  results/25-strategies/strategy_report.txt · svr_multi.txt · chain_probe.txt · l2-arb/ · results/26-rate-arb/report.txt · results/27-intents/report.txt · results/28-cexdex/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "triggers" ]; then
+  run "R21 interest-driven liqs + R13 hard-exit collateral (Stage 1 files on disk)" "$PY" tools/trigger_scan.py --top 100
+  say ""
+  say "Report:  results/30-triggers/report.txt"
   ok=0
 fi
 
