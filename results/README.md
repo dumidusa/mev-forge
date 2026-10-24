@@ -15,6 +15,7 @@ Numbers are per 30 days unless written otherwise.
 | 10 | [Detect live](10-detect-live/) | W2: does our bot see each real liquidation first? | ⏳ waiting for the first live run | — |
 | 11 | [Same-block race](11-same-block/) | R5: most big liqs are won in the price update's own block — how, and how do we compete? | Base **validity txs** (live 2026-09-30) = wait inside the sequencer, land right after the update; it becomes a priority-fee auction. Tools built, data runs pending | 🟡 design ✅, measure next |
 | 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | **All 7 Chainlink markets = PUSH** (0 SVR updates, 0% same-tx liqs); JitoSOL custom oracle | ✅ speed race, plan holds |
+| 26 | [UniswapX fills](26-uniswapx/) | I1: room for a new UniswapX filler? (Arbitrum, 1 day) | **130 fills/day**, one filler **80.8%**, 5 others share the rest. Realistic for you **< $500 NET** | ❌ not a strategy |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
 
 ## Where we are
