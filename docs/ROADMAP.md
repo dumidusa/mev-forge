@@ -62,7 +62,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R19 | **AI rule-watcher**: weekly agent reads governance forums, timelock queues, new markets/oracles → alert + adapter draft (extends W2.7) | ⬜ | `results/22-rule-watch/` |
 | R21 | **interest-driven liquidations**: share of liquidation $ with NO oracle move (window + block) → no SVR auction, block computable ahead; + R13 part A: PT / ERC-4626 collateral pie, bots, leader | ⬜ `make research-triggers` | `results/30-triggers/` |
 | R22 | **bot teardown + gaps** for M1 / M3 / M4: top bots' contracts (flash callbacks, size, proxy), gas, block position, fee rank, route, auction share, competitors; G1 blocks a liquidatable position stayed open (exact state checks), G2 arb lag, niches where the top bots are absent | ✅ 2026-10-25 run (G2 fixed, rerun in `make research-exit`) | `results/31-teardown/` |
-| R23 | **exit check** of the gap markets (R22 G1 slow + worth it, niches, PT / ERC-4626 collateral): ERC-4626 `redeem` simulated from the holder (Morpho / aToken), Uniswap V3 direct + 2-hop, KyberSwap → ✅ in-tx exit (no capital) or ❌ needs capital | ⬜ `make research-exit` | `results/32-exit/` |
+| R23 | **exit check** of the gap markets (R22 G1 slow + worth it, niches, PT / ERC-4626 collateral): ERC-4626 `redeem` simulated from the holder (Morpho / aToken), Uniswap V3 direct + 2-hop, KyberSwap → ✅ in-tx exit (no capital) or ❌ needs capital | ✅ 2026-10-26: gaps need capital (C1 parked); HyperEVM re-check after the Kyber fix | `results/32-exit/` |
 
 New ideas go through **docs/IDEAS.md** (card → score → research → gate → module) before they get an R-number.
 

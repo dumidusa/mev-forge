@@ -225,21 +225,33 @@ def uni_quote(ch, chain, tin, tout, amount):
 
 
 def kyber_quote(chain, tin, tout, amount, state):
-    """KyberSwap aggregator amountOut (raw) or None. Switched off for the run after 3 failures."""
+    """KyberSwap aggregator amountOut (raw) or None.
+    HTTP 4xx = no route for this pair (normal for thin tokens), 429 / 5xx = wait + retry; only 5 NETWORK failures
+    in a row switch it off (2026-10-26 run: 3 'no route' answers switched it off -> HyperEVM all 'no exit')."""
     slug = KYBER.get(chain)
-    if not slug or not amount or state["fails"] >= 3:
+    if not slug or not amount or state["fails"] >= 5:
         return None
     url = f"{KYBER_URL}/{slug}/api/v1/routes?" + urllib.parse.urlencode(dict(tokenIn=tin, tokenOut=tout, amountIn=str(amount)))
-    try:
-        req = urllib.request.Request(url, headers={"x-client-id": "mev-forge", "User-Agent": "mev-forge/1.0"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            d = json.load(r)
-        out = ((d.get("data") or {}).get("routeSummary") or {}).get("amountOut")
-        time.sleep(0.4)   # public API: be gentle
-        return int(out) if out else None
-    except Exception:
-        state["fails"] += 1
-        return None
+    req = urllib.request.Request(url, headers={"x-client-id": "mev-forge", "User-Agent": "mev-forge/1.0"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                d = json.load(r)
+            state["fails"] = 0
+            state["ok"] = state.get("ok", 0) + 1
+            time.sleep(0.4)   # public API: be gentle
+            out = ((d.get("data") or {}).get("routeSummary") or {}).get("amountOut")
+            return int(out) if out else None
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                time.sleep(2 * (attempt + 1))
+                continue
+            state["no_route"] = state.get("no_route", 0) + 1   # 4xx: no route / unsupported token
+            return None
+        except Exception:
+            time.sleep(2 * (attempt + 1))
+    state["fails"] += 1
+    return None
 
 
 def llama_prices(chain, tokens):
@@ -340,6 +352,7 @@ def main():
     ap.add_argument("--bots", default="results/31-teardown/bots.csv")
     ap.add_argument("--min-usd", type=float, default=500, help="NICHE / HARD markets >= this GROSS $/30d")
     ap.add_argument("--max-markets", type=int, default=40)
+    ap.add_argument("--only-sources", default="", help="e.g. GAP,HARD: check only markets from these sources")
     ap.add_argument("--rps", type=float, default=10)
     ap.add_argument("--out-dir", default=OUT_DIR)
     a = ap.parse_args()
@@ -377,7 +390,9 @@ def main():
             w = word0(call(chs[k[0]], k[3], SEL_ASSET))
             if w and 0 < w < 2 ** 160:
                 picked[k].add("HARD")
-    todo = sorted(picked, key=lambda k: -sum(r["bonus_usd"] for r in groups[k]))[: a.max_markets]
+    want = {x.strip().upper() for x in a.only_sources.split(",") if x.strip()}
+    todo = sorted((k for k in picked if not want or picked[k] & want),
+                  key=lambda k: -sum(r["bonus_usd"] for r in groups[k]))[: a.max_markets]
     say(f"R23: {len(rows)} liquidations on {', '.join(chains)} -> {len(picked)} markets "
         f"(GAP {sum('GAP' in v for v in picked.values())}, NICHE {sum('NICHE' in v for v in picked.values())}, "
         f"HARD {sum('HARD' in v for v in picked.values())}); checking the top {len(todo)} by $")
@@ -398,7 +413,8 @@ def main():
         r["kept30"] = kept(st["gross30"], st["seized30"], b) if b is not None and b <= THIN_DISC else None   # no exit = none kept
         results.append(r)
         say(f"  {i + 1}/{len(todo)} {c} {r['pair']}: {r['verdict']}")
-    if kyber_state["fails"] >= 3:
+    say(f"  KyberSwap: {kyber_state.get('ok', 0)} quotes, {kyber_state.get('no_route', 0)} 'no route' answers")
+    if kyber_state["fails"] >= 5:
         say("  ⚠ KyberSwap aggregator unreachable -> Uniswap V3 direct pools + redeem only (exits may be UNDER-found)")
     L = [f"R23 EXIT CHECK  {time.strftime('%Y-%m-%d %H:%M')}  (today's state; sizes = median seized of each market)",
          "can the seized collateral become the debt token INSIDE the tx? (no capital = it must)", "",
