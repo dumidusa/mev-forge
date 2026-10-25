@@ -303,6 +303,9 @@ def check_market(ch, chain, key, st, px, holders, kyber_state, decimals):
         res["redeem"] = "no size (no price)"
         return res
     res["size"] = size
+    if tok_c == tok_d:   # collateral = debt token (e-mode / same-asset market): the seized tokens repay the debt as is
+        res["paths"]["same token"], res["best"], res["best_path"] = 0.0, 0.0, "same token"
+        return res
     usd_in = usd(tok_c, size) or (size * st["usd_per_raw"] if st["usd_per_raw"] and protocol in ("morpho", "aave") else None)
     res["usd_in"] = usd_in
     a = word0(call(ch, tok_c, SEL_ASSET))
