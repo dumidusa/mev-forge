@@ -54,6 +54,43 @@ def row(chain="ethereum", bot="0xa", tx="0x1", bonus=10.0, seized="100", seized_
                 bonus_usd=bonus, seized=seized, seized_usd=seized_usd, ts=ts)
 
 
+class TestKyber(unittest.TestCase):
+    """4xx = 'no route' (not a failure); network errors count; 5 in a row switch it off. Network mocked."""
+
+    def run_with(self, exc_or_body):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        def fake(req, timeout=0):
+            if isinstance(exc_or_body, Exception):
+                raise exc_or_body
+            return io.BytesIO(exc_or_body)
+        st = dict(fails=0)
+        with mock.patch.object(ex.urllib.request, "urlopen", fake), mock.patch.object(ex.time, "sleep", lambda s: None):
+            out = ex.kyber_quote("base", "0xa", "0xb", 10, st)
+        return out, st, urllib.error
+
+    def test_no_route_is_not_a_failure(self):
+        import urllib.error
+        out, st, _ = self.run_with(urllib.error.HTTPError("u", 400, "no route", {}, None))
+        self.assertIsNone(out)
+        self.assertEqual((st["fails"], st["no_route"]), (0, 1))
+
+    def test_network_failure_counts(self):
+        import urllib.error
+        out, st, _ = self.run_with(urllib.error.URLError("down"))
+        self.assertIsNone(out)
+        self.assertEqual(st["fails"], 1)
+
+    def test_quote(self):
+        out, st, _ = self.run_with(b'{"code":0,"data":{"routeSummary":{"amountOut":"12345"}}}')
+        self.assertEqual((out, st["fails"], st["ok"]), (12345, 0, 1))
+
+    def test_switched_off(self):
+        self.assertIsNone(ex.kyber_quote("base", "0xa", "0xb", 10, dict(fails=5)))
+
+
 class TestPath(unittest.TestCase):
     def test_path(self):
         a, b, c = "0x" + "aa" * 20, "0x" + "bb" * 20, "0x" + "cc" * 20

@@ -28,4 +28,13 @@ Chainlink SVR update (`SecondaryRoundIdUpdated`) **inside their own tx** = aucti
 
 **OUTPUT:** `report.txt` · `bots.csv` · `txs.csv` · `contracts.csv` · `gaps_m1.csv` · `gaps_arb.csv`
 
-**RESULT:** ⏳ waiting for the run.
+**RESULT (2026-10-25 run + G2 re-run 2026-10-26, OBSERVED):**
+
+| Strategy | How the top bots win | Gap? |
+|---|---|---|
+| M1 Base | 4 of 5 top bots = **SVR auction winners** (update inside their own tx), batch 69–88 %, **278–474k gas/liq** (ours 575–709k single → W4.7 + W5.1e batching). The one public winner (`0x8cc0…`, $22.7k/30d) uses 36 EOAs and only 0.0018 gwei priority fee | none (91 % taken in the same block) |
+| M1 Avalanche | 1 tx after the price update (backrun), 1.1–2.3M gas (we are cheaper), 5–8 rivals per block, many revert | none (slow ones = dust) |
+| M1 Ethereum | leader 48 %: top of block (bundle), holds the collateral | slow + worth it $58k = hard-exit collateral (sNUSD, PT-reUSD) |
+| M1 HyperEVM | leader 34 %: 1.5 KB contract, 47 EOAs, **holds the collateral** (no swap) | 67 % open > 50 blocks; AVLT/USD₮0 $62.6k open > 1 day (3 bots) → exit check R23 |
+| M3 Base | **94 % are backruns in the same block** (top bots 100 %) → validity tx right after the trigger swap = the game; one bot sends 53k txs/day | none (stale pools ≈ $0) |
+| M4 Ethereum | leader 29 % at the top of the block, gas ≈ its profit; only 39 % backruns, **43 of 174 sampled arbs open ≥ 3 blocks ($47.9k in the sample)** → less of a speed race | yes: slow rate gaps (LitePSM, sUSDS, scrvUSD, sfrxETH); builder payments still unknown |

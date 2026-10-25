@@ -58,6 +58,10 @@ CLAUDE.md
 │     SPRINT 1 ✅ (results/25, 2026-10-22): M1 multi-chain liquidations ≈ $8–10k NET/month for us (ESTIMATED)
 │        Base ~4.8k (SVR 74%) · HyperEVM ~2.4k · Avalanche ~1.2k · ETH Aave <1.1k (SVR 92%, bundle style)
 │        ETH Morpho ~0 dependable (one event, leader 83%) · bribes = lower bound (no traces on Alchemy free)
+│     R21–R23 ✅ (results/30–32, 2026-10-26): Base liqs = SVR auction (76 %), winners batch (278–474k gas/liq)
+│        HyperEVM 53 % + ETH 5 % interest-driven; real gaps = hard-exit collateral (PT-reUSD, AVLT, sNUSD) open
+│        for days → NO in-tx exit (redeem cooldown / no route) → capital strategy C1, parked
+│        M3 Base = 94 % same-block backruns (validity tx game) · M4 ETH: 25 % of arbs stay open ≥ 3 blocks
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

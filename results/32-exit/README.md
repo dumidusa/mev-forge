@@ -14,4 +14,14 @@ Smoke test 2026-10-25 (Ethereum, today's state): sUSDS redeem from Morpho ✅ (0
 sUSDe redeem reverts `0xf50a3b52` (cooldown on) ✅ detected · WETH 5 → 11,745 USDC = DefiLlama price ✅.
 Limit: on-chain quotes = Uniswap V3 only; Curve / Balancer / Pendle routes come from KyberSwap (needs network).
 
-**RESULT:** ⏳ waiting for the run.
+**RESULT (2026-10-26 run, 40 markets, OBSERVED amounts / ESTIMATED $, GROSS all bots):**
+
+| Group | Markets | $/30d | Verdict |
+|---|---|---|---|
+| The real GAPS (open for hours / days) | PT-reUSD (USDC + USDT), AVLT (HyperEVM + ETH), sNUSD, stakedao-FrxMsUSD, apyUSD, kHYPE, PT-cUSD / PT-stcUSD | ≈ $355k, of which PT-reUSD/USDC = **$285k (one event, leader 97 %)** | ❌ **no in-tx exit**: redeem reverts (AVLT `0x08c379a0`, sNUSD `0xf3a60511` = cooldown / queue), aggregator 50–100 % loss or no route → these gaps exist BECAUSE the exit needs capital + time |
+| NICHE markets the top bots skip | ETH Aave WETH/WBTC/AAVE · Compound V2 BAT · Base Moonwell | kept ≈ $80k all bots | ✅ in-tx exit (liquid), but many bots (up to 36) and tiny medians ($0–$20) → ordinary small markets, not a hidden edge; ETH Aave is mostly SVR bundles (sprint 1) |
+| HyperEVM | AVLT, kHYPE, WHYPE, UBTC, wstHYPE | — | ⚠️ **not reliable**: KyberSwap was switched off after 3 "no route" answers (bug, fixed) and HyperEVM has no Uniswap V3 quoter → re-check `python3 tools/exit_check.py --chains hyperevm` |
+
+**Verdict:** the gaps are a **capital strategy** (seize → hold → redeem after the cooldown / PT maturity), not a
+no-capital module. RULE 4: capital → only if ≥ $2k/month for us; the steady part (without the one PT-reUSD event)
+≈ $70k/30d all bots with leaders 50–100 % → park as **C1 "hold-and-redeem"** until M1 earns capital.
