@@ -54,6 +54,15 @@ def row(chain="ethereum", bot="0xa", tx="0x1", bonus=10.0, seized="100", seized_
                 bonus_usd=bonus, seized=seized, seized_usd=seized_usd, ts=ts)
 
 
+class TestSameToken(unittest.TestCase):
+    def test_same_token_needs_no_sale(self):
+        st = dict(seized_med=10 ** 18, seized_usd_med=40.0, usd_per_raw=4e-17)
+        key = ("hyperevm", "aave", "0xpool", "0x" + "11" * 20, "0x" + "11" * 20)
+        r = ex.check_market(None, "hyperevm", key, st, {}, {}, dict(fails=0), {})   # no RPC touched
+        self.assertEqual((r["best"], r["best_path"]), (0.0, "same token"))
+        self.assertTrue(ex.verdict(r["best"]).startswith("✅"))
+
+
 class TestKyber(unittest.TestCase):
     """4xx = 'no route' (not a failure); network errors count; 5 in a row switch it off. Network mocked."""
 

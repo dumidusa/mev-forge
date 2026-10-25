@@ -20,7 +20,8 @@ Limit: on-chain quotes = Uniswap V3 only; Curve / Balancer / Pendle routes come 
 |---|---|---|---|
 | The real GAPS (open for hours / days) | PT-reUSD (USDC + USDT), AVLT (HyperEVM + ETH), sNUSD, stakedao-FrxMsUSD, apyUSD, kHYPE, PT-cUSD / PT-stcUSD | ≈ $355k, of which PT-reUSD/USDC = **$285k (one event, leader 97 %)** | ❌ **no in-tx exit**: redeem reverts (AVLT `0x08c379a0`, sNUSD `0xf3a60511` = cooldown / queue), aggregator 50–100 % loss or no route → these gaps exist BECAUSE the exit needs capital + time |
 | NICHE markets the top bots skip | ETH Aave WETH/WBTC/AAVE · Compound V2 BAT · Base Moonwell | kept ≈ $80k all bots | ✅ in-tx exit (liquid), but many bots (up to 36) and tiny medians ($0–$20) → ordinary small markets, not a hidden edge; ETH Aave is mostly SVR bundles (sprint 1) |
-| HyperEVM | AVLT, kHYPE, WHYPE, UBTC, wstHYPE | — | ⚠️ **not reliable**: KyberSwap was switched off after 3 "no route" answers (bug, fixed) and HyperEVM has no Uniswap V3 quoter → re-check `python3 tools/exit_check.py --chains hyperevm` |
+| HyperEVM (re-check 2026-10-26, Kyber fixed: 6 quotes) | AVLT/USD₮0 $22.8k | — | ❌ confirmed: redeem reverts, aggregator 100 % loss → C1 |
+| HyperEVM niches | kHYPE $2.7k (1 liq) · WHYPE/USDC $1.5k · UBTC $0.9k · wstHYPE $0.8k · WHYPE/UETH · WHLP | kept ≈ $6.9k all bots | ✅ liquid via aggregator (wstHYPE/wstHYPE = same token, no sale needed; fixed in the tool) → covered by M1 HyperEVM adapters |
 
 **Verdict:** the gaps are a **capital strategy** (seize → hold → redeem after the cooldown / PT maturity), not a
 no-capital module. RULE 4: capital → only if ≥ $2k/month for us; the steady part (without the one PT-reUSD event)
