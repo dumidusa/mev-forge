@@ -8,6 +8,7 @@
 #   make fork-proofs       fork tests only, ~5 min: W4.1 read · W3.3/W3.2 replay · W3.5 validity replay
 #   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
 #                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
+#   make research-exit     R23 exit check of the gap markets + R22 G2 arb lag again (~15 min, after research-triggers)
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
 #                          (M1 / M3 / M4 study files on disk; ENVIO_API_TOKEN optional = bot activity)
 #
@@ -40,7 +41,7 @@ run() {   # run <name> <command...>
 skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
-KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ]; } && KEYS="ALCHEMY_KEY"
+KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ]; } && KEYS="ALCHEMY_KEY"
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
@@ -91,11 +92,20 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "strategies" ]; then
   ok=0
 fi
 
+if [ "$ok" -eq 1 ] && [ "$MODE" = "exit" ]; then
+  run "R22 G2 again: arb lag (M3 Base, M4 Ethereum; 10-block log windows)" "$PY" tools/bot_teardown.py --only M3,M4 --no-part1 --out-dir results/31-teardown/g2
+  run "R23 exit check: can the gap markets' collateral be sold / redeemed inside the tx?" "$PY" tools/exit_check.py
+  say ""
+  say "Reports:  results/32-exit/report.txt · results/31-teardown/g2/report.txt"
+  ok=0
+fi
+
 if [ "$ok" -eq 1 ] && [ "$MODE" = "triggers" ]; then
   run "R21 interest-driven liqs + R13 hard-exit collateral (Stage 1 files on disk)" "$PY" tools/trigger_scan.py --top 100
   run "R22 bot teardown + gaps: how the top bots win + where they are not (M1 / M3 / M4)" "$PY" tools/bot_teardown.py
+  run "R23 exit check of the gap markets (uses R22 output)" "$PY" tools/exit_check.py
   say ""
-  say "Reports:  results/30-triggers/report.txt · results/31-teardown/report.txt"
+  say "Reports:  results/30-triggers/report.txt · results/31-teardown/report.txt · results/32-exit/report.txt"
   ok=0
 fi
 

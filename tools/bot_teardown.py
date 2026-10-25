@@ -100,6 +100,7 @@ WAD, ORACLE_SCALE, VIRTUAL_SHARES, VIRTUAL_ASSETS = 10 ** 18, 10 ** 36, 10 ** 6,
 OUR_GAS_SINGLE = (575_000, 709_000)
 M1_CHAINS = "base,hyperevm,avalanche,ethereum"
 OPEN_BUCKETS = ((0, "0 (same block)"), (1, "1"), (5, "2-5"), (50, "6-50"), (10 ** 9, "> 50"))
+LOGS_SPAN = 10   # blocks per eth_getLogs (Alchemy free tier limit)
 LAG_BUCKETS = ((0, "0 (backrun)"), (1, "1"), (5, "2-5"), (10 ** 9, "> 5"))
 
 
@@ -515,6 +516,10 @@ def tx_facts(ch, txh, known_liq, m1, morpho_borrower=None):
         fh = ch.call("eth_feeHistory", [1, m.hx(b), FEE_PCTS], retries=3) or {}
         rew = (fh.get("reward") or [[]])[0]
         rank = rank_from_pcts(mine, [m.ih(x) for x in rew]) if mine is not None and len(rew) == len(FEE_PCTS) else None
+        if rank is None and mine is not None:   # feeHistory refused (2026-10-25: Alchemy, old blocks) -> full block
+            full = ch.block(b, True) or {}
+            rank = fee_rank(mine, [prio_per_gas(t, base_fee) for t in (full.get("transactions") or [])
+                                   if isinstance(t, dict) and (t.get("hash") or "").lower() != txh])
     f = dict(chain=ch.name, tx=txh, block=b, txi=txi, n_block=len(btx) or len(blk.get("transactions") or []), gas=gas,
              gas_limit=m.ih(tx.get("gas") or 0), type=m.ih(tx.get("type") or 0),
              prio_gwei=(mine / 1e9 if mine is not None else None), fee_rank=rank,
@@ -633,6 +638,8 @@ def study_m1(chains, rows, a, say, nat):
             for r in pick_sample(list(per_tx.values()), a.per_bot, "bonus_usd"):
                 mb = (r["venue"].lower(), (r.get("borrower") or "").lower()) if r.get("protocol") == "morpho" else None
                 jobs.append((b, r, mb))
+        if a.no_part1:
+            jobs = []
         say(f"[M1 {c}] PART 1: {len(jobs)} winning txs to read")
         facts = run_jobs(lambda j: tx_facts(ch, j[1]["tx"].lower(), known, True, j[2]), jobs, a.workers, say, f"M1 {c} txs")
         for (b, r, _), f in zip(jobs, facts):
@@ -642,11 +649,11 @@ def study_m1(chains, rows, a, say, nat):
         for b, usd, sh in top:
             mine = [r for r in rs if r["bot"] == b]
             ft = [f for f in txs_out if f["strategy"] == "M1" and f["chain"] == c and f["bot"] == b]
-            info = contract_info(ch, b, a.check_source)
+            info = {} if a.no_part1 else contract_info(ch, b, a.check_source)
             cons_out.append(dict(info, strategy="M1"))
             bots_out.append(bot_row("M1", c, b, usd * 30 / days, sh, mine, ft, info, nat.get(c), "bonus_usd"))
         # G1: blocks open
-        cand = [r for r in rs if r.get("protocol") in ("morpho", "aave") and r.get("borrower")]
+        cand = [] if a.no_g1 else [r for r in rs if r.get("protocol") in ("morpho", "aave") and r.get("borrower")]
         bt, _ = chain_block_time(ch)
         if not cand or not bt:
             say(f"[M1 {c}] G1 skipped ({'no Morpho/Aave rows' if not cand else 'no block time'})")
@@ -694,6 +701,8 @@ def study_arb(tag, chain, rows, a, say, nat):
     days = max(1 / 24, (max(r["ts"] for r in rows) - min(r["ts"] for r in rows)) / 86400) if rows else 1
     say(f"[{tag} {chain}] {len(rows)} arbs, {len(top)} top bots, {days:.1f} days of data")
     jobs = [(b, r) for b, _, _ in top for r in pick_sample([x for x in rows if x["bot"] == b], a.per_bot, "usd")]
+    if a.no_part1:
+        jobs = []
     say(f"[{tag} {chain}] PART 1: {len(jobs)} winning txs to read")
     facts = run_jobs(lambda j: tx_facts(ch, j[1]["tx"], set(), False), jobs, a.workers, say, f"{tag} txs")
     by_tx = {}
@@ -705,7 +714,7 @@ def study_arb(tag, chain, rows, a, say, nat):
     for b, usd, sh in top:
         mine = [r for r in rows if r["bot"] == b]
         ft = [f for f in txs_out if f["bot"] == b]
-        info = contract_info(ch, b, a.check_source)
+        info = {} if a.no_part1 else contract_info(ch, b, a.check_source)
         cons_out.append(dict(info, strategy=tag))
         bots_out.append(bot_row(tag, chain, b, usd * 30 / days, sh, mine, ft, info, nat.get(chain), "usd"))
     # G2 lag: arbs of ALL bots (gaps are where the small ones win), stratified: top bots' + random others
@@ -736,21 +745,31 @@ def lag_one(ch, chain, r, by_tx, lag_max):
         pools, blk, txi = tx_route(rc.get("logs") or [])["pools"], m.ih(rc["blockNumber"]), m.ih(rc["transactionIndex"])
     if not pools:
         return None
-    logs = []
+    flts = []
     for k in pools[:3]:
         if k.startswith("v4:"):
-            if chain not in V4_POOL_MANAGER:
-                continue
-            flt = {"address": V4_POOL_MANAGER[chain], "topics": [l2.T_V4_SWAP, k[3:]]}
+            if chain in V4_POOL_MANAGER:
+                flts.append({"address": V4_POOL_MANAGER[chain], "topics": [l2.T_V4_SWAP, k[3:]]})
         elif k.startswith("bal2:"):
-            flt = {"address": BAL2_VAULT, "topics": [l2.T_BAL2_SWAP, k[5:]]}
+            flts.append({"address": BAL2_VAULT, "topics": [l2.T_BAL2_SWAP, k[5:]]})
         else:
-            flt = {"address": k, "topics": [sorted(l2.SWAPS)]}
-        got = ch.call("eth_getLogs", [dict(flt, fromBlock=m.hx(blk - lag_max), toBlock=m.hx(blk))], retries=3)
-        if got is None:
-            return None
-        logs += got
-    return lag_blocks(blk, txi, r["tx"], logs), pools
+            flts.append({"address": k, "topics": [sorted(l2.SWAPS)]})
+    if not flts:
+        return None
+    # Alchemy free tier: eth_getLogs over at most LOGS_SPAN blocks (2026-10-25 run: -32600 on 30) -> walk back
+    logs, hi = [], blk
+    while hi > blk - lag_max:
+        lo = max(hi - LOGS_SPAN + 1, blk - lag_max)
+        for flt in flts:
+            got = ch.call("eth_getLogs", [dict(flt, fromBlock=m.hx(lo), toBlock=m.hx(hi))], retries=3)
+            if got is None:
+                return None
+            logs += got
+        lag = lag_blocks(blk, txi, r["tx"], logs)
+        if lag is not None:
+            return lag, pools
+        hi = lo - 1
+    return None, pools
 
 
 def run_jobs(fn, jobs, workers, say, label):
@@ -847,12 +866,14 @@ def activity(chain, bots, days, token, rpc_ch, nat_px, say, max_min=10):
     elif st["err"]:
         say(f"   ⚠ {chain} activity not measured ({st['err']})")
         return {}
-    if top <= start:
+    done = not th.is_alive()
+    if not done and top <= start:
         say(f"   ⚠ {chain} activity: no data within the time cap")
         return {}
     out = {k: dict(x, eoas=set(x["eoas"])) for k, x in list(out.items())}   # snapshot (the thread may still run)
-    covered = days * (top - start) / max(head - start, 1)
-    covered = max(covered, 1 / 24)
+    for b in bots:   # finished = a bot with no tx really sent 0 txs
+        out.setdefault(b, dict(txs=0, failed=0, wei=0, eoas=set()))
+    covered = days if done else max(days * (top - start) / max(head - start, 1), 1 / 24)
     return {b: dict(txs_day=x["txs"] / covered, failed=x["failed"] / x["txs"] if x["txs"] else None,
                     spend_day=(x["wei"] / 1e18 * nat_px / covered) if nat_px else None, eoas_seen=len(x["eoas"]))
             for b, x in out.items()}
@@ -876,6 +897,8 @@ def report(bots, txs, cons, g1, g2, rows_m1, rows_arb, a):
          "amounts / gas / positions OBSERVED · $ ESTIMATED (DefiLlama, native price now) · our numbers = fork replays", ""]
     L.append("PART 1 - HOW THE TOP BOTS WIN")
     for (tag, c), grp in group_by(bots, lambda r: (r["strategy"], r["chain"])):
+        if not any(r["sampled"] for r in grp):
+            continue   # --no-part1
         L.append(f"\n[{tag} {c}]")
         L.append(f"  {'bot':13} {'$/30d':>8} {'share':>5} {'wins':>5} {'EOAs':>4} {'gas':>8} {'gas/liq':>8} {'txi':>4} "
                  f"{'prio gwei':>9} {'fee rank':>8} {'fee/$':>6} {'hops':>4} {'noswap':>6}  capital / route")
@@ -893,11 +916,14 @@ def report(bots, txs, cons, g1, g2, rows_m1, rows_arb, a):
                          f"{f_num(r['after_update'], '{:.0f}')}) · competitors/block "
                          f"{f_num(r['competitors'], '{:.0f}')} ({r['comp_reverted']} reverted) · full close {f_pct(r['full_close'])}"
                          f" · batched {f_pct(r['batched'])}")
-    L.append("\n  gas = per tx (median of the sample) · gas/liq = when one tx liquidates several · txi = position in the block")
-    L.append("  fee rank = share of the block's other txs paying a LOWER priority fee (100% = top; arbs: from eth_feeHistory\n"
-             "  percentiles 25/50/75/90/99, a lower bound) · fee/$ = (gas + L1 fee) / profit")
-    L.append("  noswap = txs without a DEX swap (collateral kept / sold later) · capital = flash callbacks found in the contract code")
-    L += you_lines(bots)
+    if any(r["sampled"] for r in bots):
+        L.append("\n  gas = per tx (median of the sample) · gas/liq = when one tx liquidates several · txi = position in the block")
+        L.append("  fee rank = share of the block's other txs paying a LOWER priority fee (100% = top; arbs: from eth_feeHistory\n"
+                 "  percentiles 25/50/75/90/99, a lower bound) · fee/$ = (gas + L1 fee) / profit")
+        L.append("  noswap = txs without a DEX swap (collateral kept / sold later) · capital = flash callbacks found in the contract code")
+        L += you_lines(bots)
+    else:
+        L.append("  (skipped: --no-part1)")
     L.append("\nPART 2 - GAPS (where the top bots are NOT)")
     L += g1_lines(g1)
     L += g2_lines(g2)
@@ -1054,6 +1080,8 @@ def main():
     ap.add_argument("--niche-min", type=float, default=500, help="niche groups >= this $/30d")
     ap.add_argument("--no-source", dest="check_source", action="store_false", help="skip the Sourcify check")
     ap.add_argument("--quick", action="store_true", help="small sample (smoke test)")
+    ap.add_argument("--no-part1", action="store_true", help="gaps only (G1 / G2 / niches), no tx teardown or activity")
+    ap.add_argument("--no-g1", action="store_true", help="skip G1 (blocks open)")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--rps", type=float, default=12)
     ap.add_argument("--out-dir", default=OUT_DIR)
@@ -1091,7 +1119,7 @@ def main():
         if rows:
             b_, t_, c_, g_ = study_arb(tag, chain, rows, a, say, nat)
             bots += b_; txs += t_; cons += c_; g2 += g_  # noqa: E702
-    if token and a.activity_days > 0:
+    if token and a.activity_days > 0 and not a.no_part1:
         for (tag, c), grp in group_by(bots, lambda r: (r["strategy"], r["chain"])):
             say(f"[{tag} {c}] activity: every tx to the top bots, last {a.activity_days:g} days (HyperSync)")
             ch = Chain(c, a.key, a.rps)
