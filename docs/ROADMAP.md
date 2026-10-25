@@ -116,7 +116,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
 - [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
 - [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
-- [ ] W5.0 **strategy decision first** (docs/STRATEGY.md): sprint 1 ✅ (M1 ≈ $8–10k NET) · **sprint 2 before Week 5** (I4 pull oracles, I2+I5 protocols/chains, M3, M4, I1 intents, M5) → pick the modules this week builds for
+- [ ] W5.0 **strategy decision first** (docs/STRATEGY.md): sprint 1 ✅ (M1 ≈ $8–10k NET) · **sprint 2 before Week 5** (I4 pull oracles + I11 OEV markets, I2+I5 protocols/chains, M3, M4, I1 intents, M5, then I12 hidden-door scan) → pick the modules this week builds for
 - [ ] W5.0b **strategy plug-in interface** (Detect → Simulate → Build), each module OFF by default, own cap / kill switch / P&L
 - [ ] W5.1c 🔴 **Flashblocks inside `detect`** (flashwatch is separate today): 61–90 % of big liqs are won IN the update's block
 - [ ] W5.1d **route search in Go** (today only the fork test picks the route; the live tx is built with an empty route)
@@ -151,4 +151,4 @@ Known limits (fix later, written down so we don't forget):
 
 ## Always on (alpha pipeline)
 - Weekly: Aave / Morpho / Base / Chainlink (SVR) governance + announcements → anything that changes our markets?
-- Monthly: R8 (Stage 1 + 2 on every live / candidate chain) → markets growing or dying? any chain > 60%?
+- Monthly: R8 (Stage 1 + 2 on every live / candidate chain) → markets growing or dying? any chain > 60%? + read the Parked table in docs/IDEAS.md (any re-check trigger hit?)
