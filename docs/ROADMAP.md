@@ -175,4 +175,4 @@ M4  ─────────────────────────�
 
 ## Always on (alpha pipeline)
 - Weekly: Aave / Morpho / Base / Chainlink (SVR) governance + announcements → anything that changes our markets?
-- Monthly: R8 (Stage 1 + 2 on every live / candidate chain) → markets growing or dying? any chain > 60%?
+- Monthly: R8 (Stage 1 + 2 on every live / candidate chain) → markets growing or dying? any chain > 60%? + read the Parked table in docs/IDEAS.md (any re-check trigger hit?)
