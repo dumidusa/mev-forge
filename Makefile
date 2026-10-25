@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit
 
 test:
 	go test ./... -count=1
@@ -43,6 +43,10 @@ research-triggers:
 	./tools/research_all.sh triggers
 
 research-deep: research-triggers
+
+# R23 exit check of the gap markets + R22 G2 arb lag again (~15 min; uses the research-triggers output)
+research-exit:
+	./tools/research_all.sh exit
 
 # rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
 research-retry:
