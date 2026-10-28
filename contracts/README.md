@@ -13,6 +13,7 @@ bot (liqbot) ──liquidateMorpho(market, borrower, seized, minProfit, deadline
    profit = loan-token balance after − before  ≥ minProfit   else REVERT (we lose only gas)
 
 liquidateAave: Morpho.flashLoan(debt, fee 0) ► Aave.liquidationCall ► sell collateral ► Morpho takes the loan back
+liquidateMorphoBatch (W5.1e): Morpho.flashLoan(loanToken, fee 0) ► liquidate up to 32 borrowers of ONE market (a borrower a rival already took is skipped) ► sell ALL the new collateral once ► Morpho takes the loan back
 ```
 
 | Rule (guidelines) | How |
@@ -63,6 +64,11 @@ Slither 0.10.4 (18 results), triage:
 | unused return of `Morpho.liquidate` | by design: profit is measured by balances (§3) |
 | divide-before-multiply (`route.length / HOP * HOP`) | intended: checks the route is whole hops |
 | block.timestamp, low-level calls, naming | informational (deadline; SafeERC20-style calls; immutables in CAPS) |
+
+Batch tests (`test/LiquidatorBatch.t.sol`, 10 tests, offline, hand numbers: 3 borrowers x (3,000 - 2,700) = 900 USDC; 41/41 pass 2026-10-28, batch of 10 = 350,523 gas vs 10 singles 1,647,182 on mocks):
+3 borrowers · one already taken (skipped) · shares mode · flash too small (the last one skipped) · nothing
+liquidatable · low profit · bounds 0 / 33 / zero flash · only BOT · deadline · bad route · flash-callback guard ·
+gas of a batch of 10 vs 10 singles (logged).
 
 ## Run (Mac, once)
 
