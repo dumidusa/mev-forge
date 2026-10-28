@@ -27,6 +27,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/liq"
 	"github.com/dumidu/mev-sim/internal/liqtx"
 	"github.com/dumidu/mev-sim/internal/modules/liquidation"
+	"github.com/dumidu/mev-sim/internal/monitor"
 	"github.com/dumidu/mev-sim/internal/morphosync"
 	"github.com/dumidu/mev-sim/internal/multicall"
 	"github.com/dumidu/mev-sim/internal/oracle"
@@ -83,6 +84,11 @@ func cmdDetect(args []string) int {
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
+	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
+	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	rpc2Env := fs.String("rpc2-env", "RPC2_URL", "W5.5 env variable with a 2nd RPC URL (throttled / failed calls move there at once; unset = one RPC)")
+	botAddr := fs.String("bot-address", "", "W5.5 bot wallet to watch for LOW_GAS (0x..; empty = not watched)")
+	minGas := fs.Float64("min-gas-eth", 0.005, "W5.5 LOW_GAS alert below this balance (ETH, ASSUMED)")
 	modulesCfg := fs.String("modules-config", "", "W5.3 module limits file (default config/<chain>_modules.json; explicitly set -m1-* flags override it)")
 	fs.Parse(args)
 	set := map[string]bool{}
@@ -129,7 +135,17 @@ func cmdDetect(args []string) int {
 		return 1
 	}
 	wsURL, _ := cfg.WSURL()
-	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
+	rpc2, hookURL := os.Getenv(*rpc2Env), os.Getenv(*hookEnv)
+	redact := func(x string) string {
+		x = cfg.Redact(x)
+		for _, v := range []string{rpc2, hookURL} {
+			if len(v) >= 8 {
+				x = strings.ReplaceAll(x, v, "***")
+			}
+		}
+		return x
+	}
+	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, redact(fmt.Sprintf(format, a...))) }
 	fail := func(what string, err error) int { logf("error: %s: %v", what, err); return 1 }
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -139,6 +155,20 @@ func cmdDetect(args []string) int {
 	hot := eth.NewClient(httpURL) // per block: headers, logs, polls, Aave exact check
 	hot.MaxRetries, hot.MaxThrottleRetries = 3, 20
 	hot.BaseThrottleWait, hot.MaxThrottleWait = 100*time.Millisecond, time.Second
+	if rpc2 != "" { // W5.5: never printed (it may hold a key); only its host
+		rpc.Fallback, hot.Fallback = []string{rpc2}, []string{rpc2}
+		host := rpc2
+		if i := strings.Index(host, "://"); i >= 0 {
+			host = host[i+3:]
+		}
+		if i := strings.IndexAny(host, "/?"); i >= 0 {
+			host = host[:i]
+		}
+		fmt.Printf("rpc2      2nd RPC on (%s): throttled / failed calls move there at once (W5.5)\n", host)
+	}
+	mo := newMon(hookURL, func(s string) { fmt.Println(redact(s)) })
+	mo.rpcStats("bulk", rpc)
+	mo.rpcStats("hot", hot)
 	morphoAddr, mc := cfg.Addr("morpho_blue"), cfg.Addr("multicall3")
 	poolAddr, aaveOracle := "", ""
 	if *useAave {
@@ -314,6 +344,7 @@ func cmdDetect(args []string) int {
 	if err != nil {
 		return fail("output", err)
 	}
+	mo.print = func(x string) { out.Printf("%s\n", redact(x)) } // alerts go to the run's log too
 	// the worker gets its own context: it is stopped (and waited for) before
 	// the output closes, so a quote in flight never writes to a closed output
 	wctx, stopWorker := context.WithCancel(ctx)
@@ -362,7 +393,7 @@ func cmdDetect(args []string) int {
 				FloorWei: uint64(math.Round(mc1.BidFloorGwei * 1e9)), CapWei: uint64(math.Round(mc1.BidCapGwei * 1e9))}},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
-		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })
+		r := strategy.NewRunner(nil, nil, func(m, msg string) { mo.n.Alert(m, msg) })
 		if err := r.Add(m1, mc1.Limits()); err != nil {
 			return fail("modules", err)
 		}
@@ -373,13 +404,13 @@ func cmdDetect(args []string) int {
 		if st := r.Stats()[liquidation.Name]; st.Killed {
 			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
-		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}}
+		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo}
 		go mod.run(wctx)
 		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, slip %d bps, +%d gas per extra borrower [limits from %s]\n",
 			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.SlipBps, mc1.GasPerExtraLiq, src)
 	}
 
-	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
+	d := &detector{mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		svrFeeds: svrFeeds, svrPath: svrPath,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
@@ -461,6 +492,23 @@ func cmdDetect(args []string) int {
 		go d.wait.findSlots(ctx, rpc, aggs)
 		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",
 			100**m1Near, len(aggs))
+	}
+
+	mo.serve(ctx, *metricsAddr, logf)
+	if *botAddr != "" {
+		go mo.watchBalance(ctx, rpc, strings.ToLower(*botAddr), logf)
+	}
+	minG := 0.0
+	if *botAddr != "" {
+		minG = *minGas
+	}
+	wd := &monitor.Watchdog{N: mo.n, Rules: mo.rules(hot, mod, minG)}
+	firing := mo.reg.Gauge("liqbot_alerts_firing", "watchdog rules firing now")
+	wd.Firing = &firing
+	go wd.Run(ctx, 15*time.Second)
+	if *metricsAddr != "" {
+		fmt.Printf("monitor   /metrics on http://%s/metrics · watchdog NO_BLOCK RPC_ERRORS M1_KILLED%s · webhook %v (W5.5)\n",
+			*metricsAddr, map[bool]string{true: " LOW_GAS", false: ""}[minG > 0], hookURL != "")
 	}
 
 	var st detStages
@@ -579,6 +627,7 @@ loop:
 			tip := applied[len(applied)-1]
 			tScan := time.Now()
 			s := d.scan(ctx, tip, h.SeenAt, caughtUp)
+			mo.applied(tip.Number, float64(s.decided.Sub(h.SeenAt).Microseconds())/1000)
 			if !caughtUp {
 				catchUp += len(applied)
 				if caughtUp = len(applied) <= 2; caughtUp {
@@ -935,6 +984,7 @@ type detector struct {
 	m1Hits []liq.MorphoHit
 	fb     *earlyState // W5.1c Flashblocks (nil = off)
 	wait   *waitState  // W5.1b(b) waiting (validity) plans for near positions (nil = off)
+	mon    *mon        // W5.5 metrics + alerts (nil = off: tests)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1017,6 +1067,7 @@ func aaveSelfTest(ctx context.Context, d *detector, blockHash string, now uint64
 func (d *detector) alert(kind string, block uint64, what string) {
 	d.alerts++
 	d.out.Printf("%-6s block %d: %s\n", kind, block, what)
+	d.mon.forward(kind, fmt.Sprintf("block %d: %s", block, what))
 	d.out.Row("alerts", kind, fmt.Sprint(block), what)
 }
 
@@ -1840,6 +1891,7 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 		}
 	}
 	d.classes[cls]++
+	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s", pair, short(x.key.User), b.Number, x.tx))
 	var loan, coll tokenMeta
 	if m != nil {
 		loan, coll = d.meta[oracle.Addr(m.Params.LoanToken)], d.meta[oracle.Addr(m.Params.CollateralToken)]
@@ -1902,6 +1954,7 @@ func (d *detector) recordAaveClass(c aaveClass) {
 		d.aavePending--
 	}
 	d.classes[c.class]++
+	d.mon.liq("aave", c.class, true, fmt.Sprintf("aave %s block %d tx %s", short(c.user), c.block.Number, c.tx))
 	extra := ""
 	switch c.class {
 	case ClsSeen:

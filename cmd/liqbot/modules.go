@@ -139,6 +139,7 @@ type modRunner struct {
 	dropped atomic.Int64
 	stopped chan struct{}
 	actions map[string]int // decisions by action (only touched by run)
+	mon     *mon           // W5.5 decision counters (nil = off)
 }
 
 func (m *modRunner) submit(ev strategy.Event) {
@@ -166,6 +167,7 @@ func (m *modRunner) run(ctx context.Context) {
 					act = act[:60]
 				}
 				m.actions[shortAction(d.Action)]++
+				m.mon.decision(d.Module, shortAction(d.Action))
 				mod := d.Module
 				if strings.HasPrefix(d.Key, "v:") {
 					mod += "w" // a WAITING (validity) plan: would be parked, not sent
