@@ -26,6 +26,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/liqtx"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/dumidu/mev-sim/internal/validity"
 	"github.com/holiman/uint256"
 )
 
@@ -86,6 +87,10 @@ type Config struct {
 	GasFirst    uint64 // one liquidation incl. flash loan + sale (0 = 600k, ASSUMED: R22 winners 278-474k/liq)
 	GasPerExtra uint64 // each extra borrower in a batch (0 = 150k, ASSUMED; config gas_per_extra_liq)
 
+	// a waiting (validity) tx can sit in the sequencer up to its block bound (<= 60 s): its contract
+	// deadline must outlive that (0 = 70 s)
+	WaitDeadlineSec uint64
+
 	Bid bid.Rule // W5.2 priority fee; the zero Rule = no tip (bid 0)
 }
 
@@ -105,6 +110,9 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	if cfg.FlashBufBps == 0 {
 		cfg.FlashBufBps = 1 // ASSUMED: 0.01 %; unused flash comes straight back (counted in the profit)
 	}
+	if cfg.WaitDeadlineSec == 0 {
+		cfg.WaitDeadlineSec = 70
+	}
 	if cfg.GasFirst == 0 {
 		cfg.GasFirst = 600_000
 	}
@@ -121,6 +129,7 @@ type cand struct {
 	hits  []liq.MorphoHit
 	block chain.Header
 	env   Env
+	watch *Watch // non-nil = a validity tx waiting for the price update (one hit)
 }
 
 // plan is the chosen size and sale (Plan.Payload).
@@ -140,6 +149,9 @@ func cents(usd float64) int64 { return int64(math.Round(usd * 100)) }
 
 // Detect: verified markets, GROSS bonus >= MinGrossUSD; one candidate per market.
 func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity {
+	if a, ok := ev.Payload.(*Anticipated); ok && a != nil {
+		return m.detectWaiting(ev, a)
+	}
 	b, ok := ev.Payload.(*Batch)
 	if !ok || b == nil {
 		return nil
@@ -186,6 +198,34 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		}
 		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: b.Block.Number, Key: key,
 			EstNetCents: cents(g.gross), Payload: &cand{hits: g.hits, block: b.Block, env: env}})
+	}
+	return out
+}
+
+// detectWaiting: one candidate per virtual hit (no batching: each waits on its own position word).
+func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportunity {
+	env := a.Env
+	if env == nil {
+		env = m.env
+	}
+	var out []strategy.Opportunity
+	for i := range a.Hits {
+		h := &a.Hits[i]
+		if i >= len(a.Watches) || h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
+			continue
+		}
+		usd, dec, ok := env.Token(h.Market.Params.LoanToken)
+		if !ok {
+			continue
+		}
+		gross := amount(&h.Liq.Bonus, dec) * usd
+		if gross < m.cfg.MinGrossUSD {
+			continue
+		}
+		w := a.Watches[i]
+		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
+			Key:         fmt.Sprintf("v:%s:%s:r%d", h.Key.Market.String(), h.Key.User.String(), w.NextRound),
+			EstNetCents: cents(gross), Payload: &cand{hits: []liq.MorphoHit{*h}, block: a.Block, env: env, watch: &w}})
 	}
 	return out
 }
@@ -327,6 +367,9 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		return strategy.Tx{}, fmt.Errorf("route: %w", err)
 	}
 	deadline := pl.c.block.Timestamp + m.cfg.DeadlineSec
+	if pl.c.watch != nil {
+		deadline = pl.c.block.Timestamp + m.cfg.WaitDeadlineSec
+	}
 	mp := &pl.c.hits[0].Market.Params
 	if len(pl.liqs) == 1 {
 		seized, shares := args(&pl.liqs[0], pl.sizeBps)
@@ -341,7 +384,11 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 			&pl.minProfit, deadline, route)
 	}
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
-	return strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}, nil
+	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
+	if w := pl.c.watch; w != nil {
+		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0])}
+	}
+	return tx, nil
 }
 
 // GasLimit for a tx with n liquidations (1.5x headroom).

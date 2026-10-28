@@ -2,6 +2,7 @@ package oracle
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/dumidu/mev-sim/internal/eth"
@@ -27,8 +28,9 @@ type Feed struct {
 	Decimals   uint8
 	Answer     uint256.Int // int256 as two's complement (negative = price() reverts)
 	UpdatedAt  uint64
-	Failed     bool // latestRoundData() reverted at the last read
-	Updates    int  // new answers applied live
+	Failed     bool   // latestRoundData() reverted at the last read
+	Updates    int    // new answers applied live
+	Round      uint32 // aggregator round of Answer (AnswerUpdated roundId; 0 = unknown, W5.1b)
 	Oracles    []*Oracle
 }
 
@@ -318,8 +320,16 @@ func (s *State) ApplyLog(l eth.Log) (ups []FeedUpdate, err error) {
 	if err != nil || !ok {
 		return nil, err
 	}
+	var round uint32
+	var r uint256.Int
+	if err := r.SetFromHex(trimZeros(l.Topics[2])); err == nil && r.IsUint64() && r.Uint64() <= math.MaxUint32 {
+		round = uint32(r.Uint64())
+	}
 	for _, f := range s.ByAgg[agg] {
 		old := f.Answer
+		if round != 0 {
+			f.Round = round
+		}
 		if s.SetFeed(f, answer, at, false) {
 			f.Updates++
 			ups = append(ups, FeedUpdate{Feed: f, Old: old, New: answer, UpdatedAt: at})

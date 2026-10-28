@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -165,8 +166,12 @@ func (m *modRunner) run(ctx context.Context) {
 					act = act[:60]
 				}
 				m.actions[shortAction(d.Action)]++
+				mod := d.Module
+				if strings.HasPrefix(d.Key, "v:") {
+					mod += "w" // a WAITING (validity) plan: would be parked, not sent
+				}
 				m.out.Printf("DECIDE %-3s %s block %d: %s · NET %s · size %s · gas %s  [%s, dry-run: nothing sent]\n",
-					d.Module, shortKey(d.Key), ev.Block, act, centsUSD(d.Plan.NetCents), centsUSD(d.Plan.SizeCents),
+					mod, shortKey(d.Key), ev.Block, act, centsUSD(d.Plan.NetCents), centsUSD(d.Plan.SizeCents),
 					centsUSD(d.Plan.GasCostCents), ms(time.Since(t0)))
 				m.out.Row("decisions", d.Module, fmt.Sprint(ev.Block), d.Key, d.Action, fmt.Sprint(d.Plan.NetCents),
 					fmt.Sprint(d.Plan.SizeCents), fmt.Sprint(d.Plan.GasCostCents), fmt.Sprint(time.Since(t0).Milliseconds()))
