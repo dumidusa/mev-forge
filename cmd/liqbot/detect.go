@@ -354,7 +354,8 @@ func cmdDetect(args []string) int {
 		if a := cfg.Addr("liquidator"); a != "" {
 			liquidator = mustAddr(a)
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps},
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
+			GasPerExtra: mc1.GasPerExtraLiq},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })

@@ -109,7 +109,7 @@ Known limits (fix later, written down so we don't forget):
 **Done when:** all §10 checklist boxes in DEFI_CONTRACT_GUIDELINES pass.
 
 ## Week 5 — executor + safety ⬜
-- [ ] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints
+- [x] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints ✅ internal/sender (2026-10-28; off until live)
 - [ ] W5.1b **validity-tx sender** (`internal/validity`): pre-signed liquidation per near position, 4 predicates, wallet pool (one waiting tx per nonce lane), re-send loop (≤ 60 s, every AnswerUpdated); end-to-end on **Base Sepolia** first
 - [ ] W5.2 bid rule from R5/R6 (priority fee **per gas** among waiting validity txs, measured after 2026-09-30), L1 data fee in profit math
 - [x] W5.3 limits ✅ 2026-10-28: `config/base_modules.json` per module (on/off, live/dry-run, min NET, max size, gas/day, loss/day, reverts in a row, slip, batch gas) validated at start (typos, negatives, no budget, above hard ceilings, live without enabled = refuse to start); explicitly set `-m1-*` flags override; **kill switch + today's P&L survive a restart** (`data/modules_state_base.json`, saved on every outcome / reset; only a manual reset clears a kill); `detect` refuses `live: true` (dry-run week first) · tests incl. kill → restart → still killed → next day budgets fresh, kill kept

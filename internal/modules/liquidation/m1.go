@@ -78,6 +78,11 @@ type Config struct {
 	SlipBps     uint64      // minProfit = expected profit - this share of the sale (price may move before inclusion)
 	DeadlineSec uint64      // tx deadline = block timestamp + this
 	FlashBufBps uint64      // batch: flash-borrow the repays + this share (rounding between liquidations)
+
+	// tx gas limit = (GasFirst + GasPerExtra x (n-1)) x 1.5 headroom. A limit only caps the gas: we pay
+	// the gas USED, and a too-low limit reverts the whole tx (the worst case: gas paid, nothing won)
+	GasFirst    uint64 // one liquidation incl. flash loan + sale (0 = 600k, ASSUMED: R22 winners 278-474k/liq)
+	GasPerExtra uint64 // each extra borrower in a batch (0 = 150k, ASSUMED; config gas_per_extra_liq)
 }
 
 type M1 struct {
@@ -95,6 +100,12 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	}
 	if cfg.FlashBufBps == 0 {
 		cfg.FlashBufBps = 1 // ASSUMED: 0.01 %; unused flash comes straight back (counted in the profit)
+	}
+	if cfg.GasFirst == 0 {
+		cfg.GasFirst = 600_000
+	}
+	if cfg.GasPerExtra == 0 {
+		cfg.GasPerExtra = 150_000
 	}
 	return &M1{cfg: cfg, env: env, quote: q, gas: g, router: r}
 }
@@ -311,7 +322,16 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 			&pl.minProfit, deadline, route)
 	}
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
-	return strategy.Tx{To: m.cfg.Liquidator, Data: data, Deadline: deadline, Plan: p}, nil
+	return strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), Deadline: deadline, Plan: p}, nil
+}
+
+// GasLimit for a tx with n liquidations (1.5x headroom).
+func (m *M1) GasLimit(n int) uint64 {
+	if n < 1 {
+		n = 1
+	}
+	g := m.cfg.GasFirst + m.cfg.GasPerExtra*uint64(n-1)
+	return g + g/2
 }
 
 // FlashAssets = repaid + repaid x bufBps / 10000 + 1 (covers a unit of rounding per liquidation as
