@@ -77,6 +77,7 @@ type Tx struct {
 	MaxPriorityWei uint64 // priority fee per gas (the bid on Base / validity txs)
 	Deadline       uint64 // block or timestamp after which the contract must revert
 	Plan           Plan
+	Cond           any // sender-specific inclusion conditions (validity.Cond); nil = a normal tx
 }
 
 // Strategy is one money module.
