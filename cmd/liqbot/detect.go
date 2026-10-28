@@ -342,14 +342,14 @@ func cmdDetect(args []string) int {
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: *m1Slip},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
-			g, nil) // Router nil: pool encoding is W5.1d -> every plan ends at "build: route ..."
+			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })
 		if err := r.Add(m1, m1Limits(*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)); err != nil {
 			return fail("modules", err)
 		}
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}}
 		go mod.run(wctx)
-		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts; route encoding = W5.1d\n",
+		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts; sale route = pools via factory() (W5.1d)\n",
 			*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)
 	}
 
