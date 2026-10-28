@@ -54,6 +54,7 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     uint256 internal constant MAX_BATCH = 32; // §9: no unbounded loops (32 Morpho liquidations ~ 5M gas)
 
     uint256 internal transient batchDone; // liquidations that went through in the running batch
+    uint256 internal transient batchBefore; // loan-token balance before the batch (kept off the stack)
 
     /// One borrower of a batch: exactly one of seizedAssets / repaidShares is non-zero (Morpho rule).
     struct MorphoLiq {
@@ -144,14 +145,31 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         _enter(deadline, MORPHO_BATCH);
         if (liqs.length == 0 || liqs.length > MAX_BATCH || flashAssets == 0) revert BadBatch();
         _checkRoute(route, mp.loanToken);
-        uint256 before = _balance(mp.loanToken);
+        _startBatch(mp, liqs, flashAssets, route); // small helpers: 8 calldata params already fill the stack
+        done = batchDone;
+        profit = _payOut(mp.loanToken, batchBefore, minProfit);
+        stage = IDLE;
+    }
+
+    function _startBatch(MarketParams calldata mp, MorphoLiq[] calldata liqs, uint256 flashAssets, bytes calldata route)
+        internal
+    {
+        batchBefore = _balance(mp.loanToken);
         collToken = mp.collateralToken;
         collBefore = _balance(mp.collateralToken);
-        // the callback gets: route length | route | abi.encode(mp, liqs) -> the route stays calldata for _sellNew
-        MORPHO.flashLoan(mp.loanToken, flashAssets, bytes.concat(bytes32(route.length), route, abi.encode(mp, liqs)));
-        done = batchDone;
-        profit = _payOut(mp.loanToken, before, minProfit);
-        stage = IDLE;
+        bytes memory data = _batchData(mp, liqs, route);
+        MORPHO.flashLoan(mp.loanToken, flashAssets, data);
+    }
+
+    /// The flash callback's data: route length (32 bytes) | route | abi.encode(mp, liqs) - so the route
+    /// stays calldata for _sellNew in the callback.
+    function _batchData(MarketParams calldata mp, MorphoLiq[] calldata liqs, bytes calldata route)
+        internal
+        pure
+        returns (bytes memory)
+    {
+        bytes memory rest = abi.encode(mp, liqs);
+        return bytes.concat(bytes32(route.length), route, rest);
     }
 
     // ------------------------------------------------------------------ callbacks
@@ -218,18 +236,27 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     /// liquidateMorphoBatch in this same tx (the stage check above proves we started it).
     function _batch(bytes calldata data) internal {
         uint256 n = uint256(bytes32(data[:32]));
-        bytes calldata route = data[32:32 + n];
-        (MarketParams memory mp, MorphoLiq[] memory liqs) = abi.decode(data[32 + n:], (MarketParams, MorphoLiq[]));
-        uint256 done;
-        for (uint256 i; i < liqs.length; ++i) {
-            // empty data: no onMorphoLiquidate; Morpho pulls repaidAssets from the flash-loaned balance
-            try MORPHO.liquidate(mp, liqs[i].borrower, liqs[i].seizedAssets, liqs[i].repaidShares, "") {
-                ++done;
-            } catch {} // healthy again / already liquidated by a rival: skip this one, keep the others
-        }
+        uint256 done = _liquidateAll(data[32 + n:]);
         if (done == 0) revert NothingLiquidated();
         batchDone = done;
-        _sellNew(route);
+        _sellNew(data[32:32 + n]);
+    }
+
+    function _liquidateAll(bytes calldata encoded) internal returns (uint256 done) {
+        (MarketParams memory mp, MorphoLiq[] memory liqs) = abi.decode(encoded, (MarketParams, MorphoLiq[]));
+        for (uint256 i; i < liqs.length; ++i) {
+            if (_liquidateOne(mp, liqs[i])) ++done;
+        }
+    }
+
+    /// Empty data: no onMorphoLiquidate; Morpho pulls repaidAssets from the flash-loaned balance.
+    /// A borrower that is healthy again / already liquidated by a rival makes Morpho revert: skip it.
+    function _liquidateOne(MarketParams memory mp, MorphoLiq memory l) internal returns (bool) {
+        try MORPHO.liquidate(mp, l.borrower, l.seizedAssets, l.repaidShares, "") {
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     function _enter(uint256 deadline, uint256 s) internal {
