@@ -38,6 +38,9 @@ func TestLoadModulesRefusesBadConfig(t *testing.T) {
 		"enabled, min net 0": `{"m1": {"enabled": true, "max_size_usd": 10, "max_gas_day_usd": 1}}`,
 		"above the ceiling":  `{"m1": {"max_size_usd": 5000000}}`,
 		"slippage 20 %":      `{"m1": {"slip_bps": 2000}}`,
+		"bid share 60 %":     `{"m1": {"bid_share_bps": 6000, "bid_cap_gwei": 1}}`,
+		"bid without cap":    `{"m1": {"bid_share_bps": 1000}}`,
+		"bid floor > cap":    `{"m1": {"bid_floor_gwei": 2, "bid_cap_gwei": 1}}`,
 		"live, not enabled":  `{"m1": {"live": true}}`,
 		"too many reverts":   `{"m1": {"max_reverts_in_row": 500}}`,
 		"not json":           `{"m1": `,
@@ -95,5 +98,12 @@ func TestKillSurvivesRestart(t *testing.T) {
 	}
 	if err := NewRunner(nil, nil, nil).LoadState(filepath.Join(t.TempDir(), "none.json")); err != nil {
 		t.Fatal("a missing state file = a fresh start")
+	}
+}
+
+func TestRealModulesConfig(t *testing.T) {
+	m, err := LoadModules("../../config/base_modules.json")
+	if err != nil || m["m1"].BidShareBps != 1000 || m["m1"].BidCapGwei != 1 || m["m1"].Live {
+		t.Fatalf("config/base_modules.json: %v %+v", err, m["m1"])
 	}
 }
