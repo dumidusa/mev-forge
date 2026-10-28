@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -63,7 +64,7 @@ func cmdFlashwatch(args []string) int {
 		return 1
 	}
 	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // SIGTERM = docker stop: still write the report
 	defer stop()
 	if *dur > 0 {
 		var cancel context.CancelFunc

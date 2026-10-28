@@ -1,0 +1,13 @@
+.git
+.env
+*.key
+bin/
+data/
+results/
+bq/
+*.db
+*.db-*
+contracts/
+tools/
+docs/
+**/__pycache__

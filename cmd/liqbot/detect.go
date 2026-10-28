@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/aavesync"
@@ -148,7 +149,7 @@ func cmdDetect(args []string) int {
 	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, redact(fmt.Sprintf(format, a...))) }
 	fail := func(what string, err error) int { logf("error: %s: %v", what, err); return 1 }
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // SIGTERM = docker stop: still write the report
 	defer stop()
 	rpc := eth.NewClient(httpURL) // bulk: discovery, snapshot, drift, NET quotes, W2.6 checks
 	rpc.MaxRetries = 3
