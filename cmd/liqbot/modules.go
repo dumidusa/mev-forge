@@ -1,0 +1,195 @@
+package main
+
+// W5.0c: strategy modules inside `detect`, DRY-RUN only (decide + build, never send).
+// The scanner hands each block's NEW verified Morpho hits to a goroutine that runs them through the
+// strategy.Runner (safety limits) and the M1 module; the hot path only copies the hits and a price snapshot.
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sync/atomic"
+	"time"
+
+	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/dexquote"
+	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/modules/liquidation"
+	"github.com/dumidu/mev-sim/internal/multicall"
+	"github.com/dumidu/mev-sim/internal/oracle"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/holiman/uint256"
+)
+
+// envSnap is one block's token prices for the module (taken in the scanner's goroutine: no shared maps).
+type envSnap struct {
+	tok    map[morpho.Addr]snapTok
+	native float64
+}
+
+type snapTok struct {
+	usd float64
+	dec uint8
+}
+
+func (e *envSnap) Token(a morpho.Addr) (float64, uint8, bool) {
+	t, ok := e.tok[a]
+	return t.usd, t.dec, ok && !math.IsNaN(t.usd) && t.usd > 0
+}
+
+// Verified: the scanner only puts hits of verified markets in a batch (d.verdict, B1).
+func (e *envSnap) Verified(morpho.ID, *morpho.Market) bool { return true }
+func (e *envSnap) NativeUSD() float64                      { return e.native }
+
+// snapshot builds the Env for these hits from the detector's maps (call it in the scanner goroutine).
+func (d *detector) snapshot(hits []liq.MorphoHit) *envSnap {
+	e := &envSnap{tok: map[morpho.Addr]snapTok{}, native: d.usdOf(mustAddr(d.cfg.Addr("weth")))}
+	add := func(a morpho.Addr) {
+		if _, ok := e.tok[a]; ok {
+			return
+		}
+		if m, ok := d.meta[oracle.Addr(a)]; ok && m.ok {
+			e.tok[a] = snapTok{usd: d.usdOf(a), dec: m.decimals}
+		}
+	}
+	for i := range hits {
+		add(hits[i].Market.Params.LoanToken)
+		add(hits[i].Market.Params.CollateralToken)
+	}
+	return e
+}
+
+// m1Quoter: the R1 DEX venues (dexquote), its own Quoter so its route cache is not shared with the NET worker.
+type m1Quoter struct{ q *dexquote.Quoter }
+
+func (x m1Quoter) Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*uint256.Int, blockHash string) ([]liquidation.Sale, error) {
+	if len(amounts) == 0 {
+		return nil, nil
+	}
+	routes, err := x.q.Routes(ctx, dexquote.Addr(coll), dexquote.Addr(loan), amounts[0], blockHash)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]liquidation.Sale, len(amounts))
+	if len(routes) == 0 {
+		return out, nil
+	}
+	best, err := x.q.BestOut(ctx, routes, amounts, blockHash)
+	if err != nil {
+		return nil, err
+	}
+	for i := range best {
+		out[i] = liquidation.Sale{Out: best[i].Out, Route: best[i].Route}
+	}
+	return out, nil
+}
+
+// m1Gas: gasUsed (winners' median when observed, else the flag: ASSUMED) x base fee + the L1 data fee
+// from the OP Stack GasPriceOracle - the same model as the NET worker (detect_out.go).
+type m1Gas struct {
+	rpc       multicall.Caller
+	mc        string
+	gasOracle string
+	gasUsed   uint64
+	txBytes   uint64
+	observed  func() uint64 // winners' median gas (0 = none yet)
+}
+
+func (g m1Gas) CostWei(ctx context.Context, blk chain.Header) (*uint256.Int, error) {
+	used := g.gasUsed
+	if g.observed != nil {
+		if o := g.observed(); o > 0 {
+			used = o
+		}
+	}
+	wei := new(uint256.Int).Mul(uint256.NewInt(used), uint256.NewInt(blk.BaseFee))
+	if g.gasOracle == "" {
+		return wei, nil
+	}
+	size := uint256.NewInt(g.txBytes).Bytes32()
+	data := append(append([]byte{}, selL1FeeUpperBound...), size[:]...)
+	res, err := multicall.Do(ctx, g.rpc, g.mc, []multicall.Call{{Target: g.gasOracle, Data: data}}, map[string]any{"blockHash": blk.Hash})
+	if err != nil {
+		return nil, fmt.Errorf("L1 fee: %w", err)
+	}
+	if !res[0].OK || len(res[0].Data) < 32 {
+		return nil, fmt.Errorf("L1 fee: GasPriceOracle call failed")
+	}
+	return wei.Add(wei, new(uint256.Int).SetBytes32(res[0].Data[:32])), nil
+}
+
+// modRunner feeds events to the Runner in its own goroutine (never blocks the scanner).
+type modRunner struct {
+	r       *strategy.Runner
+	ch      chan strategy.Event
+	out     *asyncOut
+	dropped atomic.Int64
+	stopped chan struct{}
+	actions map[string]int // decisions by action (only touched by run)
+}
+
+func (m *modRunner) submit(ev strategy.Event) {
+	select {
+	case m.ch <- ev:
+	default:
+		m.dropped.Add(1)
+	}
+}
+
+func (m *modRunner) run(ctx context.Context) {
+	defer close(m.stopped)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-m.ch:
+			t0 := time.Now()
+			c, cancel := context.WithTimeout(ctx, 20*time.Second)
+			ds := m.r.Handle(c, ev)
+			cancel()
+			for _, d := range ds {
+				act := d.Action
+				if i := len(act); i > 60 {
+					act = act[:60]
+				}
+				m.actions[shortAction(d.Action)]++
+				m.out.Printf("DECIDE %-3s %s block %d: %s · NET %s · size %s · gas %s  [%s, dry-run: nothing sent]\n",
+					d.Module, shortKey(d.Key), ev.Block, act, centsUSD(d.Plan.NetCents), centsUSD(d.Plan.SizeCents),
+					centsUSD(d.Plan.GasCostCents), ms(time.Since(t0)))
+				m.out.Row("decisions", d.Module, fmt.Sprint(ev.Block), d.Key, d.Action, fmt.Sprint(d.Plan.NetCents),
+					fmt.Sprint(d.Plan.SizeCents), fmt.Sprint(d.Plan.GasCostCents), fmt.Sprint(time.Since(t0).Milliseconds()))
+			}
+		}
+	}
+}
+
+// shortAction groups the reasons for the summary ("size 1200¢ above cap" -> "size").
+func shortAction(a string) string {
+	for i, c := range a {
+		if c == ' ' || c == ':' {
+			return a[:i]
+		}
+	}
+	return a
+}
+
+func shortKey(k string) string {
+	if len(k) > 20 {
+		return k[:10] + "…" + k[len(k)-6:]
+	}
+	return k
+}
+
+func centsUSD(c int64) string {
+	if c == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("$%.2f", float64(c)/100)
+}
+
+// m1Limits: the dry-run limits from the flags (Live is never set here: W5.7 dry-run first).
+func m1Limits(minNet, maxSize, maxGasDay, maxLossDay float64, maxReverts int) strategy.Limits {
+	return strategy.Limits{Enabled: true, MinNetCents: int64(minNet * 100), MaxSizeCents: int64(maxSize * 100),
+		MaxGasDayCents: int64(maxGasDay * 100), MaxLossDayCents: int64(maxLossDay * 100), MaxRevertsInRow: maxReverts}
+}

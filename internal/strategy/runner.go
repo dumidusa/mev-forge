@@ -169,6 +169,9 @@ func (r *Runner) one(ctx context.Context, m *module, n string, o Opportunity) De
 		d.Action = "dry-run"
 		return d
 	}
+	if tx.To == ([20]byte{}) {
+		return r.drop(m, d, "build: no contract address (not deployed)")
+	}
 	if err := r.sender.Send(ctx, n, tx); err != nil {
 		return r.drop(m, d, "send: "+err.Error())
 	}
