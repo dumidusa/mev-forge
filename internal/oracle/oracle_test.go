@@ -256,3 +256,44 @@ func TestABIHelpers(t *testing.T) {
 		t.Fatal("AddrWord accepted a non-address word")
 	}
 }
+
+// W5.1c: a pending answer (Flashblock) gives the new price of every oracle reading the feed, and leaves
+// the state untouched. Same hand numbers as above: SCALE 1e28, XRP 2.50 -> 2.5e36; 2.40 -> 2.4e36.
+func TestPreviewAnswer(t *testing.T) {
+	s := NewState()
+	agg := Addr{0xaa}
+	f := &Feed{Proxy: Addr{0xf1}, Aggregator: agg, Mode: FeedEvent, Answer: u("250000000"), Decimals: 8}
+	s.AddFeed(f)
+	o := &Oracle{Addr: Addr{0x01}, Scale: u("10000000000000000000000000000"), BaseAssets: u("1"), QuoteAssets: u("1"),
+		Feeds: [4]*Feed{f, nil, nil, nil}}
+	inv := &Oracle{Addr: Addr{0x02}, Scale: u("10000000000000000000000000000"), BaseAssets: u("1"), QuoteAssets: u("1"),
+		Feeds: [4]*Feed{nil, nil, f, nil}} // the same feed as QUOTE: USDC per... inverse direction
+	s.AddOracle(o)
+	s.AddOracle(inv)
+	p := s.PreviewAnswer(agg, u("240000000"))
+	po, pi := p[o], p[inv] // map values are not addressable: copy
+	if len(p) != 2 || po.Old.Dec() != "2500000000000000000000000000000000000" || po.New.Dec() != "2400000000000000000000000000000000000" || !po.OK {
+		t.Fatalf("preview %+v", po)
+	}
+	// inverse: floor(1e28 / 2.4e8) = 41666666666666666666
+	if pi.New.Dec() != "41666666666666666666" {
+		t.Fatalf("inverse %s", pi.New.Dec())
+	}
+	if f.Answer.Dec() != "250000000" || o.Price.Dec() != "2500000000000000000000000000000000000" {
+		t.Fatal("PreviewAnswer must not change the state")
+	}
+	if len(s.PreviewAnswer(agg, u("250000000"))) != 0 {
+		t.Fatal("same answer = no change")
+	}
+	if s.PreviewAnswer(Addr{0xbb}, u("1")) != nil {
+		t.Fatal("unknown aggregator")
+	}
+	neg := s.PreviewAnswer(agg, *new(uint256.Int).Neg(ptr(u("1"))))
+	if pr, ok := neg[o]; !ok || pr.OK {
+		t.Fatal("a negative pending answer makes price() revert")
+	}
+	agg2, ans, at, ok, err := ParseAnswerUpdated(answerLog(agg, ptr(u("240000000")), 1700000000))
+	if err != nil || !ok || agg2 != agg || ans.Dec() != "240000000" || at != 1700000000 {
+		t.Fatalf("parse: %v %v %v %s %d", err, ok, agg2, ans.Dec(), at)
+	}
+}

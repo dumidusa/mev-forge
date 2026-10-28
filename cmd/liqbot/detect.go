@@ -71,6 +71,7 @@ func cmdDetect(args []string) int {
 	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
 	llamaEvery := fs.Duration("llama-refresh", 30*time.Minute, "how often to re-check oracle prices against DefiLlama")
 	cpuProf := fs.String("cpuprofile", "", "write a CPU profile here (go tool pprof bin/liqbot <file>)")
+	flashblocks := fs.Bool("flashblocks", true, "W5.1c: follow pending price updates in Flashblocks (pendingLogs) and flag positions EARLY, before the block is sealed")
 	modules := fs.String("modules", "", "strategy modules to run in DRY-RUN (decide + build, never send): m1 (W5.0c)")
 	m1MinNet := fs.Float64("m1-min-net-usd", 1, "M1: skip plans below this NET (USD)")
 	m1MaxSize := fs.Float64("m1-max-size-usd", 50_000, "M1: max repaid debt per liquidation (USD)")
@@ -424,6 +425,13 @@ func cmdDetect(args []string) int {
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
 	go ws.Run(ctx)
 	go chain.Poll(ctx, rpc, time.Second, headCh, logf)
+	var fbCh chan chain.PendingLog // nil = off: that select case never fires
+	if *flashblocks && wsURL != "" {
+		d.fb = newEarly(wsURL, logf)
+		fbCh = d.fb.ch
+		go d.fb.pl.Run(ctx)
+		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
+	}
 
 	var st detStages
 	var caughtUp bool
@@ -463,6 +471,10 @@ loop:
 		select {
 		case <-ctx.Done():
 			break loop
+		case p := <-fbCh:
+			if caughtUp { // before we follow the head live, the state is behind: a preview would be wrong
+				d.onPending(p, tracker.Tip())
+			}
 		case h0 := <-headCh:
 			// take every head already waiting: when we are behind, the blocks
 			// in between are applied together (logs in parallel, oracle poll
@@ -709,6 +721,7 @@ loop:
 		fmt.Fprintf(w, "%-34s quoted %d (NET > 0: %d), failed %d, dropped %d\n", "NET (DEX quotes)",
 			nw.Done.Load(), nw.Positive.Load(), nw.Failed.Load(), nw.Dropped.Load())
 	}
+	fmt.Fprintf(w, "%-34s %s\n", "flashblocks (W5.1c, OBSERVED)", d.fb.summary())
 	if mod != nil {
 		st := mod.r.Stats()[liquidation.Name]
 		fmt.Fprintf(w, "%-34s M1: %d opportunities, %d simulated, %d would be sent (dry-run), %d dropped %v, %d events dropped (busy)\n",
@@ -780,6 +793,9 @@ loop:
 	}
 	if n == 0 {
 		fmt.Fprintf(w, "%-5s %-32s %s\n", "WARN", "real liquidations seen live", "0: W2.6 not exercised yet; liquidations come in waves - run longer (hours) or on a volatile day")
+	}
+	if d.fb != nil && d.fb.logs == 0 {
+		fmt.Fprintf(w, "%-5s %-32s %s\n", "WARN", "flashblocks stream", "0 pending logs: does this provider support eth_subscribe(\"pendingLogs\")? (-flashblocks=false to switch it off)")
 	}
 	if d.classes[ClsSameBlock] > 0 {
 		fmt.Fprintf(w, "%-5s %-32s %d: the winner liquidated in the SAME block as the price update -> block-by-block data is too late for these; needs Flashblocks / pre-confirmations (R5)\n",
@@ -881,6 +897,7 @@ type detector struct {
 	// W5.0c: strategy modules (dry-run); the block's NEW verified hits are handed off after the scan
 	mod    *modRunner
 	m1Hits []liq.MorphoHit
+	fb     *earlyState // W5.1c Flashblocks (nil = off)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1573,6 +1590,7 @@ func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip
 		d.nDust++
 		return
 	}
+	d.confirmEarly(f.Key, seen) // W5.1c: had we flagged it from a Flashblock already?
 	if d.mod != nil {
 		d.m1Hits = append(d.m1Hits, h) // a copy: verified, live, not dust
 	}
