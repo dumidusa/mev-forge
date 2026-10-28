@@ -222,6 +222,17 @@ func cmdDetect(args []string) int {
 	}
 	fmt.Printf("oracles   %d oracles for %d markets with debt: %d formula (%d event feeds), %d polled, %d revert  [%s, EXACT at block %d]\n",
 		rep.Oracles, len(refs), rep.ChainlinkV2, rep.EventFeeds, rep.Polled, rep.Reverting, time.Since(t0).Round(time.Second), snap.Number)
+	svrPath := filepath.Join("data", "svr_feeds_"+cfg.Chain+".json")
+	svrFeeds, err := loadSVRFeeds(filepath.Join("config", cfg.Chain+"_svr_feeds.json"), svrPath)
+	if err != nil {
+		return fail("SVR feed list", err)
+	}
+	nSVR := 0
+	for _, a := range svrFeeds { // known SVR feeds: polled from the first block (no stale price until one is seen)
+		nSVR += osy.PollFeedsOf(a)
+	}
+	fmt.Printf("svr feeds %d known Chainlink SVR aggregators -> %d of our feeds polled from the start (%s + %s)\n",
+		len(svrFeeds), nSVR, filepath.Join("config", cfg.Chain+"_svr_feeds.json"), svrPath)
 	logs.addrs = append(logs.addrs, osy.S.Aggregators)
 	osy.Logs = func(c context.Context, hash string) ([]eth.Log, error) {
 		aggs := osy.S.Aggregators()
@@ -344,6 +355,7 @@ func cmdDetect(args []string) int {
 
 	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
+		svrFeeds: svrFeeds, svrPath: svrPath,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
 		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64),
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
@@ -351,6 +363,9 @@ func cmdDetect(args []string) int {
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
 		gasCh: make(chan uint64, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
+	for _, a := range svrFeeds { // already known: no new RULE alert for them
+		d.svrAlerted[strings.ToLower(a.String())] = true
+	}
 	if as != nil {
 		v, why := aaveSelfTest(ctx, d, snap.Hash, snap.Timestamp, 300)
 		d.aaveMath = v
@@ -843,6 +858,8 @@ type detector struct {
 	kindSeen   map[string]bool
 	kinds      map[string]int
 	svrAlerted map[string]bool
+	svrFeeds   []oracle.Addr // every SVR aggregator seen (saved to svrPath when a new one shows up)
+	svrPath    string
 
 	// B5: winners' real gas; B4: borrow-rate refresh; B7: position drift inside detect
 	ctx        context.Context // the run's context (background jobs stop with it)
@@ -1204,20 +1221,27 @@ func (d *detector) checkUpdateKinds(ctx context.Context, all []eth.Log) {
 
 func (d *detector) recordKind(k [2]string, block uint64) {
 	d.kinds[k[1]]++
-	if k[1] == "transmitSecondary" { // SVR feed: its answer can change without an event -> poll it
-		if a, err := oracle.ParseAddr(k[0]); err == nil {
-			d.osy.PollFeedsOf(a)
-		}
+	if k[1] != "transmitSecondary" {
+		return
 	}
-	if k[1] == "transmitSecondary" && !d.svrAlerted[k[0]] {
-		d.svrAlerted[k[0]] = true
-		desc := k[0]
-		if a, err := oracle.ParseAddr(k[0]); err == nil {
-			for _, f := range d.osy.S.ByAgg[a] {
-				desc = orAddr(f.Desc, f.Proxy) + " (" + k[0] + ")"
-			}
+	a, err := oracle.ParseAddr(k[0])
+	desc := k[0]
+	if err == nil { // the name first: PollFeedsOf takes the feeds out of ByAgg (2026-10-28 alerts had no name)
+		for _, f := range d.osy.S.ByAgg[a] {
+			desc = orAddr(f.Desc, f.Proxy) + " (" + k[0] + ")"
 		}
-		d.alert("RULE", block, fmt.Sprintf("SVR update (transmitSecondary) on our feed %s: liquidations on it may now be an OEV auction, not a speed race - check before trusting its numbers", desc))
+		d.osy.PollFeedsOf(a) // SVR feed: its answer can change without an event -> poll it
+	}
+	if d.svrAlerted[k[0]] {
+		return
+	}
+	d.svrAlerted[k[0]] = true
+	d.alert("RULE", block, fmt.Sprintf("SVR update (transmitSecondary) on our feed %s: liquidations on it may now be an OEV auction, not a speed race - check before trusting its numbers", desc))
+	if err == nil && d.svrPath != "" {
+		d.svrFeeds = append(d.svrFeeds, a)
+		if err := saveSVRFeeds(d.svrPath, d.svrFeeds); err != nil {
+			d.out.Printf("WARN   could not save the SVR feed list %s: %v\n", d.svrPath, err)
+		}
 	}
 }
 
