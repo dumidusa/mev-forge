@@ -118,7 +118,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
 - [x] W5.0 **strategy decision** ✅ 2026-10-28 (docs/STRATEGY.md "Final decision"): build **M1** liquidations → **M3** Base arb (validity txs) → **M4** ETH rate arb (maybe); parked C1 / I1 / M5 / M2 (capital / CEX)
 - [x] W5.0b **strategy plug-in interface** ✅ 2026-10-28 (`internal/strategy`): Detect → Simulate → Build; the Runner enforces OFF + dry-run by default, min profit, size cap, gas/day, loss/day + revert-streak kill switch (manual reset only), per-module P&L, money in integer cents; 5 tests incl. -race
-- [ ] W5.0c **M1 as a module**: wrap `detect` (Morpho + Aave hits → Opportunities, exact sim → Plan, `liqtx` → Tx) and run it through the Runner in dry-run
+- [x] W5.0c **M1 as a module** ✅ code 2026-10-28 (`internal/modules/liquidation`, `liqbot detect -modules m1`): NEW verified Morpho hits → Runner (dry-run) → exact sizes 100–10 % → DEX quotes → NET after gas + L1 fee → minProfit guard (loan units, integer) → `liquidateMorpho` calldata; runs in its own goroutine on a per-block price snapshot (race-free); every plan stops at `build: route` until W5.1d · ⏳ your run: check the DECIDE lines
 - [ ] W5.1c 🔴 **Flashblocks inside `detect`** (flashwatch is separate today): 61–90 % of big liqs are won IN the update's block
 - [ ] W5.1d **route search in Go** (today only the fork test picks the route; the live tx is built with an empty route)
 - [ ] W5.1e **batch liquidation** (W4.7): many borrowers, one tx, one sale — winners pay 235k gas/liq that way

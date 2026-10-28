@@ -1,0 +1,241 @@
+package liquidation
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/dexquote"
+	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/liqtx"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/holiman/uint256"
+)
+
+var (
+	usdc = morpho.Addr{0x0c}
+	weth = morpho.Addr{0x0e}
+	user = morpho.Addr{0xbb}
+)
+
+func u(s string) uint256.Int { var x uint256.Int; _ = x.SetFromDecimal(s); return x }
+
+// The position (hand-set): 10 WETH collateral at 2,000 USDC (oracle 2000e6 * 1e36 / 1e18 = 2e27),
+// LLTV 86 % -> max borrow 17,200 USDC; debt 18,000 USDC -> unhealthy. Repaying all 18,000 seizes
+// 18,000 x LIF / 2,000 WETH, LIF = 1 / (1 - 0.3 x 0.14) = 1.04384 -> 9.3946 WETH < 10: "repay all".
+func hit(t *testing.T) liq.MorphoHit {
+	t.Helper()
+	m := morpho.Market{Params: morpho.MarketParams{LoanToken: usdc, CollateralToken: weth, Oracle: morpho.Addr{1},
+		IRM: morpho.Addr{2}, LLTV: u("860000000000000000")},
+		TotalBorrowAssets: u("18000000000"), TotalBorrowShares: u("18000000000000000")}
+	p := morpho.Position{BorrowShares: u("18000000000000000"), Collateral: u("10000000000000000000")}
+	price := u("2000000000000000000000000000")
+	full, err := morpho.MaxLiq(&p, &m, &price)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.BySeize || full.RepaidAssets.Uint64() != 18_000_000_000 {
+		t.Fatalf("hand check: repay all 18,000 USDC, got %s by-seize %v", full.RepaidAssets.Dec(), full.BySeize)
+	}
+	return liq.MorphoHit{Key: morpho.PosKey{Market: m.Params.ID(), User: user}, Liq: full, Price: price, Market: m, Pos: p}
+}
+
+type env struct{ unverified bool }
+
+func (e env) Token(a morpho.Addr) (float64, uint8, bool) {
+	switch a {
+	case usdc:
+		return 1, 6, true
+	case weth:
+		return 2000, 18, true
+	}
+	return 0, 0, false
+}
+func (e env) Verified(morpho.ID, *morpho.Market) bool { return !e.unverified }
+func (e env) NativeUSD() float64                      { return 2000 }
+
+// quoter sells WETH at `px` USDC per WETH minus `impact` bps per whole WETH sold (concave, like a pool).
+type quoter struct {
+	px, impact uint64
+	none       bool
+	err        error
+}
+
+func (q quoter) Sell(_ context.Context, _, _ morpho.Addr, amounts []*uint256.Int, _ string) ([]Sale, error) {
+	if q.err != nil {
+		return nil, q.err
+	}
+	out := make([]Sale, len(amounts))
+	for i, a := range amounts {
+		if q.none {
+			continue
+		}
+		// out = a * px / 1e12 * (1 - impact * a / 1e18 / 10000)   [USDC units, rounded down]
+		v := new(uint256.Int).Mul(a, uint256.NewInt(q.px))
+		v.Div(v, uint256.NewInt(1e12))
+		cut := new(uint256.Int).Mul(v, new(uint256.Int).Mul(a, uint256.NewInt(q.impact)))
+		cut.Div(cut, new(uint256.Int).Mul(uint256.NewInt(1e18), uint256.NewInt(10_000)))
+		out[i] = Sale{Out: v.Sub(v, cut), Route: dexquote.Route{}}
+	}
+	return out, nil
+}
+
+type gas struct{ wei uint64 }
+
+func (g gas) CostWei(context.Context, chain.Header) (*uint256.Int, error) {
+	return uint256.NewInt(g.wei), nil
+}
+
+type router struct{}
+
+func (router) Encode(context.Context, dexquote.Route) ([]byte, error) { return []byte{0xaa, 0xbb}, nil }
+
+func batch(t *testing.T) *Batch {
+	return &Batch{Block: chain.Header{Number: 100, Hash: "0xb", Timestamp: 1_000}, Hits: []liq.MorphoHit{hit(t)}}
+}
+
+func detectOne(t *testing.T, m *M1) strategy.Opportunity {
+	t.Helper()
+	o := m.Detect(context.Background(), strategy.Event{Chain: "base", Payload: batch(t)})
+	if len(o) != 1 {
+		t.Fatalf("want 1 opportunity, got %d", len(o))
+	}
+	return o[0]
+}
+
+func TestDetect(t *testing.T) {
+	h := hit(t)
+	m := New(Config{MinGrossUSD: 1}, env{}, quoter{}, gas{}, nil)
+	o := detectOne(t, m)
+	// estimate = GROSS bonus at the oracle price, in cents
+	if want := int64(h.Liq.Bonus.Uint64() / 10_000); o.EstNetCents != want || o.Block != 100 || o.Module != Name {
+		t.Fatalf("estimate %d want %d (%+v)", o.EstNetCents, want, o)
+	}
+	if got := New(Config{MinGrossUSD: 1}, env{unverified: true}, quoter{}, gas{}, nil).Detect(context.Background(),
+		strategy.Event{Payload: batch(t)}); len(got) != 0 {
+		t.Fatal("unverified market must be skipped")
+	}
+	if got := New(Config{MinGrossUSD: 1e9}, env{}, quoter{}, gas{}, nil).Detect(context.Background(),
+		strategy.Event{Payload: batch(t)}); len(got) != 0 {
+		t.Fatal("dust must be skipped")
+	}
+	if m.Detect(context.Background(), strategy.Event{Payload: "not a batch"}) != nil {
+		t.Fatal("foreign payload must give nothing")
+	}
+}
+
+// Linear sale at 1,995 USDC/WETH (0.25 % below the oracle), gas 0.0001 ETH = $0.20, slippage buffer 1 %:
+// every size makes the same % -> the biggest (100 %) wins.
+// 100 %: seized S = 18,000 x LIF / 2,000 WETH; out = S x 1,995; NET = out - 18,000 - 0.20.
+func TestSimulateLinearPicksFull(t *testing.T) {
+	h := hit(t)
+	m := New(Config{SlipBps: 100}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	p, err := m.Simulate(context.Background(), detectOne(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := p.Payload.(*plan)
+	out := new(uint256.Int).Div(new(uint256.Int).Mul(&h.Liq.SeizedAssets, uint256.NewInt(1995)), uint256.NewInt(1e12))
+	profit := new(uint256.Int).Sub(out, &h.Liq.RepaidAssets) // USDC units
+	wantNet := int64((profit.Uint64()+5_000)/10_000) - 20    // cents, gas $0.20
+	if pl.sizeBps != 10000 || p.NetCents != wantNet || p.GasCostCents != 20 || p.SizeCents != 1_800_000 {
+		t.Fatalf("size %d net %d (want %d) gas %d size %d", pl.sizeBps, p.NetCents, wantNet, p.GasCostCents, p.SizeCents)
+	}
+	// minProfit = profit - 1 % of the sale (EXACT integer)
+	slip := new(uint256.Int).Div(new(uint256.Int).Mul(out, uint256.NewInt(100)), uint256.NewInt(10_000))
+	if want := new(uint256.Int).Sub(profit, slip); !pl.minProfit.Eq(want) {
+		t.Fatalf("minProfit %s want %s", pl.minProfit.Dec(), want.Dec())
+	}
+}
+
+// Concave sale: the price drops 60 bps per WETH sold -> selling all ~9.4 WETH loses ~5.6 % (more than the
+// ~4.4 % bonus); a smaller size sells with less impact and keeps more.
+func TestSimulateConcavePicksSmaller(t *testing.T) {
+	m := New(Config{}, env{}, quoter{px: 1995, impact: 60}, gas{wei: 1e14}, router{})
+	p, err := m.Simulate(context.Background(), detectOne(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := p.Payload.(*plan).sizeBps; b == 10000 {
+		t.Fatalf("with price impact the best size must be below 100 %%, got %d", b)
+	}
+}
+
+func TestSimulateErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		q    quoter
+		g    uint64
+		want error
+	}{
+		{"no route", quoter{none: true}, 1e14, ErrNoRoute},
+		{"sale below repaid", quoter{px: 1900}, 1e14, ErrNoMargin}, // 5 % below the oracle > 4.4 % bonus
+		{"gas eats it", quoter{px: 1995}, 1e18, ErrNoMargin},       // 1 ETH gas = $2,000
+		{"quote error", quoter{err: errors.New("rpc down")}, 1e14, nil},
+	}
+	for _, c := range cases {
+		m := New(Config{}, env{}, c.q, gas{wei: c.g}, router{})
+		_, err := m.Simulate(context.Background(), detectOne(t, m))
+		if err == nil || (c.want != nil && !errors.Is(err, c.want)) {
+			t.Errorf("%s: got %v want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestBuild(t *testing.T) {
+	h := hit(t)
+	m := New(Config{Liquidator: morpho.Addr{0x77}, DeadlineSec: 10}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	p, err := m.Simulate(context.Background(), detectOne(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := p.Payload.(*plan)
+	// full "repay all": seizedAssets = 0, repaidShares = the debt's shares
+	want := liqtx.AppendLiquidateMorpho(nil, &h.Market.Params, user, &uint256.Int{}, &h.Liq.RepaidShares,
+		&pl.minProfit, 1_010, []byte{0xaa, 0xbb})
+	if !bytes.Equal(tx.Data, want) || tx.Deadline != 1_010 || tx.To != (morpho.Addr{0x77}) {
+		t.Fatalf("calldata / deadline / to mismatch: deadline %d", tx.Deadline)
+	}
+	if !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorpho[:]) {
+		t.Fatal("selector")
+	}
+	// a partial size passes seizedAssets instead
+	pl.sizeBps = 5000
+	tx2, _ := m.Build(context.Background(), p)
+	if bytes.Equal(tx2.Data, tx.Data) {
+		t.Fatal("a partial size must pass seizedAssets, not repaidShares")
+	}
+	if !bytes.Equal(tx.Data, want) {
+		t.Fatal("the first Tx must not change when the calldata buffer is reused")
+	}
+	if _, err := New(Config{}, env{}, quoter{px: 1995}, gas{wei: 1e14}, nil).Build(context.Background(), p); err == nil ||
+		!strings.Contains(err.Error(), "W5.1d") {
+		t.Fatalf("no router must be a clear build error, got %v", err)
+	}
+}
+
+// End to end through the Runner in dry-run: the safety layer sees M1's plan.
+func TestThroughRunner(t *testing.T) {
+	r := strategy.NewRunner(nil, nil, nil)
+	_ = r.Add(New(Config{SlipBps: 50}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{}),
+		strategy.Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 2_000_000, MaxGasDayCents: 10_000})
+	d := r.Handle(context.Background(), strategy.Event{Chain: "base", Kind: strategy.NewBlock, Payload: batch(t)})
+	if len(d) != 1 || d[0].Action != "dry-run" || d[0].Plan.NetCents <= 0 {
+		t.Fatalf("%+v", d)
+	}
+	r2 := strategy.NewRunner(nil, nil, nil)
+	_ = r2.Add(New(Config{}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{}),
+		strategy.Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 1_000_000, MaxGasDayCents: 10_000})
+	if d := r2.Handle(context.Background(), strategy.Event{Payload: batch(t)}); len(d) != 1 ||
+		!strings.HasPrefix(d[0].Action, "size") {
+		t.Fatalf("18,000 USDC repaid is above a $10k cap: %+v", d)
+	}
+}

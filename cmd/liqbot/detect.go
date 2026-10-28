@@ -25,6 +25,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/hypersync"
 	"github.com/dumidu/mev-sim/internal/liq"
 	"github.com/dumidu/mev-sim/internal/liqtx"
+	"github.com/dumidu/mev-sim/internal/modules/liquidation"
 	"github.com/dumidu/mev-sim/internal/morphosync"
 	"github.com/dumidu/mev-sim/internal/multicall"
 	"github.com/dumidu/mev-sim/internal/oracle"
@@ -32,6 +33,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/pricecheck"
 	"github.com/dumidu/mev-sim/internal/protocols/aave"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/holiman/uint256"
 )
 
@@ -69,6 +71,13 @@ func cmdDetect(args []string) int {
 	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
 	llamaEvery := fs.Duration("llama-refresh", 30*time.Minute, "how often to re-check oracle prices against DefiLlama")
 	cpuProf := fs.String("cpuprofile", "", "write a CPU profile here (go tool pprof bin/liqbot <file>)")
+	modules := fs.String("modules", "", "strategy modules to run in DRY-RUN (decide + build, never send): m1 (W5.0c)")
+	m1MinNet := fs.Float64("m1-min-net-usd", 1, "M1: skip plans below this NET (USD)")
+	m1MaxSize := fs.Float64("m1-max-size-usd", 50_000, "M1: max repaid debt per liquidation (USD)")
+	m1MaxGasDay := fs.Float64("m1-max-gas-day-usd", 20, "M1: gas budget per UTC day (USD)")
+	m1MaxLossDay := fs.Float64("m1-max-loss-day-usd", 50, "M1: kill switch above this loss per UTC day (USD)")
+	m1MaxReverts := fs.Int("m1-max-reverts", 3, "M1: kill switch after more reverts in a row than this")
+	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
@@ -281,6 +290,7 @@ func cmdDetect(args []string) int {
 		"net":          {"key", "block", "pair", "best_bps", "seized", "repaid", "out", "net_usd_best", "net_usd_full", "route"},
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
+		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
 	})
 	if err != nil {
 		return fail("output", err)
@@ -303,7 +313,36 @@ func cmdDetect(args []string) int {
 		fmt.Printf("net       OFF: config has no DEX quoter addresses (%v)\n", err)
 	}
 
-	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes,
+	var mod *modRunner
+	if strings.Contains(*modules, "m1") {
+		v, err := dexquote.BaseVenues(cfg.Addr)
+		if err != nil || cfg.Addr("weth") == "" || cfg.Addr("usdc") == "" {
+			return fail("-modules m1 needs the DEX quoter addresses in the config", err)
+		}
+		weth, _ := dexquote.ParseAddr(cfg.Addr("weth"))
+		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
+		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes}
+		if nw != nil {
+			g.observed = nw.gasObs.Load
+		}
+		var liquidator morpho.Addr
+		if a := cfg.Addr("liquidator"); a != "" {
+			liquidator = mustAddr(a)
+		}
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: *m1Slip},
+			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
+			g, nil) // Router nil: pool encoding is W5.1d -> every plan ends at "build: route ..."
+		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })
+		if err := r.Add(m1, m1Limits(*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)); err != nil {
+			return fail("modules", err)
+		}
+		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}}
+		go mod.run(wctx)
+		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts; route encoding = W5.1d\n",
+			*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)
+	}
+
+	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
 		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64),
@@ -631,6 +670,9 @@ loop:
 	if nw != nil {
 		<-nw.stopped
 	}
+	if mod != nil {
+		<-mod.stopped
+	}
 	out.Close()
 
 	// ---- 6. summary + verdict (stdout + report file)
@@ -649,6 +691,11 @@ loop:
 	if nw != nil {
 		fmt.Fprintf(w, "%-34s quoted %d (NET > 0: %d), failed %d, dropped %d\n", "NET (DEX quotes)",
 			nw.Done.Load(), nw.Positive.Load(), nw.Failed.Load(), nw.Dropped.Load())
+	}
+	if mod != nil {
+		st := mod.r.Stats()[liquidation.Name]
+		fmt.Fprintf(w, "%-34s M1: %d opportunities, %d simulated, %d would be sent (dry-run), %d dropped %v, %d events dropped (busy)\n",
+			"modules (W5.0c, dry-run)", st.Detected, st.Simulated, st.DryRun, st.Dropped, mod.actions, mod.dropped.Load())
 	}
 	fmt.Fprintf(w, "%-34s %d Morpho + %d Aave positions were unhealthy when we started (nobody liquidates them) · %d hits in UNVERIFIED markets · %d dust hits (< $%.0f GROSS): counted, not shown\n",
 		"not shown", len(d.stuck), len(d.aStuck), d.nUnverified, d.nDust, d.minGross)
@@ -811,6 +858,10 @@ type detector struct {
 	hotOracles, hotKnown map[oracle.Addr]bool
 	hotBuf               []morpho.Addr
 	txBuf                []byte // W3.4: reused calldata buffer
+
+	// W5.0c: strategy modules (dry-run); the block's NEW verified hits are handed off after the scan
+	mod    *modRunner
+	m1Hits []liq.MorphoHit
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1339,6 +1390,11 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 	for _, f := range opened {
 		d.printMorphoNew(f, tip, seen, live)
 	}
+	if d.mod != nil && len(d.m1Hits) > 0 { // after printing: the module runs in its own goroutine
+		d.mod.submit(strategy.Event{Chain: d.cfg.Chain, Kind: strategy.NewBlock, Block: tip.Number, Seen: seen,
+			Payload: &liquidation.Batch{Block: tip, Hits: d.m1Hits, Env: d.snapshot(d.m1Hits)}})
+		d.m1Hits = nil // handed off: the next block starts a new slice
+	}
 	for _, f := range closed {
 		m := d.ms.S.Markets[f.Key.Market]
 		why := "healthy again"
@@ -1490,6 +1546,9 @@ func (d *detector) printMorphoNew(f *liq.Flag[morpho.PosKey, liq.MorphoHit], tip
 	if !math.IsNaN(grossUSD) && grossUSD < d.minGross {
 		d.nDust++
 		return
+	}
+	if d.mod != nil {
+		d.m1Hits = append(d.m1Hits, h) // a copy: verified, live, not dust
 	}
 	hf := liq.Float(&h.Health.MaxBorrow) / math.Max(liq.Float(&h.Health.Borrowed), 1)
 	kind := "repay all"

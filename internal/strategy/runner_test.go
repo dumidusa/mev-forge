@@ -29,7 +29,24 @@ func (f *fake) Simulate(_ context.Context, o Opportunity) (Plan, error) {
 }
 func (f *fake) Build(_ context.Context, p Plan) (Tx, error) {
 	f.built++
-	return Tx{Deadline: p.Opp.Block + 2, Plan: p}, nil
+	tx := Tx{Deadline: p.Opp.Block + 2, Plan: p}
+	if p.Opp.Key != "noaddr" {
+		tx.To[19] = 1
+	}
+	return tx, nil
+}
+
+func TestLiveNeedsAContract(t *testing.T) {
+	s := &sender{}
+	f := &fake{name: "m1", opps: []Opportunity{opp("noaddr", 900)}, plans: map[string]Plan{"noaddr": {NetCents: 800, SizeCents: 1}}}
+	r := NewRunner(s, nil, nil)
+	l := lim
+	l.Live = true
+	_ = r.Add(f, l)
+	d := r.Handle(context.Background(), Event{})
+	if len(d) != 1 || !strings.HasPrefix(d[0].Action, "build: no contract address") || len(s.sent) != 0 {
+		t.Fatalf("a live send to the zero address must be refused: %+v", d)
+	}
 }
 
 type sender struct{ sent []Tx }
