@@ -1,0 +1,98 @@
+package liquidation
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/oracle"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/dumidu/mev-sim/internal/validity"
+	"github.com/holiman/uint256"
+)
+
+// The test position of m1_test.go (10 WETH, 18,000 USDC debt, LLTV 86 %) behind a Chainlink oracle
+// price = answer x 1e16 (answer 8 decimals: 2,200e8 -> 2.2e27 = $2,200). Healthy at $2,200.
+// Hand trigger (EXACT, Morpho rounding): borrowed = toAssetsUp(18e15 shares) = 18,000,000,000;
+// maxBorrow = floor(floor(10e18 x answer x 1e16 / 1e36) x 0.86): the value floors to 0.1 x answer
+// rounded down, so 209,302,325,589 -> 20,930,232,558 x 0.86 = 17,999,999,999 (liquidatable) and
+// 209,302,325,590 -> 18,000,000,000 (healthy). X = 209,302,325,589 (~$2,093.02).
+func waiting(t *testing.T) (*oracle.Oracle, liq.MorphoHit, validity.Trigger) {
+	h := hit(t)
+	o := &oracle.Oracle{Kind: oracle.KindChainlinkV2, Scale: *uint256.NewInt(1e16), BaseAssets: *uint256.NewInt(1), QuoteAssets: *uint256.NewInt(1)}
+	o.Feeds[0] = &oracle.Feed{Answer: *uint256.NewInt(2200e8)}
+	tr, err := validity.FindTrigger(o, 0, &h.Pos, &h.Market)
+	if err != nil || tr.AlreadyIn {
+		t.Fatalf("trigger: %v %+v", err, tr)
+	}
+	if x := tr.Answer.Uint64(); x != 209_302_325_589 {
+		t.Fatalf("trigger %d, hand 209,302,325,589", x)
+	}
+	return o, h, tr
+}
+
+func TestVirtualHit(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := new(uint256.Int).Mul(&tr.Answer, uint256.NewInt(1e16))
+	if !v.Price.Eq(want) || v.Health.Healthy || v.Liq.SeizedAssets.IsZero() || v.Liq.RepaidAssets.Uint64() < 17_999_000_000 {
+		t.Fatalf("price %s healthy %v repaid %s", v.Price.Dec(), v.Health.Healthy, v.Liq.RepaidAssets.Dec())
+	}
+	// one unit above the trigger the position is healthy -> no virtual hit (exact edge)
+	up := tr
+	up.Answer.AddUint64(&tr.Answer, 1)
+	if _, err := VirtualHit(o, up, h.Key, &h.Pos, &h.Market); err == nil {
+		t.Fatal("healthy at X+1 must be refused")
+	}
+	if _, err := VirtualHit(o, validity.Trigger{AlreadyIn: true}, h.Key, &h.Pos, &h.Market); err == nil {
+		t.Fatal("already liquidatable = a normal tx")
+	}
+}
+
+// End to end: virtual hit -> Detect -> Simulate -> Build gives a tx that WAITS: 3 predicates, 70 s deadline.
+func TestWaitingTx(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr}
+	ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+	if len(ops) != 1 || !strings.HasPrefix(ops[0].Key, "v:") || !strings.HasSuffix(ops[0].Key, ":r8") {
+		t.Fatalf("ops %+v", ops)
+	}
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := tx.Cond.(*validity.Cond)
+	if !ok || c.Key != ops[0].Key || c.Head.Number != 500 || len(c.Preds) != 3 || tx.Deadline != 1_070 {
+		t.Fatalf("cond %+v deadline %d", tx.Cond, tx.Deadline)
+	}
+	// predicate 2 = "answer of round 8 <= X"; predicate 3 = the position word as it is now
+	slot := validity.TransmissionSlot(43, 8)
+	if c.Preds[1].Params["op"] != "<=" || c.Preds[1].Params["value"] != tr.Answer.Hex() || c.Preds[1].Params["slot"] != slot.Hex() {
+		t.Fatalf("pred 2 %+v", c.Preds[1])
+	}
+	pw := validity.MorphoPositionWord(&h.Pos)
+	if c.Preds[2].Params["value"] != pw.Hex() || c.Preds[2].Params["address"] != "0xmorpho" {
+		t.Fatalf("pred 3 %+v", c.Preds[2])
+	}
+	// a normal hit still builds a normal tx
+	pn, _ := m.Simulate(context.Background(), detectOne(t, New(Config{MinGrossUSD: 1}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})))
+	if txn, _ := New(Config{Liquidator: morpho.Addr{0x77}}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{}).Build(context.Background(), pn); txn.Cond != nil {
+		t.Fatal("a normal hit must not carry validity conditions")
+	}
+}

@@ -107,11 +107,7 @@ func FindTrigger(o *oracle.Oracle, feed int, p *morpho.Position, m *morpho.Marke
 	}
 	cur := o.Feeds[feed].Answer
 	unhealthy := func(a *uint256.Int) (bool, error) {
-		c := *o
-		f := *o.Feeds[feed]
-		f.Answer = *a
-		c.Feeds[feed] = &f
-		price, ok := c.Compute()
+		price, ok := PriceAt(o, feed, a)
 		if !ok {
 			return false, nil // price() would revert: no liquidation possible at this answer
 		}
@@ -169,6 +165,18 @@ func FindTrigger(o *oracle.Oracle, feed int, p *morpho.Position, m *morpho.Marke
 	return t, nil
 }
 
+// PriceAt is the oracle's exact price() if feed `feed` answered `a` (the oracle is not changed).
+func PriceAt(o *oracle.Oracle, feed int, a *uint256.Int) (uint256.Int, bool) {
+	if feed < 0 || feed > 3 || o.Feeds[feed] == nil {
+		return uint256.Int{}, false
+	}
+	c := *o
+	f := *o.Feeds[feed]
+	f.Answer = *a
+	c.Feeds[feed] = &f
+	return c.Compute()
+}
+
 // Predicate is one entry of the "validity" array (docs: Validity Transaction RPC).
 type Predicate struct {
 	Type   string            `json:"type"`
@@ -204,6 +212,11 @@ type LiquidationPlan struct {
 
 // Predicates builds the 4 predicates of the plan (package doc).
 func (l *LiquidationPlan) Predicates() []Predicate {
+	return append(l.Watch(), BlockNumber("<=", l.MaxBlock))
+}
+
+// Watch is predicates 1-3 (the Sender adds the block bound itself).
+func (l *LiquidationPlan) Watch() []Predicate {
 	ts := TransmissionSlot(l.TxSlotBase, l.NextRound)
 	op := "<="
 	if !l.Trigger.Below {
@@ -215,7 +228,6 @@ func (l *LiquidationPlan) Predicates() []Predicate {
 		Storage(l.Aggregator, &ts, &AnswerMask, ">", new(uint256.Int)),
 		Storage(l.Aggregator, &ts, &AnswerMask, op, &l.Trigger.Answer),
 		Storage(l.Morpho, &ps, nil, "=", &pw),
-		BlockNumber("<=", l.MaxBlock),
 	}
 }
 

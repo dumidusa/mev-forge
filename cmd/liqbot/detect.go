@@ -81,6 +81,8 @@ func cmdDetect(args []string) int {
 	m1MaxReverts := fs.Int("m1-max-reverts", 3, "M1: kill switch after more reverts in a row than this")
 	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
+	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
+	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	modulesCfg := fs.String("modules-config", "", "W5.3 module limits file (default config/<chain>_modules.json; explicitly set -m1-* flags override it)")
 	fs.Parse(args)
 	set := map[string]bool{}
@@ -453,6 +455,13 @@ func cmdDetect(args []string) int {
 		go d.fb.pl.Run(ctx)
 		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
 	}
+	if mod != nil && *m1Wait {
+		d.wait = newWaitState(*m1Near, 10, 10) // 10 plans per block (ASSUMED: each costs ~3 RPC calls), re-hand after 10 blocks = sender expiry
+		aggs := eventAggs(osy.Markets)
+		go d.wait.findSlots(ctx, rpc, aggs)
+		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",
+			100**m1Near, len(aggs))
+	}
 
 	var st detStages
 	var caughtUp bool
@@ -746,6 +755,9 @@ loop:
 			nw.Done.Load(), nw.Positive.Load(), nw.Failed.Load(), nw.Dropped.Load())
 	}
 	fmt.Fprintf(w, "%-34s %s\n", "flashblocks (W5.1c, OBSERVED)", d.fb.summary())
+	if d.wait != nil {
+		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
+	}
 	if mod != nil {
 		st := mod.r.Stats()[liquidation.Name]
 		fmt.Fprintf(w, "%-34s M1: %d opportunities, %d simulated, %d would be sent (dry-run), %d dropped %v, %d events dropped (busy)\n",
@@ -922,6 +934,7 @@ type detector struct {
 	mod    *modRunner
 	m1Hits []liq.MorphoHit
 	fb     *earlyState // W5.1c Flashblocks (nil = off)
+	wait   *waitState  // W5.1b(b) waiting (validity) plans for near positions (nil = off)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1575,6 +1588,9 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 	}
 	s.decided = time.Now()
 	d.buildTxs(&s)
+	if d.wait != nil && d.mod != nil && live {
+		d.anticipate(tip) // after the stamps: not on the decision path of real hits
+	}
 	return s
 }
 

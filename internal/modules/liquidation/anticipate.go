@@ -1,0 +1,68 @@
+package liquidation
+
+// W5.1b(b) / W6.2: liquidations PREPARED before the price update. For a position close to liquidation
+// the scanner finds the exact feed answer X that makes it liquidatable (validity.FindTrigger), and builds
+// a "virtual hit": the position as Morpho would see it at the oracle price for X. M1 simulates and builds
+// it like a real hit; Build adds the validity predicates, so the tx waits inside the Base sequencer and
+// is promoted right after the update that crosses X (docs/BASE_ORDERING.md §4).
+//
+// Only for Chainlink feeds that are NOT SVR: on an SVR feed the auction winner writes the price inside
+// its own liquidation tx, so the position is gone before our tx could be promoted (R2b).
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/oracle"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/validity"
+)
+
+// Watch is where the waiting tx looks (one per virtual hit).
+type Watch struct {
+	Aggregator string // the contract that stores the answer (not the proxy)
+	TxSlotBase uint64 // s_transmissions mapping slot (proven at start)
+	NextRound  uint32 // the round whose answer the tx waits for
+	Morpho     string
+	Trigger    validity.Trigger
+}
+
+// Anticipated is the event payload: virtual hits (price = at the trigger) + where each one waits.
+type Anticipated struct {
+	Block   chain.Header
+	Hits    []liq.MorphoHit
+	Watches []Watch // same order as Hits
+	Env     Env
+}
+
+// VirtualHit is p in market m (accrued) at the oracle price for answer t.Answer of feed t.Feed.
+func VirtualHit(o *oracle.Oracle, t validity.Trigger, key morpho.PosKey, p *morpho.Position, m *morpho.Market) (liq.MorphoHit, error) {
+	if t.AlreadyIn {
+		return liq.MorphoHit{}, errors.New("already liquidatable: a normal tx, not a waiting one")
+	}
+	price, ok := validity.PriceAt(o, t.Feed, &t.Answer)
+	if !ok {
+		return liq.MorphoHit{}, errors.New("price() reverts at the trigger answer")
+	}
+	h, err := morpho.CheckHealth(p, m, &price)
+	if err != nil {
+		return liq.MorphoHit{}, err
+	}
+	if h.Healthy {
+		return liq.MorphoHit{}, fmt.Errorf("healthy at the trigger answer %s (stale trigger)", t.Answer.Dec())
+	}
+	l, err := morpho.MaxLiq(p, m, &price)
+	if err != nil {
+		return liq.MorphoHit{}, err
+	}
+	return liq.MorphoHit{Key: key, Health: h, Liq: l, Price: price, Market: *m, Pos: *p}, nil
+}
+
+// cond is the validity part of a waiting candidate.
+func (w *Watch) preds(h *liq.MorphoHit) []validity.Predicate {
+	pl := validity.LiquidationPlan{Aggregator: w.Aggregator, NextRound: w.NextRound, TxSlotBase: w.TxSlotBase,
+		Trigger: w.Trigger, Morpho: w.Morpho, Market: h.Key.Market, User: h.Key.User, Position: h.Pos}
+	return pl.Watch()
+}
