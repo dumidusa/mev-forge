@@ -1,0 +1,99 @@
+package strategy
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func write(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "modules.json")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadModules(t *testing.T) {
+	m, err := LoadModules(write(t, `{"m1": {"enabled": true, "min_net_usd": 1, "max_size_usd": 50000,
+		"max_gas_day_usd": 20, "max_loss_day_usd": 50, "max_reverts_in_row": 3, "slip_bps": 50}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := m["m1"].Limits() // dollars -> cents, never live by accident
+	if !l.Enabled || l.Live || l.MinNetCents != 100 || l.MaxSizeCents != 5_000_000 || l.MaxGasDayCents != 2_000 ||
+		l.MaxLossDayCents != 5_000 || l.MaxRevertsInRow != 3 {
+		t.Fatalf("%+v", l)
+	}
+}
+
+func TestLoadModulesRefusesBadConfig(t *testing.T) {
+	for name, body := range map[string]string{
+		"typo in a field":    `{"m1": {"enabled": true, "max_size_us": 50000}}`,
+		"negative":           `{"m1": {"max_loss_day_usd": -1}}`,
+		"enabled, no budget": `{"m1": {"enabled": true, "min_net_usd": 1}}`,
+		"enabled, min net 0": `{"m1": {"enabled": true, "max_size_usd": 10, "max_gas_day_usd": 1}}`,
+		"above the ceiling":  `{"m1": {"max_size_usd": 5000000}}`,
+		"slippage 20 %":      `{"m1": {"slip_bps": 2000}}`,
+		"live, not enabled":  `{"m1": {"live": true}}`,
+		"too many reverts":   `{"m1": {"max_reverts_in_row": 500}}`,
+		"not json":           `{"m1": `,
+	} {
+		if _, err := LoadModules(write(t, body)); err == nil {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
+	if _, err := LoadModules(filepath.Join(t.TempDir(), "missing.json")); err == nil {
+		t.Error("missing file")
+	}
+}
+
+func TestKillSurvivesRestart(t *testing.T) {
+	now := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "data", "state.json")
+	l := lim
+	l.MaxRevertsInRow = 0
+	r := NewRunner(nil, clock(&now), nil)
+	r.StatePath = path
+	_ = r.Add(&fake{name: "m1"}, l)
+	_ = r.Record("m1", Outcome{Reverted: true, NetCents: -40, GasCostCents: 40}) // first revert trips it (limit 0)
+	if !r.Stats()["m1"].Killed {
+		t.Fatal("not killed")
+	}
+	// "restart": a new Runner reads the file -> still killed, P&L of today kept
+	r2 := NewRunner(nil, clock(&now), nil)
+	_ = r2.Add(&fake{name: "m1", opps: []Opportunity{opp("x", 900)}, plans: map[string]Plan{"x": {NetCents: 800, SizeCents: 1}}}, l)
+	if err := r2.LoadState(path); err != nil {
+		t.Fatal(err)
+	}
+	st := r2.Stats()["m1"]
+	if !st.Killed || !strings.Contains(st.KillReason, "reverts in a row") || st.NetDayCents != -40 || st.GasDayCents != 40 {
+		t.Fatalf("after restart: %+v", st)
+	}
+	if d := r2.Handle(t.Context(), Event{}); len(d) != 0 {
+		t.Fatal("a module killed before the restart must not run after it")
+	}
+	// next day: budgets start fresh, the kill does not
+	now = now.Add(24 * time.Hour)
+	r3 := NewRunner(nil, clock(&now), nil)
+	_ = r3.Add(&fake{name: "m1"}, l)
+	_ = r3.LoadState(path)
+	if st := r3.Stats()["m1"]; !st.Killed || st.NetDayCents != 0 || st.NetAllCents != -40 {
+		t.Fatalf("next day: %+v", st)
+	}
+	// a manual reset is saved too
+	r3.StatePath = path
+	_ = r3.Reset("m1")
+	r4 := NewRunner(nil, clock(&now), nil)
+	_ = r4.Add(&fake{name: "m1"}, l)
+	_ = r4.LoadState(path)
+	if r4.Stats()["m1"].Killed {
+		t.Fatal("the reset must survive a restart as well")
+	}
+	if err := NewRunner(nil, nil, nil).LoadState(filepath.Join(t.TempDir(), "none.json")); err != nil {
+		t.Fatal("a missing state file = a fresh start")
+	}
+}

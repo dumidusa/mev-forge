@@ -6,8 +6,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -193,8 +195,43 @@ func centsUSD(c int64) string {
 	return fmt.Sprintf("$%.2f", float64(c)/100)
 }
 
-// m1Limits: the dry-run limits from the flags (Live is never set here: W5.7 dry-run first).
-func m1Limits(minNet, maxSize, maxGasDay, maxLossDay float64, maxReverts int) strategy.Limits {
-	return strategy.Limits{Enabled: true, MinNetCents: int64(minNet * 100), MaxSizeCents: int64(maxSize * 100),
-		MaxGasDayCents: int64(maxGasDay * 100), MaxLossDayCents: int64(maxLossDay * 100), MaxRevertsInRow: maxReverts}
+// m1Config (W5.3): the M1 entry of the modules config file, with every flag the user set EXPLICITLY on
+// top (a flag at its default does not override the file). No file / no "m1" entry = the flags alone.
+// src says where the limits came from (printed at start).
+func m1Config(path string, set map[string]bool, fl strategy.ModuleConfig) (strategy.ModuleConfig, string, error) {
+	c, src := fl, "flags"
+	if path != "" {
+		all, err := strategy.LoadModules(path)
+		switch {
+		case err == nil:
+			if fc, ok := all["m1"]; ok {
+				c, src = fc, path
+				if !c.Enabled {
+					return c, src, fmt.Errorf("%s: m1 is disabled (\"enabled\": false) but -modules m1 asks for it", path)
+				}
+			}
+		case !errors.Is(err, os.ErrNotExist):
+			return c, src, err // a broken config never falls back silently
+		}
+	}
+	over := map[string]func(){
+		"m1-min-net-usd":       func() { c.MinNetUSD = fl.MinNetUSD },
+		"m1-max-size-usd":      func() { c.MaxSizeUSD = fl.MaxSizeUSD },
+		"m1-max-gas-day-usd":   func() { c.MaxGasDayUSD = fl.MaxGasDayUSD },
+		"m1-max-loss-day-usd":  func() { c.MaxLossDayUSD = fl.MaxLossDayUSD },
+		"m1-max-reverts":       func() { c.MaxReverts = fl.MaxReverts },
+		"m1-slip-bps":          func() { c.SlipBps = fl.SlipBps },
+		"m1-gas-per-extra-liq": func() { c.GasPerExtraLiq = fl.GasPerExtraLiq },
+	}
+	for name, apply := range over {
+		if set[name] && src != "flags" {
+			apply()
+			src += " + -" + name
+		}
+	}
+	c.Enabled = true
+	if c.Live {
+		return c, src, errors.New("m1 live = true: detect only runs modules in dry-run (W5.7 dry-run week first)")
+	}
+	return c, src, c.Validate("m1")
 }

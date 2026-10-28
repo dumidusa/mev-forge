@@ -80,7 +80,10 @@ func cmdDetect(args []string) int {
 	m1MaxReverts := fs.Int("m1-max-reverts", 3, "M1: kill switch after more reverts in a row than this")
 	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
+	modulesCfg := fs.String("modules-config", "", "W5.3 module limits file (default config/<chain>_modules.json; explicitly set -m1-* flags override it)")
 	fs.Parse(args)
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
 	cfg, err := chainconf.Load(*path)
 	if err != nil {
@@ -328,6 +331,14 @@ func cmdDetect(args []string) int {
 
 	var mod *modRunner
 	if strings.Contains(*modules, "m1") {
+		if *modulesCfg == "" {
+			*modulesCfg = filepath.Join("config", cfg.Chain+"_modules.json")
+		}
+		mc1, src, err := m1Config(*modulesCfg, set, strategy.ModuleConfig{Enabled: true, MinNetUSD: *m1MinNet, MaxSizeUSD: *m1MaxSize,
+			MaxGasDayUSD: *m1MaxGasDay, MaxLossDayUSD: *m1MaxLossDay, MaxReverts: *m1MaxReverts, SlipBps: *m1Slip, GasPerExtraLiq: *m1PerLiq})
+		if err != nil {
+			return fail("module limits", err)
+		}
 		v, err := dexquote.BaseVenues(cfg.Addr)
 		if err != nil || cfg.Addr("weth") == "" || cfg.Addr("usdc") == "" {
 			return fail("-modules m1 needs the DEX quoter addresses in the config", err)
@@ -335,7 +346,7 @@ func cmdDetect(args []string) int {
 		weth, _ := dexquote.ParseAddr(cfg.Addr("weth"))
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
 		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
-			perLiq: *m1PerLiq, perLiqTx: 96}
+			perLiq: mc1.GasPerExtraLiq, perLiqTx: 96}
 		if nw != nil {
 			g.observed = nw.gasObs.Load
 		}
@@ -343,17 +354,24 @@ func cmdDetect(args []string) int {
 		if a := cfg.Addr("liquidator"); a != "" {
 			liquidator = mustAddr(a)
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: *m1Slip},
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })
-		if err := r.Add(m1, m1Limits(*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)); err != nil {
+		if err := r.Add(m1, mc1.Limits()); err != nil {
 			return fail("modules", err)
+		}
+		r.StatePath = filepath.Join("data", "modules_state_"+cfg.Chain+".json") // a kill survives a restart (W5.3)
+		if err := r.LoadState(r.StatePath); err != nil {
+			return fail("module state", err)
+		}
+		if st := r.Stats()[liquidation.Name]; st.Killed {
+			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}}
 		go mod.run(wctx)
-		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts; sale route = pools via factory() (W5.1d)\n",
-			*m1MinNet, *m1MaxSize, *m1MaxGasDay, *m1MaxLossDay, *m1MaxReverts)
+		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, slip %d bps, +%d gas per extra borrower [limits from %s]\n",
+			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.SlipBps, mc1.GasPerExtraLiq, src)
 	}
 
 	d := &detector{cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
@@ -701,6 +719,9 @@ loop:
 	}
 	if mod != nil {
 		<-mod.stopped
+		if err := mod.r.SaveState(mod.r.StatePath); err != nil {
+			logf("module state not saved: %v", err)
+		}
 	}
 	out.Close()
 
