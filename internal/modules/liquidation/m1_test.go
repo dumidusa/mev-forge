@@ -211,6 +211,9 @@ func TestBuild(t *testing.T) {
 	if !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorpho[:]) {
 		t.Fatal("selector")
 	}
+	if tx.GasLimit != 900_000 { // 600k x 1.5 (the sender refuses a tx without a limit)
+		t.Fatalf("gas limit %d", tx.GasLimit)
+	}
 	// a partial size passes seizedAssets instead
 	pl.sizeBps = 5000
 	tx2, _ := m.Build(context.Background(), p)
@@ -304,6 +307,9 @@ func TestSimulateAndBuildBatch(t *testing.T) {
 	want := liqtx.AppendLiquidateMorphoBatch(nil, &h.Market.Params, bl, flash, &pl.minProfit, 1_010, []byte{0xaa, 0xbb})
 	if !bytes.Equal(tx.Data, want) || !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorphoBatch[:]) {
 		t.Fatal("batch calldata mismatch")
+	}
+	if tx.GasLimit != 1_125_000 { // (600k + 150k) x 1.5
+		t.Fatalf("batch gas limit %d", tx.GasLimit)
 	}
 }
 
