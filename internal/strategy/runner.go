@@ -64,6 +64,10 @@ type Runner struct {
 	sender  Sender
 	now     func() time.Time
 	onAlert func(module, msg string)
+
+	// StatePath (W5.3): when set, every Record / Reset saves the kill state + P&L there, so a restart
+	// never forgets a kill. Call LoadState after Add.
+	StatePath string
 }
 
 // NewRunner: sender may be nil while every module is in dry-run. now / alert may be nil.
@@ -247,18 +251,31 @@ func (r *Runner) Record(name string, o Outcome) error {
 	if trip {
 		r.onAlert(name, "KILL SWITCH: "+why)
 	}
+	r.persist(name)
 	return nil
 }
 
-// Reset clears a kill (a person decides; the bot never un-kills itself).
+func (r *Runner) persist(name string) {
+	if r.StatePath == "" {
+		return
+	}
+	if err := r.SaveState(r.StatePath); err != nil {
+		r.onAlert(name, "could not save the module state "+r.StatePath+": "+err.Error())
+	}
+}
+
+// Reset clears a kill (a person decides; the bot never un-kills itself). Saved like a Record.
 func (r *Runner) Reset(name string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	m, ok := r.mods[name]
+	if ok {
+		m.killed, m.st.Killed, m.st.KillReason, m.st.RevertsInRow = false, false, "", 0
+	}
+	r.mu.Unlock()
 	if !ok {
 		return ErrUnknownModule
 	}
-	m.killed, m.st.Killed, m.st.KillReason, m.st.RevertsInRow = false, false, "", 0
+	r.persist(name)
 	return nil
 }
 

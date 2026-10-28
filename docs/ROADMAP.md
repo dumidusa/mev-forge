@@ -112,7 +112,7 @@ Known limits (fix later, written down so we don't forget):
 - [ ] W5.1 calldata templates (hand-encoded), local nonce manager, send to 2 endpoints
 - [ ] W5.1b **validity-tx sender** (`internal/validity`): pre-signed liquidation per near position, 4 predicates, wallet pool (one waiting tx per nonce lane), re-send loop (≤ 60 s, every AnswerUpdated); end-to-end on **Base Sepolia** first
 - [ ] W5.2 bid rule from R5/R6 (priority fee **per gas** among waiting validity txs, measured after 2026-09-30), L1 data fee in profit math
-- [ ] W5.3 limits: max size, max gas/day, max loss/day; **kill switch** (N reverts in a row)
+- [x] W5.3 limits ✅ 2026-10-28: `config/base_modules.json` per module (on/off, live/dry-run, min NET, max size, gas/day, loss/day, reverts in a row, slip, batch gas) validated at start (typos, negatives, no budget, above hard ceilings, live without enabled = refuse to start); explicitly set `-m1-*` flags override; **kill switch + today's P&L survive a restart** (`data/modules_state_base.json`, saved on every outcome / reset; only a manual reset clears a kill); `detect` refuses `live: true` (dry-run week first) · tests incl. kill → restart → still killed → next day budgets fresh, kill kept
 - [ ] W5.4 3 keys (deployer / owner / bot), profit sweep
 - [ ] W5.5 Prometheus + alerts (no new block, RPC errors, low gas, reverts, missed liquidations), 2nd RPC
 - [ ] W5.6 server region test: latency to Base sequencer / RPC from 2–3 regions → pick one; Docker deploy
