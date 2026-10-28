@@ -292,36 +292,86 @@ type FeedUpdate struct {
 	UpdatedAt uint64
 }
 
+// ParseAnswerUpdated reads (aggregator, answer, updatedAt) from an AnswerUpdated log
+// (ok = false: another event).
+func ParseAnswerUpdated(l eth.Log) (agg Addr, answer uint256.Int, at uint64, ok bool, err error) {
+	if len(l.Topics) < 3 || strings.ToLower(l.Topics[0]) != TopicAnswerUpdated {
+		return agg, answer, 0, false, nil
+	}
+	if agg, err = ParseAddr(l.Address); err != nil {
+		return agg, answer, 0, false, err
+	}
+	if err := answer.SetFromHex(trimZeros(l.Topics[1])); err != nil {
+		return agg, answer, 0, false, fmt.Errorf("AnswerUpdated answer topic %q: %w", l.Topics[1], err)
+	}
+	w, err := Word(l.Data, 0)
+	if err != nil || !w.IsUint64() {
+		return agg, answer, 0, false, fmt.Errorf("AnswerUpdated updatedAt: bad data")
+	}
+	return agg, answer, w.Uint64(), true, nil
+}
+
 // ApplyLog applies one AnswerUpdated log of a followed aggregator. Logs of
 // other contracts or events are ignored (ok = false).
 func (s *State) ApplyLog(l eth.Log) (ups []FeedUpdate, err error) {
-	if len(l.Topics) < 3 || strings.ToLower(l.Topics[0]) != TopicAnswerUpdated {
-		return nil, nil
-	}
-	agg, err := ParseAddr(l.Address)
-	if err != nil {
+	agg, answer, at, ok, err := ParseAnswerUpdated(l)
+	if err != nil || !ok {
 		return nil, err
 	}
-	feeds := s.ByAgg[agg]
-	if len(feeds) == 0 {
-		return nil, nil
-	}
-	var answer uint256.Int
-	if err := answer.SetFromHex(trimZeros(l.Topics[1])); err != nil {
-		return nil, fmt.Errorf("AnswerUpdated answer topic %q: %w", l.Topics[1], err)
-	}
-	at, err := Word(l.Data, 0)
-	if err != nil || !at.IsUint64() {
-		return nil, fmt.Errorf("AnswerUpdated updatedAt: bad data")
-	}
-	for _, f := range feeds {
+	for _, f := range s.ByAgg[agg] {
 		old := f.Answer
-		if s.SetFeed(f, answer, at.Uint64(), false) {
+		if s.SetFeed(f, answer, at, false) {
 			f.Updates++
-			ups = append(ups, FeedUpdate{Feed: f, Old: old, New: answer, UpdatedAt: at.Uint64()})
+			ups = append(ups, FeedUpdate{Feed: f, Old: old, New: answer, UpdatedAt: at})
 		}
 	}
 	return ups, nil
+}
+
+// Preview is one oracle's price if a pending answer lands (W5.1c Flashblocks).
+type Preview struct {
+	Old, New uint256.Int
+	OK       bool // false = price() would revert with the new answer
+}
+
+// PreviewAnswer: the price of every oracle that reads `agg`'s event feeds IF its answer became `answer`
+// (a pending AnswerUpdated seen in a Flashblock). The state is left exactly as it was: the sealed block
+// applies the real update through ApplyLog (reorg-safe journal). Only oracles whose price changes are
+// returned. Polled feeds are skipped (their answer comes from the per-block poll).
+func (s *State) PreviewAnswer(agg Addr, answer uint256.Int) map[*Oracle]Preview {
+	feeds := s.ByAgg[agg]
+	if len(feeds) == 0 {
+		return nil
+	}
+	type saved struct {
+		f      *Feed
+		answer uint256.Int
+		failed bool
+	}
+	keep := make([]saved, len(feeds))
+	for i, f := range feeds { // every feed of the aggregator first: an oracle may read two of them
+		keep[i] = saved{f, f.Answer, f.Failed}
+		f.Answer, f.Failed = answer, false
+	}
+	out := map[*Oracle]Preview{}
+	for _, f := range feeds {
+		for _, o := range f.Oracles {
+			if _, done := out[o]; done || o.Kind != KindChainlinkV2 {
+				continue
+			}
+			p, ok := o.Compute()
+			out[o] = Preview{Old: o.Price, New: p, OK: ok}
+		}
+	}
+	for _, k := range keep {
+		k.f.Answer, k.f.Failed = k.answer, k.failed
+	}
+	for o, p := range out {
+		if p.OK == o.OK && p.New == p.Old {
+			delete(out, o)
+		}
+	}
+	return out
 }
 
 // trimZeros makes a 32-byte topic acceptable to SetFromHex (no leading zeros).
