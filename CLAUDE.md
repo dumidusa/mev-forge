@@ -89,7 +89,9 @@ CLAUDE.md
 ├── 7. DECISIONS (2026-10-13)
 │     Build the Base LIQUIDATION BOT first, in Go (we learn DeFi while building)
 │     Chain #2 = HyperEVM (same protocols: Morpho + Aave forks → same adapters)
-│     Rust later only for a hot path (arb route search), only if measured too slow
+│     Rust: allowed wherever it is the better tool (Dumidu 2026-10-28, was "only if measured too slow")
+│        planned: Rust sidecar for M3/M4 = revm local EVM sim + route search (unix socket to the Go bot)
+│        Go stays for the core, M1, sender, safety (M1 check 4–5 ms of a 401 ms block, OBSERVED: RPC-bound)
 │     L2 DEX arb: not now (small pie, crowded). Maybe later as an add-on to the bot core
 │     2026-10-20: ⚡ validity-tx FAST PATH first (ROADMAP top): W2 proof → W3 fork → W4 Morpho contract (gas!)
 │        → W5.1b validity sender → W6. Aave extras later. New research: R9 arb with validity txs, R10 CEX–DEX
@@ -126,7 +128,7 @@ CLAUDE.md
 │   ALGORITHMS (edge = doing less work, not a faster language)
 │     Event-driven + dependency index · positions sorted by liquidation price (range lookup, no full scan)
 │     Oracle anticipation (near Chainlink threshold → pre-built, pre-signed tx) · size to DEX depth (concave)
-│     Two-stage check: float pre-filter → exact uint256 on survivors · Rust only after pprof proves Go is slow
+│     Two-stage check: float pre-filter → exact uint256 on survivors · Rust where it is the better tool (revm sim, M3 route search)
 │   STRATEGY
 │     Money levers in order: size to depth · oracle anticipation · collateral exit · new-market watcher ·
 │        more chains with the same adapters
