@@ -1,10 +1,13 @@
 // Package liquidation is strategy module M1: Morpho Blue liquidations as a strategy.Strategy (W5.0c).
 //
 //	Detect   the block's NEW unhealthy positions (exact check already done by liq.ScanMorpho) ->
-//	         skip unverified markets (oracle vs DefiLlama) and dust; estimate = GROSS bonus (upper bound)
-//	Simulate R1 sizes 100/75/50/25/10 % (morpho.LiqPart, exact) -> DEX sale of each (quotes at the block)
-//	         -> NET = sale - repaid - gas (L2 + L1 fee) -> best size; minProfit guard in loan units
-//	Build    liquidateMorpho calldata for contracts/src/Liquidator.sol (liqtx), with a deadline
+//	         skip unverified markets (oracle vs DefiLlama) and dust; positions of the SAME market in one
+//	         block become ONE candidate (W5.1e batch, up to liqtx.MaxBatch); estimate = GROSS bonus
+//	Simulate R1 sizes 100/75/50/25/10 % (morpho.LiqPart, exact, the same share for every borrower) ->
+//	         ONE DEX sale of the total collateral (quotes at the block) -> NET = sale - repaid - gas
+//	         (L2 + L1 fee, batch gas grows per borrower) -> best size; minProfit guard in loan units
+//	Build    1 borrower: liquidateMorpho · 2+: liquidateMorphoBatch (Morpho flash loan of the repays)
+//	         calldata for contracts/src/Liquidator.sol (liqtx), with a deadline
 //
 // Everything it needs from the outside is an interface (prices, quotes, gas, pool route), so the module
 // is tested offline with hand-computed numbers and the live bot plugs in the real RPC versions.
@@ -57,9 +60,10 @@ type Quoter interface {
 	Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*uint256.Int, blockHash string) ([]Sale, error)
 }
 
-// Gas is the cost of one liquidation tx at the block, in wei of the gas token (L2 execution + L1 data fee).
+// Gas is the cost of one liquidation tx with `liqs` borrowers at the block, in wei of the gas token
+// (L2 execution + L1 data fee).
 type Gas interface {
-	CostWei(ctx context.Context, blk chain.Header) (*uint256.Int, error)
+	CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error)
 }
 
 // Router turns a quoted route into the Liquidator's hop bytes (pool | flags | tokenOut). nil = not wired yet.
@@ -73,6 +77,7 @@ type Config struct {
 	MinGrossUSD float64     // Detect: skip dust below this GROSS bonus
 	SlipBps     uint64      // minProfit = expected profit - this share of the sale (price may move before inclusion)
 	DeadlineSec uint64      // tx deadline = block timestamp + this
+	FlashBufBps uint64      // batch: flash-borrow the repays + this share (rounding between liquidations)
 }
 
 type M1 struct {
@@ -88,14 +93,17 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	if cfg.DeadlineSec == 0 {
 		cfg.DeadlineSec = 10
 	}
+	if cfg.FlashBufBps == 0 {
+		cfg.FlashBufBps = 1 // ASSUMED: 0.01 %; unused flash comes straight back (counted in the profit)
+	}
 	return &M1{cfg: cfg, env: env, quote: q, gas: g, router: r}
 }
 
 func (m *M1) Name() string { return Name }
 
-// cand is one opportunity's payload: the hit, its block and the prices of that block.
+// cand is one opportunity's payload: the hits (one market), their block and the prices of that block.
 type cand struct {
-	hit   liq.MorphoHit
+	hits  []liq.MorphoHit
 	block chain.Header
 	env   Env
 }
@@ -103,8 +111,9 @@ type cand struct {
 // plan is the chosen size and sale (Plan.Payload).
 type plan struct {
 	c         *cand
-	liq       morpho.Liq
+	liqs      []morpho.Liq // one per hit, at sizeBps
 	sale      Sale
+	repaid    uint256.Int // total loan units the liquidations repay
 	minProfit uint256.Int // loan units: the contract reverts below this
 	sizeBps   uint64
 }
@@ -113,7 +122,7 @@ func amount(x *uint256.Int, dec uint8) float64 { return liq.Float(x) / math.Pow1
 
 func cents(usd float64) int64 { return int64(math.Round(usd * 100)) }
 
-// Detect: verified markets, GROSS bonus >= MinGrossUSD.
+// Detect: verified markets, GROSS bonus >= MinGrossUSD; one candidate per market.
 func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity {
 	b, ok := ev.Payload.(*Batch)
 	if !ok || b == nil {
@@ -123,7 +132,12 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 	if env == nil {
 		env = m.env
 	}
-	var out []strategy.Opportunity
+	type group struct {
+		hits  []liq.MorphoHit
+		gross float64
+	}
+	groups := map[morpho.ID]*group{}
+	var order []morpho.ID // keep the scanner's order: deterministic output
 	for i := range b.Hits {
 		h := &b.Hits[i]
 		if h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
@@ -137,9 +151,25 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		if gross < m.cfg.MinGrossUSD {
 			continue
 		}
-		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: b.Block.Number,
-			Key: h.Key.Market.String() + ":" + h.Key.User.String(), EstNetCents: cents(gross),
-			Payload: &cand{hit: *h, block: b.Block, env: env}})
+		g := groups[h.Key.Market]
+		if g == nil {
+			g = &group{}
+			groups[h.Key.Market] = g
+			order = append(order, h.Key.Market)
+		}
+		if len(g.hits) < liqtx.MaxBatch { // the rest waits for the next block (still unhealthy -> found again)
+			g.hits, g.gross = append(g.hits, *h), g.gross+gross
+		}
+	}
+	out := make([]strategy.Opportunity, 0, len(order))
+	for _, id := range order {
+		g := groups[id]
+		key := id.String() + ":" + g.hits[0].Key.User.String()
+		if len(g.hits) > 1 {
+			key = fmt.Sprintf("%s:batch%d", id.String(), len(g.hits))
+		}
+		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: b.Block.Number, Key: key,
+			EstNetCents: cents(g.gross), Payload: &cand{hits: g.hits, block: b.Block, env: env}})
 	}
 	return out
 }
@@ -149,38 +179,53 @@ var (
 	ErrNoMargin = errors.New("no size is profitable after gas and the slippage buffer")
 )
 
-// Simulate prices every size exactly, sells it at the block's quotes, and keeps the best NET.
+// Simulate prices every size exactly (the same share of each borrower's max), sells the total collateral
+// once at the block's quotes, and keeps the best NET.
 func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Plan, error) {
 	c, ok := o.Payload.(*cand)
-	if !ok {
+	if !ok || len(c.hits) == 0 {
 		return strategy.Plan{}, fmt.Errorf("payload is %T, not an M1 candidate", o.Payload)
 	}
-	h, mk := &c.hit, &c.hit.Market
+	mk := &c.hits[0].Market
 	loanUSD, loanDec, ok := c.env.Token(mk.Params.LoanToken)
 	if !ok || loanUSD <= 0 {
 		return strategy.Plan{}, errors.New("loan token has no USD price")
 	}
-	var liqs []morpho.Liq
-	var bps []uint64
-	for _, b := range Sizes {
-		l, err := morpho.LiqPart(&h.Pos, mk, &h.Price, &h.Liq, b)
-		if err != nil || l.SeizedAssets.IsZero() {
-			continue
-		}
-		liqs, bps = append(liqs, l), append(bps, b)
+	type size struct {
+		bps            uint64
+		liqs           []morpho.Liq
+		seized, repaid uint256.Int
 	}
-	if len(liqs) == 0 {
+	var sizes []size
+	for _, b := range Sizes {
+		sz := size{bps: b}
+		for i := range c.hits {
+			h := &c.hits[i]
+			l, err := morpho.LiqPart(&h.Pos, &h.Market, &h.Price, &h.Liq, b)
+			if err != nil || l.SeizedAssets.IsZero() {
+				sz.liqs = nil
+				break // every borrower at the same share, or this size is skipped
+			}
+			sz.liqs = append(sz.liqs, l)
+			sz.seized.Add(&sz.seized, &l.SeizedAssets)
+			sz.repaid.Add(&sz.repaid, &l.RepaidAssets)
+		}
+		if len(sz.liqs) == len(c.hits) {
+			sizes = append(sizes, sz)
+		}
+	}
+	if len(sizes) == 0 {
 		return strategy.Plan{}, errors.New("no size can be liquidated")
 	}
-	amounts := make([]*uint256.Int, len(liqs))
-	for i := range liqs {
-		amounts[i] = &liqs[i].SeizedAssets
+	amounts := make([]*uint256.Int, len(sizes))
+	for i := range sizes {
+		amounts[i] = &sizes[i].seized
 	}
 	sales, err := m.quote.Sell(ctx, mk.Params.CollateralToken, mk.Params.LoanToken, amounts, c.block.Hash)
 	if err != nil {
 		return strategy.Plan{}, fmt.Errorf("quote: %w", err)
 	}
-	gasWei, err := m.gas.CostWei(ctx, c.block)
+	gasWei, err := m.gas.CostWei(ctx, c.block, len(c.hits))
 	if err != nil {
 		return strategy.Plan{}, fmt.Errorf("gas: %w", err)
 	}
@@ -193,12 +238,12 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	best, bestNet := -1, int64(math.MinInt64)
 	var bestMin uint256.Int
 	quoted := false
-	for i := range liqs {
+	for i := range sizes {
 		if i >= len(sales) || sales[i].Out == nil {
 			continue
 		}
 		quoted = true
-		out, repaid := sales[i].Out, &liqs[i].RepaidAssets
+		out, repaid := sales[i].Out, &sizes[i].repaid
 		if !out.Gt(repaid) {
 			continue
 		}
@@ -222,14 +267,23 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if best < 0 {
 		return strategy.Plan{}, ErrNoMargin
 	}
+	sz := &sizes[best]
 	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: cents(gasUSD),
-		SizeCents: cents(amount(&liqs[best].RepaidAssets, loanDec) * loanUSD),
-		Payload:   &plan{c: c, liq: liqs[best], sale: sales[best], minProfit: bestMin, sizeBps: bps[best]}}, nil
+		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
+		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
+			sizeBps: sz.bps}}, nil
 }
 
-// Build encodes liquidateMorpho for the chosen size. Morpho takes exactly one of seizedAssets /
-// repaidShares: the full "repay all" case passes repaidShares (no rounding past the debt), every other
-// size passes seizedAssets.
+// args is Morpho's "exactly one of seizedAssets / repaidShares": a full repay-all passes repaidShares
+// (no rounding past the debt), every other size passes seizedAssets.
+func args(l *morpho.Liq, bps uint64) (seized, shares *uint256.Int) {
+	if bps == 10000 && !l.BySeize {
+		return &uint256.Int{}, &l.RepaidShares
+	}
+	return &l.SeizedAssets, &uint256.Int{}
+}
+
+// Build encodes liquidateMorpho (1 borrower) or liquidateMorphoBatch (2+, flash = repays + FlashBufBps + 1).
 func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	pl, ok := p.Payload.(*plan)
 	if !ok {
@@ -242,13 +296,29 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	if err != nil {
 		return strategy.Tx{}, fmt.Errorf("route: %w", err)
 	}
-	seized, shares := &pl.liq.SeizedAssets, &uint256.Int{}
-	if pl.sizeBps == 10000 && !pl.liq.BySeize {
-		seized, shares = &uint256.Int{}, &pl.liq.RepaidShares
-	}
 	deadline := pl.c.block.Timestamp + m.cfg.DeadlineSec
-	m.buf = liqtx.AppendLiquidateMorpho(m.buf[:0], &pl.c.hit.Market.Params, pl.c.hit.Key.User,
-		seized, shares, &pl.minProfit, deadline, route)
+	mp := &pl.c.hits[0].Market.Params
+	if len(pl.liqs) == 1 {
+		seized, shares := args(&pl.liqs[0], pl.sizeBps)
+		m.buf = liqtx.AppendLiquidateMorpho(m.buf[:0], mp, pl.c.hits[0].Key.User, seized, shares, &pl.minProfit, deadline, route)
+	} else {
+		bl := make([]liqtx.BatchLiq, len(pl.liqs))
+		for i := range pl.liqs {
+			seized, shares := args(&pl.liqs[i], pl.sizeBps)
+			bl[i] = liqtx.BatchLiq{Borrower: pl.c.hits[i].Key.User, Seized: *seized, RepaidShares: *shares}
+		}
+		m.buf = liqtx.AppendLiquidateMorphoBatch(m.buf[:0], mp, bl, FlashAssets(&pl.repaid, m.cfg.FlashBufBps),
+			&pl.minProfit, deadline, route)
+	}
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
 	return strategy.Tx{To: m.cfg.Liquidator, Data: data, Deadline: deadline, Plan: p}, nil
+}
+
+// FlashAssets = repaid + repaid x bufBps / 10000 + 1 (covers a unit of rounding per liquidation as
+// Morpho re-accrues between them; unused flash comes back to Morpho, not lost).
+func FlashAssets(repaid *uint256.Int, bufBps uint64) *uint256.Int {
+	f := new(uint256.Int).Mul(repaid, uint256.NewInt(bufBps))
+	f.Div(f, uint256.NewInt(10_000))
+	f.Add(f, repaid)
+	return f.Add(f, uint256.NewInt(1))
 }

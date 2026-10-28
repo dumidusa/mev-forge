@@ -84,10 +84,11 @@ func (q quoter) Sell(_ context.Context, _, _ morpho.Addr, amounts []*uint256.Int
 	return out, nil
 }
 
-type gas struct{ wei uint64 }
+// gas: wei per tx + perLiq for every extra borrower (batch)
+type gas struct{ wei, perLiq uint64 }
 
-func (g gas) CostWei(context.Context, chain.Header) (*uint256.Int, error) {
-	return uint256.NewInt(g.wei), nil
+func (g gas) CostWei(_ context.Context, _ chain.Header, liqs int) (*uint256.Int, error) {
+	return uint256.NewInt(g.wei + g.perLiq*uint64(liqs-1)), nil
 }
 
 type router struct{}
@@ -140,6 +141,9 @@ func TestSimulateLinearPicksFull(t *testing.T) {
 	}
 	pl := p.Payload.(*plan)
 	out := new(uint256.Int).Div(new(uint256.Int).Mul(&h.Liq.SeizedAssets, uint256.NewInt(1995)), uint256.NewInt(1e12))
+	if len(pl.liqs) != 1 || !pl.repaid.Eq(&h.Liq.RepaidAssets) {
+		t.Fatal("one hit = one liquidation, repaid = its repay")
+	}
 	profit := new(uint256.Int).Sub(out, &h.Liq.RepaidAssets) // USDC units
 	wantNet := int64((profit.Uint64()+5_000)/10_000) - 20    // cents, gas $0.20
 	if pl.sizeBps != 10000 || p.NetCents != wantNet || p.GasCostCents != 20 || p.SizeCents != 1_800_000 {
@@ -237,5 +241,74 @@ func TestThroughRunner(t *testing.T) {
 	if d := r2.Handle(context.Background(), strategy.Event{Payload: batch(t)}); len(d) != 1 ||
 		!strings.HasPrefix(d[0].Action, "size") {
 		t.Fatalf("18,000 USDC repaid is above a $10k cap: %+v", d)
+	}
+}
+
+// two borrowers of the same market (the same hand-set position twice) and one of another market
+func twoMarkets(t *testing.T) *Batch {
+	h1 := hit(t)
+	h2 := h1
+	h2.Key.User = morpho.Addr{0xcc}
+	h3 := h1
+	h3.Market.Params.Oracle = morpho.Addr{9} // another market
+	h3.Key.Market = h3.Market.Params.ID()
+	return &Batch{Block: chain.Header{Number: 100, Hash: "0xb", Timestamp: 1_000}, Hits: []liq.MorphoHit{h1, h2, h3}}
+}
+
+func TestDetectGroupsByMarket(t *testing.T) {
+	m := New(Config{MinGrossUSD: 1}, env{}, quoter{}, gas{}, nil)
+	o := m.Detect(context.Background(), strategy.Event{Payload: twoMarkets(t)})
+	if len(o) != 2 {
+		t.Fatalf("2 markets -> 2 opportunities, got %d", len(o))
+	}
+	if c := o[0].Payload.(*cand); len(c.hits) != 2 || !strings.HasSuffix(o[0].Key, ":batch2") {
+		t.Fatalf("first market: a batch of 2, key %s", o[0].Key)
+	}
+	if c := o[1].Payload.(*cand); len(c.hits) != 1 || strings.Contains(o[1].Key, "batch") {
+		t.Fatalf("second market: a single, key %s", o[1].Key)
+	}
+	if d := o[0].EstNetCents - 2*o[1].EstNetCents; d < -1 || d > 1 { // cents of the sum vs 2 x rounded cents
+		t.Fatalf("batch estimate = sum of its GROSS bonuses: %d vs 2 x %d", o[0].EstNetCents, o[1].EstNetCents)
+	}
+}
+
+// Batch of 2 identical positions, linear sale at 1,995: NET = 2 x (out - repaid) - gas, where batch gas =
+// 0.0001 ETH + 0.00005 ETH for the 2nd borrower = $0.30 at $2,000 (two singles would be $0.40).
+func TestSimulateAndBuildBatch(t *testing.T) {
+	h := hit(t)
+	m := New(Config{Liquidator: morpho.Addr{0x77}}, env{}, quoter{px: 1995}, gas{wei: 1e14, perLiq: 5e13}, router{})
+	o := m.Detect(context.Background(), strategy.Event{Payload: twoMarkets(t)})[0]
+	p, err := m.Simulate(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := p.Payload.(*plan)
+	seized2 := new(uint256.Int).Mul(&h.Liq.SeizedAssets, uint256.NewInt(2))
+	out := new(uint256.Int).Div(new(uint256.Int).Mul(seized2, uint256.NewInt(1995)), uint256.NewInt(1e12))
+	repaid2 := new(uint256.Int).Mul(&h.Liq.RepaidAssets, uint256.NewInt(2))
+	profit := new(uint256.Int).Sub(out, repaid2)
+	wantNet := int64((profit.Uint64()+5_000)/10_000) - 30
+	if len(pl.liqs) != 2 || pl.sizeBps != 10000 || !pl.repaid.Eq(repaid2) || p.NetCents != wantNet || p.GasCostCents != 30 {
+		t.Fatalf("liqs %d size %d repaid %s net %d (want %d) gas %d", len(pl.liqs), pl.sizeBps, pl.repaid.Dec(), p.NetCents, wantNet, p.GasCostCents)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// both are "repay all" -> repaidShares mode; flash = 36,000 USDC + 0.01 % + 1 unit
+	bl := []liqtx.BatchLiq{{Borrower: user, RepaidShares: h.Liq.RepaidShares}, {Borrower: morpho.Addr{0xcc}, RepaidShares: h.Liq.RepaidShares}}
+	flash := FlashAssets(repaid2, 1)
+	if flash.Uint64() != 36_000_000_000+3_600_000+1 {
+		t.Fatalf("flash %s", flash.Dec())
+	}
+	want := liqtx.AppendLiquidateMorphoBatch(nil, &h.Market.Params, bl, flash, &pl.minProfit, 1_010, []byte{0xaa, 0xbb})
+	if !bytes.Equal(tx.Data, want) || !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorphoBatch[:]) {
+		t.Fatal("batch calldata mismatch")
+	}
+}
+
+func TestFlashAssets(t *testing.T) {
+	if got := FlashAssets(uint256.NewInt(8_100_000_000), 1).Uint64(); got != 8_100_000_000+810_000+1 { // 8,100 USDC + 0.01 % + 1
+		t.Fatalf("%d", got)
 	}
 }

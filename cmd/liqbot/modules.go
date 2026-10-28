@@ -85,29 +85,34 @@ func (x m1Quoter) Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*u
 	return out, nil
 }
 
-// m1Gas: gasUsed (winners' median when observed, else the flag: ASSUMED) x base fee + the L1 data fee
-// from the OP Stack GasPriceOracle - the same model as the NET worker (detect_out.go).
+// m1Gas: gasUsed (winners' median when observed, else the flag: ASSUMED) + perLiq for every extra
+// borrower of a batch (ASSUMED until a fork measures it, W5.1e) x base fee + the L1 data fee from the
+// OP Stack GasPriceOracle - the same model as the NET worker (detect_out.go).
 type m1Gas struct {
 	rpc       multicall.Caller
 	mc        string
 	gasOracle string
 	gasUsed   uint64
+	perLiq    uint64
 	txBytes   uint64
+	perLiqTx  uint64        // extra calldata bytes per batch borrower (3 ABI words)
 	observed  func() uint64 // winners' median gas (0 = none yet)
 }
 
-func (g m1Gas) CostWei(ctx context.Context, blk chain.Header) (*uint256.Int, error) {
+func (g m1Gas) CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error) {
 	used := g.gasUsed
 	if g.observed != nil {
 		if o := g.observed(); o > 0 {
 			used = o
 		}
 	}
+	extra := uint64(max(liqs-1, 0))
+	used += g.perLiq * extra
 	wei := new(uint256.Int).Mul(uint256.NewInt(used), uint256.NewInt(blk.BaseFee))
 	if g.gasOracle == "" {
 		return wei, nil
 	}
-	size := uint256.NewInt(g.txBytes).Bytes32()
+	size := uint256.NewInt(g.txBytes + g.perLiqTx*extra).Bytes32()
 	data := append(append([]byte{}, selL1FeeUpperBound...), size[:]...)
 	res, err := multicall.Do(ctx, g.rpc, g.mc, []multicall.Call{{Target: g.gasOracle, Data: data}}, map[string]any{"blockHash": blk.Hash})
 	if err != nil {

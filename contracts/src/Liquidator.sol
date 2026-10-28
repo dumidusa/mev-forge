@@ -11,6 +11,9 @@ import {IERC20, ICLPool, IAeroPool, IAavePool} from "./interfaces/IExternal.sol"
 ///                     ──► profit sent to OWNER (the contract keeps nothing)
 ///   liquidateAave:    Morpho.flashLoan(debt) ──► onMorphoFlashLoan: Aave.liquidationCall, sell collateral
 ///                     ──► Morpho pulls the loan back ──► same profit check, profit to OWNER
+///   liquidateMorphoBatch (W5.1e): Morpho.flashLoan(loanToken) ──► onMorphoFlashLoan: liquidate every
+///                     borrower of ONE market (no callback each; one a rival already took is skipped) ──►
+///                     sell ALL the new collateral once ──► Morpho pulls the loan back ──► same profit check
 ///
 /// Safety (§1-§3): only BOT may start; callbacks only from MORPHO / the pool we are calling, and only
 /// while our own call runs (transient `stage`); only the collateral THIS call received is sold; a CL pool
@@ -47,6 +50,17 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     uint256 internal constant MORPHO_LIQ = 1;
     uint256 internal constant AAVE_LIQ = 2;
     uint256 internal constant IN_CALLBACK = 3;
+    uint256 internal constant MORPHO_BATCH = 4;
+    uint256 internal constant MAX_BATCH = 32; // §9: no unbounded loops (32 Morpho liquidations ~ 5M gas)
+
+    uint256 internal transient batchDone; // liquidations that went through in the running batch
+
+    /// One borrower of a batch: exactly one of seizedAssets / repaidShares is non-zero (Morpho rule).
+    struct MorphoLiq {
+        address borrower;
+        uint256 seizedAssets;
+        uint256 repaidShares;
+    }
 
     error NotBot();
     error NotOwner();
@@ -58,6 +72,8 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     error LowProfit(uint256 got, uint256 min);
     error TokenCall();
     error BadSpender();
+    error BadBatch();
+    error NothingLiquidated();
 
     constructor(IMorpho morpho, IAavePool aave, address owner, address bot) {
         require(owner != address(0) && bot != address(0) && owner != bot, "keys"); // §11: owner != bot
@@ -111,6 +127,33 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         stage = IDLE;
     }
 
+    /// W5.1e: many borrowers of ONE market, one tx, one sale (winners on Base pay ~235k gas / liquidation
+    /// this way vs ~600k+ single, results/31-teardown). Morpho flash-lends `flashAssets` of the loan token
+    /// (fee 0): enough for every repay (sum of repaidAssets + a small buffer; what is not used comes back
+    /// as part of the balance and counts in the profit). A borrower that cannot be liquidated any more
+    /// (healthy, or already taken) is skipped; at least one must go through.
+    /// @return profit  loan token sent to OWNER · done  liquidations that went through
+    function liquidateMorphoBatch(
+        MarketParams calldata mp,
+        MorphoLiq[] calldata liqs,
+        uint256 flashAssets,
+        uint256 minProfit,
+        uint256 deadline,
+        bytes calldata route
+    ) external returns (uint256 profit, uint256 done) {
+        _enter(deadline, MORPHO_BATCH);
+        if (liqs.length == 0 || liqs.length > MAX_BATCH || flashAssets == 0) revert BadBatch();
+        _checkRoute(route, mp.loanToken);
+        uint256 before = _balance(mp.loanToken);
+        collToken = mp.collateralToken;
+        collBefore = _balance(mp.collateralToken);
+        // the callback gets: route length | route | abi.encode(mp, liqs) -> the route stays calldata for _sellNew
+        MORPHO.flashLoan(mp.loanToken, flashAssets, bytes.concat(bytes32(route.length), route, abi.encode(mp, liqs)));
+        done = batchDone;
+        profit = _payOut(mp.loanToken, before, minProfit);
+        stage = IDLE;
+    }
+
     // ------------------------------------------------------------------ callbacks
 
     function onMorphoLiquidate(uint256, bytes calldata route) external {
@@ -120,12 +163,19 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         // Morpho now pulls repaidAssets of the loan token (allowance set once by the owner: approveSpender)
     }
 
-    function onMorphoFlashLoan(uint256 assets, bytes calldata route) external {
-        if (msg.sender != address(MORPHO) || stage != AAVE_LIQ) revert BadCaller();
-        stage = IN_CALLBACK;
-        AAVE.liquidationCall(collToken, aaveDebt, aaveUser, assets, false);
-        _sellNew(route);
-        // Morpho now pulls `assets` of the debt token back
+    function onMorphoFlashLoan(uint256 assets, bytes calldata data) external {
+        if (msg.sender != address(MORPHO)) revert BadCaller();
+        if (stage == AAVE_LIQ) {
+            stage = IN_CALLBACK;
+            AAVE.liquidationCall(collToken, aaveDebt, aaveUser, assets, false);
+            _sellNew(data); // data = the route
+        } else if (stage == MORPHO_BATCH) {
+            stage = IN_CALLBACK;
+            _batch(data);
+        } else {
+            revert BadCaller();
+        }
+        // Morpho now pulls `assets` back
     }
 
     /// Uniswap V3 / Slipstream swap callback: pay the pool we called, once, at most what we offered.
@@ -163,6 +213,24 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     receive() external payable {}
 
     // ------------------------------------------------------------------ internals
+
+    /// data = route length (32 bytes) | route | abi.encode(MarketParams, MorphoLiq[]) - built by
+    /// liquidateMorphoBatch in this same tx (the stage check above proves we started it).
+    function _batch(bytes calldata data) internal {
+        uint256 n = uint256(bytes32(data[:32]));
+        bytes calldata route = data[32:32 + n];
+        (MarketParams memory mp, MorphoLiq[] memory liqs) = abi.decode(data[32 + n:], (MarketParams, MorphoLiq[]));
+        uint256 done;
+        for (uint256 i; i < liqs.length; ++i) {
+            // empty data: no onMorphoLiquidate; Morpho pulls repaidAssets from the flash-loaned balance
+            try MORPHO.liquidate(mp, liqs[i].borrower, liqs[i].seizedAssets, liqs[i].repaidShares, "") {
+                ++done;
+            } catch {} // healthy again / already liquidated by a rival: skip this one, keep the others
+        }
+        if (done == 0) revert NothingLiquidated();
+        batchDone = done;
+        _sellNew(route);
+    }
 
     function _enter(uint256 deadline, uint256 s) internal {
         if (msg.sender != BOT) revert NotBot();

@@ -78,6 +78,7 @@ func cmdDetect(args []string) int {
 	m1MaxLossDay := fs.Float64("m1-max-loss-day-usd", 50, "M1: kill switch above this loss per UTC day (USD)")
 	m1MaxReverts := fs.Int("m1-max-reverts", 3, "M1: kill switch after more reverts in a row than this")
 	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
+	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	fs.Parse(args)
 
 	cfg, err := chainconf.Load(*path)
@@ -332,7 +333,8 @@ func cmdDetect(args []string) int {
 		}
 		weth, _ := dexquote.ParseAddr(cfg.Addr("weth"))
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
-		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes}
+		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
+			perLiq: *m1PerLiq, perLiqTx: 96}
 		if nw != nil {
 			g.observed = nw.gasObs.Load
 		}
