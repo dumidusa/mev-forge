@@ -268,6 +268,56 @@ contract LiquidatorTest is Test {
         liq.approveSpender(address(usdc), ATTACKER, 1);
     }
 
+    // W5.1b lanes: the owner adds extra bot wallets; they can liquidate, and nothing else
+    function test_extraBots() public {
+        address lane2 = address(0xB08);
+        vm.prank(lane2);
+        vm.expectRevert(Liquidator.NotBot.selector);
+        liq.liquidateMorpho(mp, BORROWER, 1e18, 0, 300e6, block.timestamp, direct());
+
+        vm.prank(BOT); // a bot cannot add bots
+        vm.expectRevert(Liquidator.NotOwner.selector);
+        liq.setBot(lane2, true);
+        vm.startPrank(OWNER);
+        vm.expectRevert(Liquidator.BadBot.selector);
+        liq.setBot(OWNER, true);
+        vm.expectRevert(Liquidator.BadBot.selector);
+        liq.setBot(address(0), true);
+        vm.expectRevert(Liquidator.BadBot.selector);
+        liq.setBot(BOT, false); // the main BOT is immutable
+        liq.setBot(lane2, true);
+        liq.setBot(lane2, true); // no-op, not counted twice
+        vm.stopPrank();
+        assertTrue(liq.isBot(lane2));
+        assertEq(liq.extraBots(), 1);
+
+        vm.prank(lane2);
+        uint256 p = liq.liquidateMorpho(mp, BORROWER, 1e18, 0, 300e6, block.timestamp, direct());
+        assertEq(p, 300e6, "an extra bot liquidates like BOT");
+        assertEq(usdc.balanceOf(OWNER), 300e6, "profit still goes to the owner");
+        assertEmpty();
+        vm.prank(lane2); // an extra bot has no owner rights
+        vm.expectRevert(Liquidator.NotOwner.selector);
+        liq.sweep(address(usdc), lane2, 0);
+
+        vm.prank(OWNER);
+        liq.setBot(lane2, false);
+        assertEq(liq.extraBots(), 0);
+        vm.prank(lane2);
+        vm.expectRevert(Liquidator.NotBot.selector);
+        liq.liquidateMorpho(mp, BORROWER, 1e18, 0, 0, block.timestamp, direct());
+    }
+
+    function test_extraBotsCap() public {
+        vm.startPrank(OWNER);
+        for (uint160 i = 1; i <= 16; ++i) {
+            liq.setBot(address(0x1000 + i), true);
+        }
+        vm.expectRevert(Liquidator.BadBot.selector);
+        liq.setBot(address(0x2000), true);
+        vm.stopPrank();
+    }
+
     function test_constructor_ownerIsNotBot() public {
         vm.expectRevert(bytes("keys"));
         new Liquidator(IMorpho(address(morpho)), IAavePool(address(aave)), OWNER, OWNER);

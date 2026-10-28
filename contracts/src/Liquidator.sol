@@ -15,7 +15,7 @@ import {IERC20, ICLPool, IAeroPool, IAavePool} from "./interfaces/IExternal.sol"
 ///                     borrower of ONE market (no callback each; one a rival already took is skipped) ──►
 ///                     sell ALL the new collateral once ──► Morpho pulls the loan back ──► same profit check
 ///
-/// Safety (§1-§3): only BOT may start; callbacks only from MORPHO / the pool we are calling, and only
+/// Safety (§1-§3): only BOT (or an extra bot the OWNER added) may start; callbacks only from MORPHO / the pool we are calling, and only
 /// while our own call runs (transient `stage`); only the collateral THIS call received is sold; a CL pool
 /// must take exactly what we offer (no partial fill); profit goes to OWNER in the same tx, so a leaked bot
 /// key or a bad route can never reach saved funds (fresh-eyes review 2026-10-20, findings 2 + 3).
@@ -24,6 +24,12 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     IAavePool public immutable AAVE;
     address public immutable OWNER;
     address public immutable BOT;
+
+    /// Extra bot wallets (W5.1b validity-tx lanes: one parked tx per wallet). Same rights as BOT: they
+    /// can only start a liquidation with our guards; profit still goes to OWNER. Only OWNER sets them.
+    mapping(address => bool) public isBot;
+    uint256 public extraBots;
+    uint256 internal constant MAX_EXTRA_BOTS = 16; // ASSUMED: lanes needed per chain; a typo cap, not a limit
 
     // "No price limit" for an exact-input swap: TickMath MIN_SQRT_RATIO + 1 / MAX_SQRT_RATIO - 1.
     // EXACT from Uniswap/v3-core and aerodrome-finance/slipstream libraries/TickMath.sol (read 2026-10-20):
@@ -75,6 +81,9 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     error BadSpender();
     error BadBatch();
     error NothingLiquidated();
+    error BadBot();
+
+    event BotSet(address indexed bot, bool allowed);
 
     constructor(IMorpho morpho, IAavePool aave, address owner, address bot) {
         require(owner != address(0) && bot != address(0) && owner != bot, "keys"); // §11: owner != bot
@@ -228,6 +237,21 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
         _transfer(token, to, amount == 0 ? _balance(token) : amount);
     }
 
+    /// Add / remove an extra bot wallet. Never the owner, never zero, never the main BOT (immutable).
+    function setBot(address bot, bool allowed) external {
+        if (msg.sender != OWNER) revert NotOwner();
+        if (bot == address(0) || bot == OWNER || bot == BOT) revert BadBot();
+        if (isBot[bot] == allowed) return;
+        if (allowed) {
+            if (extraBots >= MAX_EXTRA_BOTS) revert BadBot();
+            ++extraBots;
+        } else {
+            --extraBots;
+        }
+        isBot[bot] = allowed;
+        emit BotSet(bot, allowed);
+    }
+
     receive() external payable {}
 
     // ------------------------------------------------------------------ internals
@@ -260,7 +284,7 @@ contract Liquidator is IMorphoLiquidateCallback, IMorphoFlashLoanCallback {
     }
 
     function _enter(uint256 deadline, uint256 s) internal {
-        if (msg.sender != BOT) revert NotBot();
+        if (msg.sender != BOT && !isBot[msg.sender]) revert NotBot(); // BOT first: no storage read for it
         if (block.timestamp > deadline) revert Expired();
         if (stage != IDLE) revert Busy();
         stage = s;
