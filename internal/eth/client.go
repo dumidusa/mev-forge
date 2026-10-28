@@ -62,7 +62,11 @@ func IsLogLimit(err error) bool {
 }
 
 type Client struct {
-	URL        string
+	URL string
+	// Fallback (W5.5): other endpoints of the same chain. A call that is throttled or fails on one URL
+	// moves to the next one at once (no shared pause); only when all are refused does the normal wait
+	// logic apply. Each call starts at URL again (the primary stays the primary).
+	Fallback   []string
 	HTTP       *http.Client
 	MaxRetries int // transport / 5xx errors
 	// MaxThrottleRetries: attempts after a 429 / capacity error. Waits grow
@@ -81,6 +85,7 @@ type Client struct {
 
 type ClientStats struct {
 	Requests, Throttled, Retried atomic.Int64
+	Fallbacks                    atomic.Int64 // calls moved to a fallback URL
 }
 
 func NewClient(url string) *Client {
@@ -185,12 +190,22 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 	body, _ := json.Marshal(request{"2.0", c.id.Add(1), method, params})
 	var lastErr error
 	transport, throttles := 0, 0
+	urls := append([]string{c.URL}, c.Fallback...)
+	u := 0                // index into urls for this call
+	next := func() bool { // move this call to the next URL, if any is left
+		if u+1 >= len(urls) {
+			return false
+		}
+		u++
+		c.Stats.Fallbacks.Add(1)
+		return true
+	}
 	for {
 		if err := c.waitTurn(ctx); err != nil {
 			return err
 		}
 		c.Stats.Requests.Add(1)
-		req, _ := http.NewRequestWithContext(ctx, "POST", c.URL, bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, "POST", urls[u], bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.HTTP.Do(req)
 		var raw []byte
@@ -203,6 +218,9 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 		}
 		retryTransport := func(e error) error {
 			lastErr = e
+			if next() {
+				return nil
+			}
 			transport++
 			if transport > c.MaxRetries {
 				return fmt.Errorf("%s: retries exhausted: %w", method, lastErr)
@@ -212,6 +230,9 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 		}
 		retryThrottle := func(e error, retryAfter string) error {
 			lastErr = e
+			if next() {
+				return nil // another endpoint answers at once
+			}
 			if throttles >= c.MaxThrottleRetries {
 				return fmt.Errorf("%s: still rate-limited after %d waits (lower --rps or --workers): %w", method, throttles, lastErr)
 			}
