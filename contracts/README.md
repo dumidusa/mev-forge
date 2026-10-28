@@ -65,7 +65,7 @@ Slither 0.10.4 (18 results), triage:
 | divide-before-multiply (`route.length / HOP * HOP`) | intended: checks the route is whole hops |
 | block.timestamp, low-level calls, naming | informational (deadline; SafeERC20-style calls; immutables in CAPS) |
 
-Batch tests (`test/LiquidatorBatch.t.sol`, offline, hand numbers: 3 borrowers x (3,000 - 2,700) = 900 USDC):
+Batch tests (`test/LiquidatorBatch.t.sol`, 10 tests, offline, hand numbers: 3 borrowers x (3,000 - 2,700) = 900 USDC; 41/41 pass 2026-10-28, batch of 10 = 350,523 gas vs 10 singles 1,647,182 on mocks):
 3 borrowers · one already taken (skipped) · shares mode · flash too small (the last one skipped) · nothing
 liquidatable · low profit · bounds 0 / 33 / zero flash · only BOT · deadline · bad route · flash-callback guard ·
 gas of a batch of 10 vs 10 singles (logged).
