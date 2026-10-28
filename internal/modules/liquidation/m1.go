@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/liq"
@@ -64,6 +65,7 @@ type Quoter interface {
 // (L2 execution + L1 data fee).
 type Gas interface {
 	CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error)
+	Used(liqs int) uint64 // L2 gas used (the bid is paid per gas USED, W5.2)
 }
 
 // Router turns a quoted route into the Liquidator's hop bytes (pool | flags | tokenOut). nil = not wired yet.
@@ -83,6 +85,8 @@ type Config struct {
 	// the gas USED, and a too-low limit reverts the whole tx (the worst case: gas paid, nothing won)
 	GasFirst    uint64 // one liquidation incl. flash loan + sale (0 = 600k, ASSUMED: R22 winners 278-474k/liq)
 	GasPerExtra uint64 // each extra borrower in a batch (0 = 150k, ASSUMED; config gas_per_extra_liq)
+
+	Bid bid.Rule // W5.2 priority fee; the zero Rule = no tip (bid 0)
 }
 
 type M1 struct {
@@ -127,6 +131,7 @@ type plan struct {
 	repaid    uint256.Int // total loan units the liquidations repay
 	minProfit uint256.Int // loan units: the contract reverts below this
 	sizeBps   uint64
+	tipWei    uint64 // priority fee per gas (W5.2)
 }
 
 func amount(x *uint256.Int, dec uint8) float64 { return liq.Float(x) / math.Pow10(int(dec)) }
@@ -278,11 +283,25 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if best < 0 {
 		return strategy.Plan{}, ErrNoMargin
 	}
+	gasCents := cents(gasUSD)
+	var tip uint64
+	if m.cfg.Bid != (bid.Rule{}) {
+		t, cost, ok := m.cfg.Bid.Tip(bestNet, m.gas.Used(len(c.hits)), c.env.NativeUSD())
+		if !ok {
+			return strategy.Plan{}, ErrNoMargin
+		}
+		tip, bestNet, gasCents = t, bestNet-cost, gasCents+cost
+		// the contract must also refuse a fill that would not pay gas + bid (loan units, rounded up)
+		floor := uint256.NewInt(uint64(math.Ceil(float64(gasCents) / 100 / loanUSD * math.Pow10(int(loanDec)))))
+		if bestMin.Lt(floor) {
+			bestMin = *floor
+		}
+	}
 	sz := &sizes[best]
-	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: cents(gasUSD),
+	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents,
 		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
 		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
-			sizeBps: sz.bps}}, nil
+			sizeBps: sz.bps, tipWei: tip}}, nil
 }
 
 // args is Morpho's "exactly one of seizedAssets / repaidShares": a full repay-all passes repaidShares
@@ -322,7 +341,7 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 			&pl.minProfit, deadline, route)
 	}
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
-	return strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), Deadline: deadline, Plan: p}, nil
+	return strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}, nil
 }
 
 // GasLimit for a tx with n liquidations (1.5x headroom).

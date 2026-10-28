@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/liq"
@@ -87,6 +88,8 @@ func (q quoter) Sell(_ context.Context, _, _ morpho.Addr, amounts []*uint256.Int
 // gas: wei per tx + perLiq for every extra borrower (batch)
 type gas struct{ wei, perLiq uint64 }
 
+func (g gas) Used(liqs int) uint64 { return 600_000 + 150_000*uint64(liqs-1) }
+
 func (g gas) CostWei(_ context.Context, _ chain.Header, liqs int) (*uint256.Int, error) {
 	return uint256.NewInt(g.wei + g.perLiq*uint64(liqs-1)), nil
 }
@@ -153,6 +156,34 @@ func TestSimulateLinearPicksFull(t *testing.T) {
 	slip := new(uint256.Int).Div(new(uint256.Int).Mul(out, uint256.NewInt(100)), uint256.NewInt(10_000))
 	if want := new(uint256.Int).Sub(profit, slip); !pl.minProfit.Eq(want) {
 		t.Fatalf("minProfit %s want %s", pl.minProfit.Dec(), want.Dec())
+	}
+}
+
+// W5.2: the bid is a share of NET over the gas used, capped. ETH $2,000 -> 1 cent = 5e12 wei; 600k gas.
+// 10 % of NET (> $12) is above the cap -> tip = cap 1 gwei, cost = 1e9 x 600k = 6e14 wei = $1.20.
+func TestSimulateBid(t *testing.T) {
+	plain := New(Config{SlipBps: 100}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	p0, _ := plain.Simulate(context.Background(), detectOne(t, plain))
+	m := New(Config{SlipBps: 100, Liquidator: morpho.Addr{0x77}, Bid: bid.Rule{ShareBps: 1000, FloorWei: 2e6, CapWei: 1e9}},
+		env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	p, err := m.Simulate(context.Background(), detectOne(t, m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.NetCents != p0.NetCents-120 || p.GasCostCents != 20+120 {
+		t.Fatalf("net %d (no bid %d) gas %d", p.NetCents, p0.NetCents, p.GasCostCents)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil || tx.MaxPriorityWei != 1e9 {
+		t.Fatalf("tip %d %v", tx.MaxPriorityWei, err)
+	}
+	if p0.Payload.(*plan).tipWei != 0 {
+		t.Fatal("no Rule = no tip")
+	}
+	// a high floor that costs more than the plan nets -> skip
+	m = New(Config{Bid: bid.Rule{ShareBps: 1000, FloorWei: 1e15, CapWei: 1e15}}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	if _, err := m.Simulate(context.Background(), detectOne(t, m)); !errors.Is(err, ErrNoMargin) {
+		t.Fatalf("bid above NET: %v", err)
 	}
 }
 

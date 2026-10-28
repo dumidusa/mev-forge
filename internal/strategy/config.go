@@ -28,6 +28,11 @@ type ModuleConfig struct {
 	// module settings (M1); other modules ignore what they do not use
 	SlipBps        uint64 `json:"slip_bps,omitempty"`
 	GasPerExtraLiq uint64 `json:"gas_per_extra_liq,omitempty"`
+
+	// W5.2 bid (priority fee per gas); all 0 = no tip
+	BidShareBps  uint64  `json:"bid_share_bps,omitempty"`  // share of NET-before-bid
+	BidFloorGwei float64 `json:"bid_floor_gwei,omitempty"` // per gas
+	BidCapGwei   float64 `json:"bid_cap_gwei,omitempty"`   // per gas
 }
 
 // hard ceilings: a config above these is a typo, not a decision (ASSUMED, raise them on purpose in code)
@@ -37,6 +42,8 @@ const (
 	ceilLossDayUSD = 10_000
 	ceilReverts    = 50
 	ceilSlipBps    = 1_000 // 10 %
+	ceilBidBps     = 5_000 // never offer more than half the NET
+	ceilBidGwei    = 100
 )
 
 // Validate refuses impossible or dangerous values (the bot does not start with them).
@@ -65,6 +72,16 @@ func (c ModuleConfig) Validate(name string) error {
 	}
 	if c.SlipBps > ceilSlipBps {
 		bad("slip_bps = %d above %d (10 %%)", c.SlipBps, ceilSlipBps)
+	}
+	switch {
+	case c.BidShareBps > ceilBidBps:
+		bad("bid_share_bps = %d above %d", c.BidShareBps, ceilBidBps)
+	case math.IsNaN(c.BidFloorGwei) || math.IsNaN(c.BidCapGwei) || c.BidFloorGwei < 0 || c.BidCapGwei < 0 || c.BidCapGwei > ceilBidGwei:
+		bad("bid_floor_gwei / bid_cap_gwei must be 0..%d", ceilBidGwei)
+	case (c.BidShareBps > 0 || c.BidFloorGwei > 0) && c.BidCapGwei <= 0:
+		bad("a bid needs bid_cap_gwei > 0 (no cap = no limit on the tip)")
+	case c.BidFloorGwei > c.BidCapGwei && c.BidCapGwei > 0:
+		bad("bid_floor_gwei above bid_cap_gwei")
 	}
 	if c.Live && !c.Enabled {
 		bad("live but not enabled")

@@ -101,15 +101,19 @@ type m1Gas struct {
 	observed  func() uint64 // winners' median gas (0 = none yet)
 }
 
-func (g m1Gas) CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error) {
+func (g m1Gas) Used(liqs int) uint64 {
 	used := g.gasUsed
 	if g.observed != nil {
 		if o := g.observed(); o > 0 {
 			used = o
 		}
 	}
+	return used + g.perLiq*uint64(max(liqs-1, 0))
+}
+
+func (g m1Gas) CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error) {
 	extra := uint64(max(liqs-1, 0))
-	used += g.perLiq * extra
+	used := g.Used(liqs)
 	wei := new(uint256.Int).Mul(uint256.NewInt(used), uint256.NewInt(blk.BaseFee))
 	if g.gasOracle == "" {
 		return wei, nil

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/aavesync"
+	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/dexquote"
@@ -355,7 +356,8 @@ func cmdDetect(args []string) int {
 			liquidator = mustAddr(a)
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
-			GasPerExtra: mc1.GasPerExtraLiq},
+			GasPerExtra: mc1.GasPerExtraLiq, Bid: bid.Rule{ShareBps: mc1.BidShareBps,
+				FloorWei: uint64(math.Round(mc1.BidFloorGwei * 1e9)), CapWei: uint64(math.Round(mc1.BidCapGwei * 1e9))}},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		r := strategy.NewRunner(nil, nil, func(m, msg string) { out.Printf("ALERT  %s %s\n", m, msg) })
