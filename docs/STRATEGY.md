@@ -80,3 +80,13 @@ STEP 2 (Method B, Go) after Week 5. Build only if RULE 4 passes.
 ## Decision after the sprint
 Pick the modules with est. NET ≥ $2k; Week 5 builds the core + the best one (M1 is 80 % built).
 Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules together, not per module.
+
+## Final decision (W5.0, 2026-10-28) — after sprints 1 + 2 and R21–R23
+| Order | Module | Est. NET for us / month (ESTIMATED) | Why |
+|---|---|---|---|
+| 1 | **M1** liquidations (Base, HyperEVM, Avalanche, Ethereum) | $8–10k | 80 % built; Base winners batch (278–474k gas/liq) → batching first |
+| 2 | **M3** Base arb with validity txs | $5–20k | 94 % same-block backruns = validity-tx game; spam cost removed |
+| 3 | **M4** ETH rate arb | $1–5k | thin margins (leader's gas ≈ its profit) → last, maybe |
+Parked (need capital / CEX): C1 hold-and-redeem gaps, I1 Across relaying, M5 CEX–DEX, M2 ETH backrun arb.
+Dropped: SVR auction (bid ≈ 99 %), UniswapX, perps, L2 rate arb, small chains, Silo / Dolomite / Euler / Fluid.
+Total ≈ $14–35k/month after tuning; $100k needs capital modules + top share on Base.
