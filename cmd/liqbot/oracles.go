@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -79,7 +80,7 @@ func cmdOracles(args []string) int {
 	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
 	fail := func(what string, err error) int { logf("error: %s: %v", what, err); return 1 }
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // SIGTERM = docker stop: still write the report
 	defer stop()
 	// same two-client split as `positions`: a 429 pause on bulk reads must
 	// never hold up the per-block reads

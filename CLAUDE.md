@@ -21,6 +21,7 @@ CLAUDE.md
 ├── 4. HOW TO RUN / TEST
 │     go build -o bin/mevsim ./cmd/mevsim && go test ./...
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
+│     server: docs/DEPLOY.md (docker compose up -d; liqbot latency --label <region>)
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
 │        test_liq_net_stage2.py; test_market_oracle_check.py
 │     make research / make research-quick   ALL research steps in one go → ONE log in results/_runs/ to attach

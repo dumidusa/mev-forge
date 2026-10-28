@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -37,7 +38,7 @@ func cmdHeads(args []string) int {
 	wsURL, _ := cfg.WSURL()
 	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // SIGTERM = docker stop: still write the report
 	defer stop()
 	if *dur > 0 {
 		var cancel context.CancelFunc

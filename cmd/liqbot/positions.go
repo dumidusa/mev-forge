@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/aavesync"
@@ -100,7 +101,7 @@ func cmdPositions(args []string) int {
 	logf := func(format string, a ...any) { fmt.Fprintln(os.Stderr, cfg.Redact(fmt.Sprintf(format, a...))) }
 	fail := func(what string, err error) int { logf("error: %s: %v", what, err); return 1 }
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // SIGTERM = docker stop: still write the report
 	defer stop()
 	// Two clients to the same node. On a 429 a client pauses ALL its
 	// requests (up to 30 s by default) - fine for bulk work, deadly for the

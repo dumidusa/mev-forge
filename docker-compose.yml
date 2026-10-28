@@ -1,0 +1,18 @@
+# W5.6 deploy: docker compose up -d · logs: docker compose logs -f · stop: docker compose down
+# Keys come from .env next to this file (cp .env.example .env; chmod 600 .env) - never committed.
+services:
+  liqbot:
+    build: .
+    image: liqbot:latest
+    restart: unless-stopped        # a crash restarts it; a KILLED module stays killed (data/modules_state_*.json)
+    env_file: .env
+    user: "${UID:-1000}:${GID:-1000}" # files in ./data and ./results stay yours
+    volumes:
+      - ./data:/app/data
+      - ./results:/app/results
+    ports:
+      - "127.0.0.1:9108:9108"      # /metrics on the server only (look at it through an ssh tunnel)
+    stop_grace_period: 30s         # Ctrl-C equivalent: the report is written on stop
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "5" }
