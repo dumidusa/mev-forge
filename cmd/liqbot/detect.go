@@ -755,7 +755,7 @@ loop:
 			dOracles += r.n
 			dBad += len(r.res.Bad)
 			for _, m := range r.res.Bad {
-				out.Printf("DRIFT  block %d: %s ours %s, chain %s (switched to polling)\n", r.block, m.What, m.Ours, m.Want)
+				d.alert("DRIFT", r.block, fmt.Sprintf("%s ours %s, chain %s (switched to polling)", m.What, m.Ours, m.Want)) // + alerts.csv + webhook
 			}
 			for _, m := range r.res.Moved {
 				d.alert("RULE", r.block, fmt.Sprintf("Chainlink feed %s changed its aggregator %s -> %s: new price contract (now polled; check for SVR / OEV by hand)", m.What, m.Ours, m.Want))

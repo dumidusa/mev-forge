@@ -16,4 +16,4 @@ Decision rule: lowest **score** (= warm p50 Alchemy + sequencer) wins; ties → 
 
 | label | date | score | sequencer warm p50 | alchemy warm p50 | note |
 |---|---|---|---|---|---|
-| (none yet) | | | | | the cloud sandbox runs behind a proxy: its numbers are not a server's |
+| home-colombo | 2026-10-29 | 1,093 ms | 427 ms (p95 1,084) | 666 ms (p95 1,349) | OBSERVED; ran next to a `detect` start-up (snapshot download) → TCP numbers noisy (public tcp 1,150 ms vs the same Cloudflare IPs at 68 ms for the sequencer). Sequencer + public = Cloudflare edge; Alchemy IPs 15.235.x |
