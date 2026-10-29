@@ -6,7 +6,8 @@
 //	clamped to  [Floor, Cap]                                  (never below the floor, never above the cap)
 //	paid        = tip x gas used                              (only the gas USED pays the tip)
 //
-// ASSUMED until R6 (P(win) vs fee, after 2026-09-30) is measured: share 10 %, floor 0.002 gwei (the one
+// From R6 (results/35-bids, 2026-10-29, OBSERVED sweep): share 3 %, floor 0.02 gwei, cap 6 gwei out-bid 84 % of
+// PUBLIC winners after Cobalt (UPPER bound) at 3 % of NET; cap 1 gwei only 57 %. Was ASSUMED: share 10 %, floor 0.002 gwei (the one
 // public winner paid 0.0018 gwei, R22 OBSERVED), cap 1 gwei. All three come from the modules config.
 package bid
 

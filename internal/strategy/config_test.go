@@ -103,7 +103,7 @@ func TestKillSurvivesRestart(t *testing.T) {
 
 func TestRealModulesConfig(t *testing.T) {
 	m, err := LoadModules("../../config/base_modules.json")
-	if err != nil || m["m1"].BidShareBps != 1000 || m["m1"].BidCapGwei != 1 || m["m1"].Live {
+	if err != nil || m["m1"].BidShareBps != 300 || m["m1"].BidCapGwei != 6 || m["m1"].Live {
 		t.Fatalf("config/base_modules.json: %v %+v", err, m["m1"])
 	}
 }
