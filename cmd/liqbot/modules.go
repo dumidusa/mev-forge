@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -140,6 +141,50 @@ type modRunner struct {
 	stopped chan struct{}
 	actions map[string]int // decisions by action (only touched by run)
 	mon     *mon           // W5.5 decision counters (nil = off)
+
+	racesMu sync.Mutex
+	races   map[morpho.PosKey]planSeen // W6.1 shadow race report: what M1 decided per position
+}
+
+// planSeen is M1's latest decision about one position (+ the first block it would have sent).
+type planSeen struct {
+	firstSend uint64 // first block with a would-send decision (0 = never)
+	waiting   bool   // that plan was a waiting (validity) plan
+	last      string // latest action ("dry-run", "sent", or the drop reason)
+	lastBlock uint64
+	net       int64
+	tip       uint64
+}
+
+func (m *modRunner) remember(block uint64, d strategy.Decision) {
+	keys, tip, waiting, ok := liquidation.PlanInfo(d.Plan)
+	if !ok {
+		return
+	}
+	send := d.Action == "dry-run" || d.Action == "sent"
+	m.racesMu.Lock()
+	defer m.racesMu.Unlock()
+	if m.races == nil || len(m.races) > 200_000 { // bounded: a week of decisions fits easily
+		m.races = map[morpho.PosKey]planSeen{}
+	}
+	for _, k := range keys {
+		ps := m.races[k]
+		if send && ps.firstSend == 0 {
+			ps.firstSend, ps.waiting, ps.tip = block, waiting, tip
+		}
+		ps.last, ps.lastBlock, ps.net = d.Action, block, d.Plan.NetCents
+		m.races[k] = ps
+	}
+}
+
+func (m *modRunner) lookup(k morpho.PosKey) (planSeen, bool) {
+	if m == nil {
+		return planSeen{}, false
+	}
+	m.racesMu.Lock()
+	defer m.racesMu.Unlock()
+	ps, ok := m.races[k]
+	return ps, ok
 }
 
 func (m *modRunner) submit(ev strategy.Event) {
@@ -168,6 +213,7 @@ func (m *modRunner) run(ctx context.Context) {
 				}
 				m.actions[shortAction(d.Action)]++
 				m.mon.decision(d.Module, shortAction(d.Action))
+				m.remember(ev.Block, d)
 				mod := d.Module
 				if strings.HasPrefix(d.Key, "v:") {
 					mod += "w" // a WAITING (validity) plan: would be parked, not sent

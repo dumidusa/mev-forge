@@ -1,12 +1,14 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/modules/liquidation"
 	"github.com/dumidu/mev-sim/internal/oracle"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
 )
 
@@ -90,5 +92,33 @@ func TestDustMiss(t *testing.T) {
 	}
 	if d.dustMiss([20]byte{0x99}, u256("1")) {
 		t.Fatal("unknown token price: never hide a miss")
+	}
+}
+
+// W6.1 shadow races: a real liquidation is matched with what M1 decided about that position before it.
+func TestRaces(t *testing.T) {
+	d, _, _ := earlyDetector(t)
+	d.mod = &modRunner{}
+	id := mustID(d)
+	k := func(b byte) morpho.PosKey { return morpho.PosKey{Market: id, User: morpho.Addr{b}} }
+	d.mod.races = map[morpho.PosKey]planSeen{
+		k(1): {firstSend: 90, last: "dry-run"},                // would have sent 10 blocks before
+		k(2): {firstSend: 90, waiting: true, last: "dry-run"}, // waiting (validity) plan
+		k(3): {firstSend: 100, last: "dry-run"},               // first decision in the liquidation's block
+		k(4): {last: "size 9000000¢ above cap 5000000¢"},      // seen, never would have sent
+	}
+	b := chain.Header{Number: 100}
+	for i := byte(1); i <= 5; i++ {
+		d.race(k(i), b, "0xtx", ClsSeen)
+	}
+	d.race(k(1), b, "0xtx", ClsEarly) // before our first live block: not counted
+	want := map[string]int{"in-time": 1, "in-time-waiting": 1, "late": 1, "dropped": 1, "no-plan": 1}
+	for r, n := range want {
+		if d.raceN[r] != n {
+			t.Fatalf("%s = %d, want %d (%v)", r, d.raceN[r], n, d.raceN)
+		}
+	}
+	if !strings.Contains(d.raceLine(), "5 real Morpho liquidations · in-time 2 (waiting plan 1) · late 1 · dropped 1 · no-plan 1") {
+		t.Fatal(d.raceLine())
 	}
 }

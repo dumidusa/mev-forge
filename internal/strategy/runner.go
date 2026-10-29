@@ -137,7 +137,7 @@ func (r *Runner) Handle(ctx context.Context, ev Event) []Decision {
 }
 
 func (r *Runner) one(ctx context.Context, m *module, n string, o Opportunity) Decision {
-	d := Decision{Module: n, Key: o.Key}
+	d := Decision{Module: n, Key: o.Key, Plan: Plan{Opp: o}} // a drop before Simulate still names the opportunity
 	r.mu.Lock()
 	m.st.Detected++
 	pre := o.EstNetCents < m.lim.MinNetCents
