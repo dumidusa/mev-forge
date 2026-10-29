@@ -48,5 +48,17 @@ class TestBid(unittest.TestCase):
         self.assertEqual(res["before Cobalt"]["public"], 1)
 
 
+    def test_sweep(self):
+        rows = [self.row(0.002, 100), self.row(5.0, 1000), self.row(0.1, 50, svr="SVR")]
+        res = b.sweep(rows, 600_000, rules=[(1000, 0.002, 1.0), (1000, 0.002, 10.0)])
+        # cap 1 gwei: beats 0.002 only (1 of 2); cap 10: NET(1000) = 820 - 0.6 -> 10% = $81.94 / 600k gas at $4k
+        # = 34 gwei -> capped 10 > 5 -> beats both; SVR row never counted
+        self.assertEqual((res[0][1], res[0][2]), (2, 1))
+        self.assertEqual((res[1][2], res[1][3]), (2, 1100))
+        # tip / NET when we beat (cap 10): NET(100) = 82 - 0.6 = 81.4 -> 10 % share = 3.39 gwei (under the cap) = 10 %;
+        # NET(1000) = 819.4 -> capped 10 gwei x 600k x $4k = $24 = 2.929 %; median of the two = 6.46 %
+        self.assertAlmostEqual(res[1][5], (0.10 + 24 / 819.4) / 2, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()

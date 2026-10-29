@@ -134,6 +134,31 @@ def analyse(rows, rule, our_gas):
     return out
 
 
+# candidate bid rules for the sweep (share of NET, floor, cap): the current config first
+SWEEP = [(1000, 0.002, 1.0), (300, 0.02, 6.0), (100, 0.02, 6.0), (500, 0.02, 10.0), (300, 0.02, 1.0), (200, 0.02, 20.0)]
+
+
+def sweep(rows, our_gas, rules=SWEEP):
+    """After Cobalt, PUBLIC only: for each rule -> (rule, n, beat, beat_usd, usd, median tip as share of NET when we
+    out-bid). Pure: tested offline."""
+    pub = [r for r in rows if r["ts"] >= COBALT_TS and r["svr"] == "PUBLIC" and r["px"]]
+    out = []
+    for share, floor, cap in rules:
+        rule = dict(share_bps=share, floor_gwei=floor, cap_gwei=cap)
+        beat, beat_usd, usd, costs = 0, 0.0, 0.0, []
+        for r in pub:
+            gas_cost = max(r["gas_usd"] - tip_usd(r["prio_gwei"], r["gas_used"], r["px"]), 0) * our_gas / max(r["gas_used"], 1)
+            net = r["bonus_usd"] * KEEP - gas_cost
+            t = our_tip_gwei(rule, net, our_gas, r["px"])
+            usd += r["bonus_usd"]
+            if t is not None and t > r["prio_gwei"]:
+                beat += 1
+                beat_usd += r["bonus_usd"]
+                costs.append(t * 1e9 * our_gas / 1e18 * r["px"] / net)
+        out.append((rule, len(pub), beat, beat_usd, usd, statistics.median(costs) if costs else None))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--liqs", default=next((p for p in DEFAULT_IN if os.path.exists(p)), DEFAULT_IN[0]))
@@ -197,6 +222,11 @@ def main():
         o = e["ours"]
         say(f"   OUR RULE would out-bid the winner in {o['beat']} of {o['n']} ({100 * o['beat'] / max(o['n'], 1):.0f}%), "
             f"${o['beat_usd']:,.0f} of ${o['usd']:,.0f} GROSS; skipped (NET < bid) {o['skip']}  [UPPER bound on P(win)]")
+    say("\n== bid rule sweep (after Cobalt, PUBLIC): which rule out-bids the winner how often, at what cost")
+    say("   share  floor   cap gwei   out-bid        GROSS $ covered     our tip / NET (median, when we out-bid)")
+    for rule, n, beat, beat_usd, usd, cost in sweep(rows, a.our_gas):
+        say(f"   {rule['share_bps'] / 100:4.0f}%  {rule['floor_gwei']:5.3f}  {rule['cap_gwei']:5.1f}      {beat:3d}/{n:<3d} ({100 * beat / max(n, 1):3.0f}%)"
+            f"  ${beat_usd:>9,.0f} of ${usd:,.0f}   {'-' if cost is None else f'{100 * cost:.2f}%'}")
     say("\nREAD")
     say("  prio p50 after Cobalt = the going price per gas for a PUBLIC liquidation; our floor/cap must bracket it")
     say("  tip share p50 = what winners give away; if far below our 10 %, we over-pay: lower bid_share_bps")

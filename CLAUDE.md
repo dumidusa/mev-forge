@@ -63,6 +63,10 @@ CLAUDE.md
 │        HyperEVM 53 % + ETH 5 % interest-driven; real gaps = hard-exit collateral (PT-reUSD, AVLT, sNUSD) open
 │        for days → NO in-tx exit (redeem cooldown / no route) → capital strategy C1, parked
 │        M3 Base = 94 % same-block backruns (validity tx game) · M4 ETH: 25 % of arbs stay open ≥ 3 blocks
+│     R6 ✅ (results/35-bids, 2026-10-29, 400 biggest, OBSERVED): after Cobalt SVR = 87 % of GROSS; PUBLIC 93 liqs $52.9k/~29 d
+│        winners' prio p50 0.24 gwei (was 5.25) · tip share of GROSS p50 0.29 % p90 4.9 % → our 10 % rule over-pays
+│        all PUBLIC wins land 1+ blocks after the update (none same-block) → < 2 s block-level detection competes
+│        top bot 53 % (12 wallets) · our rule out-bids 57 % (UPPER bound) → tune from the sweep (W5.2)
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

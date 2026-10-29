@@ -44,7 +44,7 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R3 | **Failed attempts** on big cbXRP / WETH waves → real rival count + spam cost | ⬜ | `base_morpho_deep.py` without `--no-attempts` |
 | R4 | **Where do winners send seized cbXRP?** (study 05: not to DEX) → exit edge? | ⬜ | trace transfers after liquidation |
 | R5 | **Base ordering today**: priority fee, Flashblocks, first-slot race → bid rule | 🟡 research done: **validity txs** (Base Cobalt, 2026-09-30) let a liquidation wait inside the sequencer and land right after the price update; tools built, your runs pending | `docs/BASE_ORDERING.md` · `results/11-same-block/` |
-| R6 | **P(win) vs priority fee** from winners' txs (bid model) — ⚡ urgent: bids **after 2026-09-30** decide real profit | 🟡 tool ✅ 2026-10-29 (`tools/bid_study.py`, `make research-bids`); ⏳ you run it | from deep_liqs.csv (`deep_recent/`) |
+| R6 | **P(win) vs priority fee** from winners' txs (bid model) — ⚡ urgent: bids **after 2026-09-30** decide real profit | ✅ 2026-10-29 (results/35-bids): prio p50 0.24 gwei, tip share p50 0.29 %, PUBLIC wins 1+ blocks after the update; ⏳ sweep run → set W5.2 numbers | from deep_liqs.csv (`deep_recent/`) |
 | R7 | ETH arb study with real builder payments | ⬜ later | `results/01-…` |
 | R8 | **Monthly concentration report**: Stage 1 + 2 on Base, HyperEVM, Monad → share per chain / market / month | ⬜ monthly | `results/09-concentration/` |
 | R9 | **Base DEX arb with validity txs** (backrun only): study 06 said ❌ because spam ate profit (gas = 29% of gross); a validity tx that loses costs $0 → does the arb pie become worth it? | ⬜ | `results/12-arb-validity/` |
