@@ -142,6 +142,12 @@ Known limits (fix later, written down so we don't forget):
 - [ ] A1 fix the ETH arb study with real builder payments (= R7) → is ~$8–16k/month still real?
 - [ ] A2 reuse the core: graph search + exact pool math (internal/graph, route, optimize from mev-sim)
 - [ ] A3 private bundles to builders, bid model from A1, dry-run → tiny money
+- [ ] A4 (blueprint check 2026-10-29) details for A2/A3, not in the plan before:
+  · **multi-builder sending**: the same bundle to Flashbots + Titan + beaverbuild in parallel (`bundle` = 3rd sender mode next to normal / validity)
+  · **cyclic path search** (WETH → A → B → WETH) + **revm** local simulation in the Rust sidecar (CLAUDE.md §7), unix socket to the Go core
+  · **bribe = share of profit via `block.coinbase.transfer`** inside the contract (ETH version of our Base bid rule; bots pay 58–82 % OBSERVED, results/01)
+  · already have: 0-fee flash loan (Morpho), atomic profit check + profit to OWNER, owner/bot keys, sizing to depth, event-driven state
+  · prefer niche pairs over WETH/USDC-style majors (CLAUDE.md §9 strategy)
 
 ## Scale ⬜
 - [ ] S2 **collateral exit edge**: hold / unwind off-DEX, with inventory + loss limits (only if R4 says yes)
