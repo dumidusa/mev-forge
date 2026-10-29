@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/sender"
@@ -184,7 +185,7 @@ func (p *livePrices) token(a [20]byte) (float64, uint8, bool) {
 func (p *livePrices) nativeUSD() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.native }
 
 // liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
-func liveLoop(ctx context.Context, head func(context.Context) (uint64, error), normal *sender.Sender, vs *validity.Sender,
+func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
 	w *sender.Watcher, logf func(string, ...any), print func(string)) {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
@@ -197,13 +198,18 @@ func liveLoop(ctx context.Context, head func(context.Context) (uint64, error), n
 		w.Add(normal.TakePending()...)
 		if vs != nil {
 			if h, err := head(ctx); err == nil {
-				rs, err := vs.Settle(ctx, h)
+				rs, err := vs.Settle(ctx, h.Number)
 				if err != nil {
 					logf("validity settle: %v", err)
 				}
 				for _, r := range rs {
 					if r.Included {
 						w.Add(sender.Pending{Hash: r.Hash, Nonce: r.Nonce, Module: r.Plan.Opp.Module, SentAt: r.SentAt, Plan: r.Plan})
+						continue
+					}
+					// expired unused: keep waiting with the same calldata while it can still fire (no new quotes)
+					if ok, why := vs.Repark(ctx, h, r); !ok && why != "contract deadline" {
+						logf("validity: %s not re-parked: %s", r.Key, why)
 					}
 				}
 			}
@@ -309,7 +315,10 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address())}
 	start := func(record func(string, strategy.Outcome) error) {
 		w.Record = record
-		go liveLoop(loopCtx, s.rpc.BlockNumber, normal, vs, w, s.logf, s.print)
+		head := func(c context.Context) (chain.Header, error) {
+			return chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", "latest")
+		}
+		go liveLoop(loopCtx, head, normal, vs, w, s.logf, s.print)
 	}
 	parts.router = startOnFirstUse{router: rt, start: start}
 	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s\n",

@@ -55,7 +55,7 @@ func TestVirtualHit(t *testing.T) {
 	}
 }
 
-// End to end: virtual hit -> Detect -> Simulate -> Build gives a tx that WAITS: 3 predicates, 70 s deadline.
+// End to end: virtual hit -> Detect -> Simulate -> Build gives a tx that WAITS: 3 predicates, 360 s deadline.
 func TestWaitingTx(t *testing.T) {
 	o, h, tr := waiting(t)
 	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
@@ -78,7 +78,7 @@ func TestWaitingTx(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, ok := tx.Cond.(*validity.Cond)
-	if !ok || c.Key != ops[0].Key || c.Head.Number != 500 || len(c.Preds) != 3 || tx.Deadline != 1_070 {
+	if !ok || c.Key != ops[0].Key || c.Head.Number != 500 || len(c.Preds) != 3 || tx.Deadline != 1_360 {
 		t.Fatalf("cond %+v deadline %d", tx.Cond, tx.Deadline)
 	}
 	// predicate 2 = "answer of round 8 <= X"; predicate 3 = the position word as it is now

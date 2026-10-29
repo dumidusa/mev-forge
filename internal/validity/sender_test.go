@@ -26,13 +26,23 @@ type fake struct {
 	reject string
 	sent   []*types.Transaction
 	preds  [][]Predicate
-	fail   bool // chain reads fail
+	fail   bool              // chain reads fail
+	store  map[string]string // eth_getStorageAt: slot -> 32-byte hex value
 }
 
 func (f *fake) Call(_ context.Context, method string, params []any, out any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch method {
+	case "eth_getStorageAt":
+		if f.fail {
+			return errors.New("429")
+		}
+		v, ok := f.store[params[1].(string)]
+		if !ok {
+			v = "0x" + strings.Repeat("0", 64)
+		}
+		*(out.(*string)) = v
 	case "eth_getTransactionCount":
 		if f.fail {
 			return errors.New("429")
@@ -191,4 +201,64 @@ func TestRejectAndErrors(t *testing.T) {
 		t.Fatal("expiry above 60 s")
 	}
 	var _ strategy.Sender = s
+}
+
+func word(v uint64) string { return fmt.Sprintf("0x%064x", v) }
+
+// Repark: an expired, still-possible waiting tx is parked again with the same calldata and a new bound;
+// a dead one (position changed / round already happened / contract deadline) is not.
+func TestRepark(t *testing.T) {
+	roundSlot, posSlot := uint256.NewInt(5), uint256.NewInt(9)
+	cond := func() *Cond {
+		return &Cond{Key: "m:u", Head: chain.Header{Number: 100, Timestamp: 1_000, BaseFee: 5_000_000}, Preds: []Predicate{
+			Storage("0xagg", roundSlot, &AnswerMask, ">", new(uint256.Int)),             // next round exists
+			Storage("0xagg", roundSlot, &AnswerMask, "<=", uint256.NewInt(200_000_000)), // and crosses X
+			Storage("0xmorpho", posSlot, nil, "=", uint256.NewInt(77)),                  // position unchanged
+		}}
+	}
+	setup := func() (*fake, *Sender, Result) {
+		f := &fake{nonces: map[string]uint64{a0: 7}, store: map[string]string{posSlot.Hex(): word(77)}}
+		s, _ := NewSender(f, f, signers(t, k0))
+		tx := strategy.Tx{To: [20]byte{0x77}, Data: []byte{0xab}, GasLimit: 900_000, MaxPriorityWei: 1, Deadline: 1_360, Cond: cond()}
+		if err := s.Send(context.Background(), "M1", tx); err != nil {
+			t.Fatal(err)
+		}
+		rs, _ := s.Settle(context.Background(), 111) // bound 110 passed, nonce unchanged -> expired unused
+		if len(rs) != 1 || rs[0].Included {
+			t.Fatalf("settle %+v", rs)
+		}
+		return f, s, rs[0]
+	}
+	head := chain.Header{Number: 111, Timestamp: 1_022, BaseFee: 5_000_000}
+
+	f, s, r := setup()
+	ok, why := s.Repark(context.Background(), head, r)
+	if !ok || len(f.sent) != 2 || f.sent[1].Nonce() != 7 || string(f.sent[1].Data()) != string(f.sent[0].Data()) {
+		t.Fatalf("still possible -> re-parked with the same calldata and nonce: %v %q", ok, why)
+	}
+	if p := s.Waiting(); len(p) != 1 || p[0].MaxBlock != 121 || p[0].Reparks != 1 {
+		t.Fatalf("new bound head+10 = 121: %+v", p)
+	}
+
+	f, s, r = setup()
+	f.store[posSlot.Hex()] = word(78)
+	if ok, why := s.Repark(context.Background(), head, r); ok || why != "position changed" {
+		t.Fatalf("position changed: %v %q", ok, why)
+	}
+	f, s, r = setup()
+	f.store[roundSlot.Hex()] = word(250_000_000) // round r+1 written, above X: our tx can never fire
+	if ok, why := s.Repark(context.Background(), head, r); ok || why != "awaited round already happened" {
+		t.Fatalf("round happened: %v %q", ok, why)
+	}
+	_, s, r = setup()
+	late := head
+	late.Timestamp = 1_340 // 1_340 + 2 x 10 + 2 >= 1_360
+	if ok, why := s.Repark(context.Background(), late, r); ok || why != "contract deadline" {
+		t.Fatalf("deadline: %v %q", ok, why)
+	}
+	f, s, r = setup()
+	f.fail = true
+	if ok, _ := s.Repark(context.Background(), head, r); ok {
+		t.Fatal("a failed storage read never re-parks blind")
+	}
 }
