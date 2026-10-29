@@ -24,8 +24,8 @@ CLAUDE.md
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
 │     server: docs/DEPLOY.md (docker compose up -d; liqbot latency --label <region>)
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
-│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py
-│     make research / make research-quick / make research-bids (R6)   research steps in one go → ONE log in results/_runs/ to attach
+│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py
+│     make research / research-quick / research-bids (R6) / research-arb (R9)   research steps in one go → ONE log in results/_runs/ to attach
 │        (Dumidu does not want to run scripts one by one: add every new research script to tools/research_all.sh)
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
