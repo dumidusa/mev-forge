@@ -32,6 +32,21 @@ their winners pay the Chainlink auction (R20), not a priority fee.
 | PUBLIC wins by class | NEXT-BLOCK 7 · LATER 37 | **NEXT-BLOCK 53 · LATER 40 · no same-block** |
 | top bot share of PUBLIC $ | 66 % | **53 %** (0xac5c…, 12 wallets, median 0.18 gwei) |
 
+### Sweep 2026-10-29 (after Cobalt, PUBLIC 93, OBSERVED; out-bid = UPPER bound)
+
+| rule share / floor / cap | out-bid | GROSS $ covered | our tip / NET |
+|---|---|---|---|
+| 10 % / 0.002 / 1 (old) | 57 % | $34,290 | 0.44 % |
+| 3 % / 0.02 / 1 | 57 % | $34,290 | 0.44 % (the cap binds) |
+| 1 % / 0.02 / 6 | 68 % | $40,526 | 1 % |
+| 2 % / 0.02 / 20 | 72 % | $41,172 | 2 % |
+| **3 % / 0.02 / 6 (chosen)** | **84 %** | **$43,508** | **3 %** |
+| 5 % / 0.02 / 10 | 91 % | $45,128 | 5 % |
+
+Chosen 3 % / 0.02 / 6: value kept (covered x (1 - tip)) $42.2k vs $42.9k for 5 % / 10 (inside the noise of 93
+samples) at 60 % of the cost per win. Worst case per tx: 6 gwei x 600k gas ≈ $14 (ETH $4,000 ASSUMED), only on a
+landed tx whose profit covers it. First-price auction: we may over-pay; re-tune from W6.1 races.
+
 Read: after Cobalt the public race got much cheaper (validity txs replaced fee wars), and every PUBLIC win
 landed 1+ blocks after the price update: a block-level bot that decides in < 2 s can compete (home p95 2.4 s:
 needs the server, W5.6). Concentration: one bot 53 %.
