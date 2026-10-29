@@ -87,8 +87,9 @@ type Config struct {
 	GasFirst    uint64 // one liquidation incl. flash loan + sale (0 = 600k, ASSUMED: R22 winners 278-474k/liq)
 	GasPerExtra uint64 // each extra borrower in a batch (0 = 150k, ASSUMED; config gas_per_extra_liq)
 
-	// a waiting (validity) tx can sit in the sequencer up to its block bound (<= 60 s): its contract
-	// deadline must outlive that (0 = 70 s)
+	// a waiting (validity) tx can sit in the sequencer up to its block bound (<= 60 s) and is re-parked with
+	// the same calldata until the plan is re-priced: its contract deadline must outlive that (0 = 360 s).
+	// Safe: the predicates pin the price round and the position word; minProfit still guards the sale
 	WaitDeadlineSec uint64
 
 	Bid bid.Rule // W5.2 priority fee; the zero Rule = no tip (bid 0)
@@ -111,7 +112,7 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 		cfg.FlashBufBps = 1 // ASSUMED: 0.01 %; unused flash comes straight back (counted in the profit)
 	}
 	if cfg.WaitDeadlineSec == 0 {
-		cfg.WaitDeadlineSec = 70
+		cfg.WaitDeadlineSec = 360 // covers re-parks until the plan is re-priced (150 blocks ~ 300 s) + one 60 s bound
 	}
 	if cfg.GasFirst == 0 {
 		cfg.GasFirst = 600_000

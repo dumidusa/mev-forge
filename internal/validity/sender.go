@@ -28,6 +28,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/holiman/uint256"
 )
 
 // RPC is the JSON-RPC call eth.Client provides.
@@ -40,6 +41,8 @@ type Cond struct {
 	Key   string       // what the tx waits for (e.g. market:user); one waiting tx per key
 	Head  chain.Header // block the plan was built on (expiry and fee base)
 	Preds []Predicate  // without the block bound: the sender adds it
+
+	reparks int // set by Repark
 }
 
 // Parked is one waiting tx.
@@ -51,6 +54,9 @@ type Parked struct {
 	Hash     [32]byte
 	SentAt   time.Time
 	Plan     strategy.Plan
+	Module   string
+	Tx       strategy.Tx // what was parked: Repark sends the same calldata again with a new block bound
+	Reparks  int
 }
 
 // Result of a parked tx after its bound passed.
@@ -183,7 +189,8 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		return fmt.Errorf("validity: sequencer: %w", err)
 	}
 	s.mu.Lock()
-	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: tx.Plan}
+	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: tx.Plan,
+		Module: module, Tx: tx, Reparks: c.reparks}
 	s.Sent++
 	s.mu.Unlock()
 	return nil
@@ -229,4 +236,80 @@ func (s *Sender) Waiting() []Parked {
 		}
 	}
 	return out
+}
+
+// Repark: a parked tx expired unused (its price never crossed in time). If it is still worth waiting for, park
+// the SAME calldata again with a new block bound, no new quotes (the plan is re-priced on its own schedule).
+// Not re-parked when:
+//   - the contract deadline would pass before the new bound (the tx would revert Expired)
+//   - an "=" predicate no longer holds (the position changed: liquidated / repaid by someone else)
+//   - a ">" predicate is already true (the awaited round happened and did not cross: this tx can never fire)
+//
+// Two eth_getStorageAt per re-park; any read error = no re-park (never park blind).
+func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool, string) {
+	if r.Included {
+		return false, "included"
+	}
+	c, ok := r.Tx.Cond.(*Cond)
+	if !ok || c == nil {
+		return false, "no conditions"
+	}
+	exp := s.ExpiryBlocks
+	if exp == 0 {
+		exp = defaultExpi
+	}
+	if head.Timestamp+2*exp+2 >= r.Tx.Deadline { // 2 s blocks: the new bound must end before the contract deadline
+		return false, "contract deadline"
+	}
+	for _, p := range c.Preds {
+		if p.Type != "storage" {
+			continue
+		}
+		var h string
+		if err := s.Chain.Call(ctx, "eth_getStorageAt", []any{p.Params["address"], p.Params["slot"], "latest"}, &h); err != nil {
+			return false, "storage read: " + err.Error()
+		}
+		cur := new(uint256.Int)
+		if err := cur.SetFromHex(trimHex(h)); err != nil {
+			return false, "storage value: " + err.Error()
+		}
+		if m, ok := p.Params["mask"]; ok {
+			var mask uint256.Int
+			if err := mask.SetFromHex(m); err != nil {
+				return false, "mask: " + err.Error()
+			}
+			cur.And(cur, &mask)
+		}
+		var want uint256.Int
+		if err := want.SetFromHex(p.Params["value"]); err != nil {
+			return false, "value: " + err.Error()
+		}
+		switch p.Params["op"] {
+		case "=":
+			if !cur.Eq(&want) {
+				return false, "position changed"
+			}
+		case ">":
+			if cur.Gt(&want) {
+				return false, "awaited round already happened"
+			}
+		}
+	}
+	next := *c
+	next.Head, next.reparks = head, c.reparks+1
+	tx := r.Tx
+	tx.Cond = &next
+	if err := s.Send(ctx, r.Module, tx); err != nil {
+		return false, "send: " + err.Error()
+	}
+	return true, ""
+}
+
+// trimHex: eth_getStorageAt returns 32 bytes with leading zeros; uint256 SetFromHex wants no leading zeros.
+func trimHex(h string) string {
+	t := strings.TrimLeft(strings.TrimPrefix(h, "0x"), "0")
+	if t == "" {
+		return "0x0"
+	}
+	return "0x" + t
 }
