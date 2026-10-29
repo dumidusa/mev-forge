@@ -1,5 +1,8 @@
 # build output
 bin/
+# a stray `go build ./cmd/...` without -o drops the binary in the repo root (2026-10-29: 14.5 MB liqbot committed by mistake)
+/liqbot
+/mevsim
 
 # data (large, and may contain RPC-derived state)
 data/

@@ -18,4 +18,20 @@ their winners pay the Chainlink auction (R20), not a priority fee.
 
 | date | PUBLIC after Cobalt | prio p50 | tip share p50 | ours out-bid | decision |
 |---|---|---|---|---|---|
-| (none yet) | | | | | |
+| 2026-10-29 | 93 liqs, $52,867 GROSS (~29 d, top-400 sample) | 0.24 gwei (p10 0.017 · p90 5.9) | 0.29 % (p90 4.9 %) | 57 % (rule 10 % / 0.002 / 1 gwei) | over-pays vs median; sweep added → pick the rule from the sweep run |
+
+### 2026-10-29 findings (OBSERVED, 60 days, 400 biggest)
+
+| | before Cobalt | after Cobalt |
+|---|---|---|
+| liquidations / GROSS | 105 / $152,905 | 295 / $395,668 |
+| SVR (auction) share of GROSS | 69 % | **87 %** |
+| PUBLIC (our race) | 44 / $47,015 | **93 / $52,867** |
+| prio fee p50 (gwei) | 5.25 | **0.24** (20x cheaper) |
+| tip share of GROSS p50 / p90 | 7.5 % / 13 % | **0.29 % / 4.9 %** |
+| PUBLIC wins by class | NEXT-BLOCK 7 · LATER 37 | **NEXT-BLOCK 53 · LATER 40 · no same-block** |
+| top bot share of PUBLIC $ | 66 % | **53 %** (0xac5c…, 12 wallets, median 0.18 gwei) |
+
+Read: after Cobalt the public race got much cheaper (validity txs replaced fee wars), and every PUBLIC win
+landed 1+ blocks after the price update: a block-level bot that decides in < 2 s can compete (home p95 2.4 s:
+needs the server, W5.6). Concentration: one bot 53 %.
