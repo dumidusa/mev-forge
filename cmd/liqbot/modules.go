@@ -49,6 +49,7 @@ func (e *envSnap) NativeUSD() float64                      { return e.native }
 // snapshot builds the Env for these hits from the detector's maps (call it in the scanner goroutine).
 func (d *detector) snapshot(hits []liq.MorphoHit) *envSnap {
 	e := &envSnap{tok: map[morpho.Addr]snapTok{}, native: d.usdOf(mustAddr(d.cfg.Addr("weth")))}
+	defer d.livePx.put(e) // live: the receipt watcher prices profits with the same numbers (nil = dry-run)
 	add := func(a morpho.Addr) {
 		if _, ok := e.tok[a]; ok {
 			return
@@ -142,6 +143,8 @@ type modRunner struct {
 	actions map[string]int // decisions by action (only touched by run)
 	mon     *mon           // W5.5 decision counters (nil = off)
 
+	live bool // decisions really send (DECIDE line wording)
+
 	racesMu sync.Mutex
 	races   map[morpho.PosKey]planSeen // W6.1 shadow race report: what M1 decided per position
 }
@@ -218,9 +221,9 @@ func (m *modRunner) run(ctx context.Context) {
 				if strings.HasPrefix(d.Key, "v:") {
 					mod += "w" // a WAITING (validity) plan: would be parked, not sent
 				}
-				m.out.Printf("DECIDE %-3s %s block %d: %s · NET %s · size %s · gas %s  [%s, dry-run: nothing sent]\n",
+				m.out.Printf("DECIDE %-3s %s block %d: %s · NET %s · size %s · gas %s  [%s, %s]\n",
 					mod, shortKey(d.Key), ev.Block, act, centsUSD(d.Plan.NetCents), centsUSD(d.Plan.SizeCents),
-					centsUSD(d.Plan.GasCostCents), ms(time.Since(t0)))
+					centsUSD(d.Plan.GasCostCents), ms(time.Since(t0)), map[bool]string{false: "dry-run: nothing sent", true: "LIVE"}[m.live])
 				m.out.Row("decisions", d.Module, fmt.Sprint(ev.Block), d.Key, d.Action, fmt.Sprint(d.Plan.NetCents),
 					fmt.Sprint(d.Plan.SizeCents), fmt.Sprint(d.Plan.GasCostCents), fmt.Sprint(time.Since(t0).Milliseconds()))
 			}
@@ -255,7 +258,7 @@ func centsUSD(c int64) string {
 // m1Config (W5.3): the M1 entry of the modules config file, with every flag the user set EXPLICITLY on
 // top (a flag at its default does not override the file). No file / no "m1" entry = the flags alone.
 // src says where the limits came from (printed at start).
-func m1Config(path string, set map[string]bool, fl strategy.ModuleConfig) (strategy.ModuleConfig, string, error) {
+func m1Config(path string, set map[string]bool, fl strategy.ModuleConfig, allowLive bool) (strategy.ModuleConfig, string, error) {
 	c, src := fl, "flags"
 	if path != "" {
 		all, err := strategy.LoadModules(path)
@@ -287,8 +290,8 @@ func m1Config(path string, set map[string]bool, fl strategy.ModuleConfig) (strat
 		}
 	}
 	c.Enabled = true
-	if c.Live {
-		return c, src, errors.New("m1 live = true: detect only runs modules in dry-run (W5.7 dry-run week first)")
+	if c.Live && !allowLive {
+		return c, src, errors.New("m1 live = true in the modules file, but detect was not started with -live (dry-run is the default)")
 	}
 	return c, src, c.Validate("m1")
 }
