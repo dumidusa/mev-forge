@@ -128,6 +128,19 @@ Known limits (fix later, written down so we don't forget):
 
 **Done when:** dry-run mode on the server for 1 week, alerts fire in tests, kill switch tested.
 
+## Parallel plan (Dumidu 2026-10-29): build the next strategies while M1 runs, go live one at a time
+```text
+          Nov                Dec                   Jan                 Feb
+M1  ─ W5.7 dry-run ─► W6 LIVE (tune) ──────────────────────────────────────────►
+M3  ─ R9 proof (research) ─► design ─► build (validity backruns + Rust sidecar) ─► dry-run ─► LIVE tiny
+M4  ──────────────────────────────── (maybe, $1–5k) R-study first ─► build later
+```
+- live money: ONE new strategy at a time, each after the previous one has 2+ clean weeks (RULE 2b, proofs first)
+- dry-run is free: a new module can decide + build next to M1 on the same server long before it sends
+- order from docs/STRATEGY.md "Final decision": M1 ($8–10k) → **M3 Base arb with validity txs ($5–20k)** →
+  M4 ETH rate arb ($1–5k, maybe). M2 ETH Flashbots arb stays parked (bots pay 58–82 % to builders)
+- M3 needs first: R9 (what a validity-tx backrun would win on Base, after Cobalt) · the W5.1b(c) validity proof
+
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market (🟡 2026-10-29 live wiring ✅: `detect -live` behind 6 gates, `config/base_modules_w6.json`, router normal / validity, receipt watcher → Runner; docs/DEPLOY.md §5); every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6
 - [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx = the validity tx of W5.1b (no spam, no exchange-price feed needed)
