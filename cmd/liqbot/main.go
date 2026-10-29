@@ -29,7 +29,9 @@ func usage() {
   liqbot flashwatch [--duration 1h]
       R5: in which Flashblock do price updates and winning liquidations land? (needs a Flashblocks websocket)
   liqbot latency --label <region> [--n 30]
-      W5.6: network + call time to the Base sequencer, Alchemy, RPC2 and the public RPC from THIS machine`)
+      W5.6: network + call time to the Base sequencer, Alchemy, RPC2 and the public RPC from THIS machine
+  liqbot validity-e2e --flag 0x.. --key-a FILE --key-b FILE
+      W5.1b(c): park -> trigger -> promote -> expire on the REAL Base Sepolia sequencer (test keys only)`)
 	os.Exit(2)
 }
 
@@ -54,6 +56,8 @@ func main() {
 		os.Exit(cmdFlashwatch(os.Args[2:]))
 	case "latency":
 		os.Exit(cmdLatency(os.Args[2:]))
+	case "validity-e2e":
+		os.Exit(cmdValidityE2E(os.Args[2:]))
 	default:
 		usage()
 	}
