@@ -64,3 +64,27 @@ docker compose logs -f              # live output (NEW / GONE / LIQ / DECIDE / A
 - firewall: only ssh in (`sudo ufw allow OpenSSH && sudo ufw enable`); `/metrics` is bound to 127.0.0.1
 - the image runs as a non-root user, has no shell (distroless), and is about 20 MB
 - Docker Hub rate limit on build? `docker compose build --build-arg GO_IMAGE=mirror.gcr.io/library/golang:1.24.7-bookworm`
+
+## 5. Going live (W6, only after the W5.7 dry-run week)
+
+`detect -live` connects signer → sender → receipt watcher → Runner limits. It **refuses to start** unless ALL gates pass
+(each failed gate is listed; nothing is sent):
+
+| gate | how to pass it |
+|---|---|
+| `-live -confirm-live base` | typed on purpose |
+| the modules file says `"live": true` | `-modules-config config/base_modules_w6.json` (tiny caps: size $2k, gas/day $2, loss/day $5, stop at the 3rd revert in a row) |
+| caps inside the W6 ceilings (size $5k, gas/day $20, loss/day $50) | raise them in code only after 2+ clean weeks (W6.4) |
+| Liquidator deployed | `contracts.liquidator` in `config/base.json` has code on chain |
+| bot key loads, outside the repo, and the contract knows it | `-bot-key ~/mev-keys/bot.json` + env `BOT_KEY_PW`; the contract's `BOT()` = that address |
+| bot wallet has gas | ≥ `-min-gas-eth` (0.005 ETH) |
+
+```bash
+read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
+./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json \
+  -live -confirm-live base -bot-key ~/mev-keys/bot.json -bot-address 0x<bot>
+```
+
+Normal txs go to Alchemy + the Base sequencer (+ RPC2). Waiting (validity) plans stay dry-run until
+`-validity-live -lane-keys <files>`, and only after the W5.1b(c) end-to-end test passed. Every result prints a
+`RESULT` line (landed / reverted / not-included, NET, gas) and feeds the kill switch.

@@ -129,7 +129,7 @@ Known limits (fix later, written down so we don't forget):
 **Done when:** dry-run mode on the server for 1 week, alerts fire in tests, kill switch tested.
 
 ## Week 6+ — live with tiny money ⬜
-- [ ] W6.1 tiny caps, one market; every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6
+- [ ] W6.1 tiny caps, one market (🟡 2026-10-29 live wiring ✅: `detect -live` behind 6 gates, `config/base_modules_w6.json`, router normal / validity, receipt watcher → Runner; docs/DEPLOY.md §5); every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6
 - [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx = the validity tx of W5.1b (no spam, no exchange-price feed needed)
 - [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
 - [ ] W6.4 raise caps only after 2+ clean weeks

@@ -91,6 +91,13 @@ func cmdDetect(args []string) int {
 	rpc2Env := fs.String("rpc2-env", "RPC2_URL", "W5.5 env variable with a 2nd RPC URL (throttled / failed calls move there at once; unset = one RPC)")
 	botAddr := fs.String("bot-address", "", "W5.5 bot wallet to watch for LOW_GAS (0x..; empty = not watched)")
 	minGas := fs.Float64("min-gas-eth", 0.005, "W5.5 LOW_GAS alert below this balance (ETH, ASSUMED)")
+	liveFlag := fs.Bool("live", false, "W6: SEND real transactions (needs -confirm-live <chain>, a live modules file, a deployed Liquidator, a funded bot key); default = dry-run")
+	confirmLive := fs.String("confirm-live", "", "W6: type the chain name (e.g. base) to confirm -live")
+	botKey := fs.String("bot-key", "", "W6: bot key file (keystore JSON or 0600 raw hex), OUTSIDE the repo")
+	botPwEnv := fs.String("bot-key-pw-env", "BOT_KEY_PW", "W6: env variable with the bot keystore password")
+	laneKeys := fs.String("lane-keys", "", "W6: comma-separated extra bot key files = validity lanes (each allowed by the contract: setBot)")
+	validityLive := fs.Bool("validity-live", false, "W6: also SEND waiting (validity) plans (only after the W5.1b(c) end-to-end test passed)")
+	seqURL := fs.String("sequencer", "https://mainnet-sequencer.base.org", "W6: Base sequencer (normal txs are also sent here; validity txs only here)")
 	modulesCfg := fs.String("modules-config", "", "W5.3 module limits file (default config/<chain>_modules.json; explicitly set -m1-* flags override it)")
 	fs.Parse(args)
 	set := map[string]bool{}
@@ -367,12 +374,16 @@ func cmdDetect(args []string) int {
 	}
 
 	var mod *modRunner
+	var livePx *livePrices // live only: prices for the receipt watcher
+	if *liveFlag && !strings.Contains(*modules, "m1") {
+		return fail("live", errors.New("-live needs -modules m1"))
+	}
 	if strings.Contains(*modules, "m1") {
 		if *modulesCfg == "" {
 			*modulesCfg = filepath.Join("config", cfg.Chain+"_modules.json")
 		}
 		mc1, src, err := m1Config(*modulesCfg, set, strategy.ModuleConfig{Enabled: true, MinNetUSD: *m1MinNet, MaxSizeUSD: *m1MaxSize,
-			MaxGasDayUSD: *m1MaxGasDay, MaxLossDayUSD: *m1MaxLossDay, MaxReverts: *m1MaxReverts, SlipBps: *m1Slip, GasPerExtraLiq: *m1PerLiq})
+			MaxGasDayUSD: *m1MaxGasDay, MaxLossDayUSD: *m1MaxLossDay, MaxReverts: *m1MaxReverts, SlipBps: *m1Slip, GasPerExtraLiq: *m1PerLiq}, *liveFlag)
 		if err != nil {
 			return fail("module limits", err)
 		}
@@ -396,9 +407,23 @@ func cmdDetect(args []string) int {
 				FloorWei: uint64(math.Round(mc1.BidFloorGwei * 1e9)), CapWei: uint64(math.Round(mc1.BidCapGwei * 1e9))}},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
-		r := strategy.NewRunner(nil, nil, func(m, msg string) { mo.n.Alert(m, msg) })
+		var snd strategy.Sender
+		if *liveFlag {
+			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
+				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, logf: logf,
+				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
+			if err != nil {
+				return fail("live", err)
+			}
+			snd, livePx = lp.router, lp.prices
+			*botAddr = lp.botAddr // LOW_GAS watches the live bot wallet
+		}
+		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
 		if err := r.Add(m1, mc1.Limits()); err != nil {
 			return fail("modules", err)
+		}
+		if s, ok := snd.(startOnFirstUse); ok {
+			s.start(r.Record) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
 		}
 		r.StatePath = filepath.Join("data", "modules_state_"+cfg.Chain+".json") // a kill survives a restart (W5.3)
 		if err := r.LoadState(r.StatePath); err != nil {
@@ -407,13 +432,17 @@ func cmdDetect(args []string) int {
 		if st := r.Stats()[liquidation.Name]; st.Killed {
 			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
-		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo}
+		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag}
 		go mod.run(wctx)
-		fmt.Printf("modules   M1 liquidations in DRY-RUN (nothing is ever sent): min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, slip %d bps, +%d gas per extra borrower [limits from %s]\n",
+		mode := "DRY-RUN (nothing is ever sent)"
+		if *liveFlag {
+			mode = "⚠ LIVE: real transactions"
+		}
+		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, slip %d bps, +%d gas per extra borrower [limits from %s]\n", mode,
 			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.SlipBps, mc1.GasPerExtraLiq, src)
 	}
 
-	d := &detector{mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
+	d := &detector{livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		svrFeeds: svrFeeds, svrPath: svrPath,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
@@ -990,6 +1019,7 @@ type detector struct {
 	fb     *earlyState // W5.1c Flashblocks (nil = off)
 	wait   *waitState  // W5.1b(b) waiting (validity) plans for near positions (nil = off)
 	mon    *mon        // W5.5 metrics + alerts (nil = off: tests)
+	livePx *livePrices // W6 live: token prices for the receipt watcher (nil = dry-run)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
