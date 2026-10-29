@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb
 
 test:
 	go test ./... -count=1
@@ -51,6 +51,10 @@ research-exit:
 # R6 bid study: what priority fee per gas do winners pay after Cobalt, and would our bid rule beat it? (~10-20 min)
 research-bids:
 	./tools/research_all.sh bids
+
+# R9: Base DEX arb with validity txs (M3 decision): fresh 1-day Base arb scan + backrun / fee study
+research-arb:
+	./tools/research_all.sh arb
 
 # rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
 research-retry:

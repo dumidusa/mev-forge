@@ -15,6 +15,7 @@ Numbers are per 30 days unless written otherwise.
 | 10 | [Detect live](10-detect-live/) | W2: does our bot see each real liquidation first? | ⏳ waiting for the first live run | — |
 | 11 | [Same-block race](11-same-block/) | R5: most big liqs are won in the price update's own block — how, and how do we compete? | Base **validity txs** (live 2026-09-30) = wait inside the sequencer, land right after the update; it becomes a priority-fee auction. Tools built, data runs pending | 🟡 design ✅, measure next |
 | 08 | [Market checks](08-market-checks/) | R2: is each top market a speed race, an auction (SVR) or a pull oracle? | **All 7 Chainlink markets = PUSH** (0 SVR updates, 0% same-tx liqs); JitoSOL custom oracle | ✅ speed race, plan holds |
+| 12 | [Arb x validity](12-arb-validity/) | R9: would a validity-tx bot win Base DEX backruns now that a loss costs $0? (decides M3) | ⏳ run `make research-arb` | — |
 | 35 | [Bid study](35-bids/) | R6: priority fee per gas of winners after Cobalt vs our bid rule (W5.2 numbers) | ⏳ run `make research-bids` | — |
 | 34 | [Validity e2e](34-validity-e2e/) | W5.1b(c): do validity txs park, promote and expire on the real Base Sepolia sequencer? | ⏳ run `liqbot validity-e2e` (docs/VALIDITY_E2E.md) | — |
 | 33 | [Server latency](33-latency/) | W5.6: which server region is closest to the Base RPC + sequencer? | ⏳ run `liqbot latency --label <region>` on 2–3 servers (docs/DEPLOY.md) | — |

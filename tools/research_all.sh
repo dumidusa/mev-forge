@@ -11,6 +11,8 @@
 #   make research-exit     R23 exit check of the gap markets + R22 G2 arb lag again (~15 min, after research-triggers)
 #   make research-bids     R6 bid study: winners' priority fee per gas after Cobalt vs our bid rule (~10-20 min;
 #                          refreshes the 60-day deep_liqs.csv first if it is missing or older than 3 days)
+#   make research-arb      R9 Base DEX arb x validity txs: fresh study 06 for Base (1 day) -> backrun classes,
+#                          winners' fees, what a validity-tx bot could take (M3 decision)
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
 #                          (M1 / M3 / M4 study files on disk; ENVIO_API_TOKEN optional = bot activity)
 #
@@ -114,6 +116,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "bids" ]; then
   run "R6 bid study: winners' priority fee per gas vs our bid rule" "$PY" tools/bid_study.py --liqs "$RECENT/deep_liqs.csv" --top 400
   say ""
   say "Reports:  results/35-bids/bid_report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "arb" ]; then
+  run "study 06 refresh: Base DEX arbitrage, last 1 day (input of R9)" "$PY" tools/l2_arb_scan.py --chains base --days 1
+  run "R9 Base arb x validity txs: backruns, winners' fees, our share" "$PY" tools/arb_validity_study.py --top 400
+  say ""
+  say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt"
   ok=0
 fi
 
