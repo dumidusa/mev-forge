@@ -1,0 +1,136 @@
+package sender
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dumidu/mev-sim/internal/keccak"
+	"github.com/dumidu/mev-sim/internal/strategy"
+)
+
+type rcNode struct {
+	rcs  map[string]string // hash -> receipt JSON ("" = not mined)
+	fail bool
+}
+
+func (n *rcNode) Call(_ context.Context, method string, params []any, out any) error {
+	if n.fail {
+		return errors.New("429 too many requests")
+	}
+	raw := n.rcs[params[0].(string)]
+	if raw == "" {
+		return errors.New("eth_getTransactionReceipt: null result")
+	}
+	return json.Unmarshal([]byte(raw), out)
+}
+
+var (
+	liqAddr = [20]byte{0x11}
+	owner   = [20]byte{0x22}
+	usdcTok = [20]byte{0xc0}
+)
+
+func topicAddr(a [20]byte) string { return "0x" + strings.Repeat("00", 12) + hex.EncodeToString(a[:]) }
+
+func transfer(tok, from, to [20]byte, amount uint64) string {
+	return fmt.Sprintf(`{"address":"0x%x","topics":["%s","%s","%s"],"data":"0x%064x"}`, tok, TopicTransfer, topicAddr(from), topicAddr(to), amount)
+}
+
+// 500,000 gas x 0.01 gwei = 5e12 wei + L1 fee 1e12 = 6e12 wei = 0.000006 ETH x $4,000 = $0.024 -> 2 cents
+func receipt(status string, logs ...string) string {
+	return fmt.Sprintf(`{"status":"%s","gasUsed":"0x7a120","effectiveGasPrice":"0x989680","l1Fee":"0xe8d4a51000","logs":[%s]}`,
+		status, strings.Join(logs, ","))
+}
+
+func hash(b byte) [32]byte { return [32]byte{b} }
+func hx(h [32]byte) string { return "0x" + hex.EncodeToString(h[:]) }
+
+func TestTransferTopic(t *testing.T) {
+	h := keccak.Sum256([]byte("Transfer(address,address,uint256)"))
+	if "0x"+hex.EncodeToString(h[:]) != TopicTransfer {
+		t.Fatal("Transfer topic")
+	}
+}
+
+func TestWatcherOutcomes(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	n := &rcNode{rcs: map[string]string{
+		// landed: 512.30 USDC to the owner; a repay to Morpho and someone else's transfer are NOT profit
+		hx(hash(1)): receipt("0x1", transfer(usdcTok, liqAddr, owner, 512_300_000), transfer(usdcTok, liqAddr, [20]byte{0x33}, 9_000_000_000),
+			transfer(usdcTok, [20]byte{0x44}, owner, 7)),
+		hx(hash(2)): receipt("0x0"),
+	}}
+	got := map[string][]strategy.Outcome{}
+	w := &Watcher{RPC: n, Liquidator: liqAddr, Owner: owner, Now: func() time.Time { return now },
+		Token: func(a [20]byte) (float64, uint8, bool) {
+			if a == usdcTok {
+				return 1, 6, true
+			}
+			return 0, 0, false
+		},
+		NativeUSD: func() float64 { return 4000 },
+		Record:    func(m string, o strategy.Outcome) error { got[m] = append(got[m], o); return nil },
+		Timeout:   time.Minute}
+	w.Add(Pending{Hash: hash(1), Module: "M1", SentAt: now}, Pending{Hash: hash(2), Module: "M1", SentAt: now},
+		Pending{Hash: hash(3), Plan: strategy.Plan{Opp: strategy.Opportunity{Module: "M1"}}, SentAt: now})
+	res, err := w.Poll(context.Background())
+	if err != nil || len(res) != 2 {
+		t.Fatalf("2 finished (1 still pending), got %d %v", len(res), err)
+	}
+	l, r := got["M1"][0], got["M1"][1]
+	// NET = $512.30 - $0.024 = $512.276 -> 51,228 cents
+	if !l.Landed || l.GasCostCents != 2 || l.NetCents != 51_228 {
+		t.Fatalf("landed %+v", l)
+	}
+	if !r.Reverted || r.NetCents != -2 || r.GasCostCents != 2 {
+		t.Fatalf("reverted %+v", r)
+	}
+	// hash 3 never mined: kept until the timeout, then "not included" at zero cost
+	if res, _ := w.Poll(context.Background()); len(res) != 0 {
+		t.Fatal("inside the timeout it stays pending")
+	}
+	now = now.Add(2 * time.Minute)
+	res, _ = w.Poll(context.Background())
+	if len(res) != 1 || res[0].Status != "not-included" || got["M1"][2] != (strategy.Outcome{}) {
+		t.Fatalf("timeout: %+v", res)
+	}
+}
+
+func TestWatcherRPCErrorKeepsPending(t *testing.T) {
+	n := &rcNode{fail: true}
+	calls := 0
+	w := &Watcher{RPC: n, Now: time.Now, NativeUSD: func() float64 { return 1 },
+		Token:  func([20]byte) (float64, uint8, bool) { return 0, 0, false },
+		Record: func(string, strategy.Outcome) error { calls++; return nil }, Timeout: time.Nanosecond}
+	w.Add(Pending{Hash: hash(9), Module: "M1", SentAt: time.Now().Add(-time.Hour)})
+	if _, err := w.Poll(context.Background()); err == nil || calls != 0 {
+		t.Fatal("an RPC error must not be booked as not-included")
+	}
+	n.fail, n.rcs = false, map[string]string{hx(hash(9)): receipt("0x0")}
+	if res, _ := w.Poll(context.Background()); len(res) != 1 || calls != 1 {
+		t.Fatal("checked again on the next poll")
+	}
+}
+
+// End to end with the Runner: MORE than max_reverts_in_row (3) reverts in a row trip the kill switch, from REAL receipts.
+func TestWatcherTripsKillSwitch(t *testing.T) {
+	r := strategy.NewRunner(nil, nil, nil)
+	_ = r.Add(mod{}, strategy.Limits{Enabled: true, MinNetCents: 1, MaxSizeCents: 1e9, MaxGasDayCents: 1e6, MaxLossDayCents: 1e6, MaxRevertsInRow: 3})
+	n := &rcNode{rcs: map[string]string{}}
+	w := &Watcher{RPC: n, NativeUSD: func() float64 { return 4000 }, Token: func([20]byte) (float64, uint8, bool) { return 0, 0, false },
+		Record: r.Record}
+	for i := byte(1); i <= 4; i++ {
+		n.rcs[hx(hash(i))] = receipt("0x0")
+		w.Add(Pending{Hash: hash(i), Module: "m", SentAt: time.Now()})
+	}
+	_, _ = w.Poll(context.Background())
+	if st := r.Stats()["m"]; !st.Killed || st.Reverted != 4 {
+		t.Fatalf("kill switch from receipts: %+v", st)
+	}
+}
