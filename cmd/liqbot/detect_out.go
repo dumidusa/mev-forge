@@ -249,6 +249,7 @@ const (
 	ClsSeen        = "SEEN"        // we flagged it in an earlier block: we were in time
 	ClsSameBlock   = "SAME-BLOCK"  // healthy before the block, unhealthy with the block's new price: needs pre-confirmation data (Flashblocks, R5)
 	ClsMissed      = "MISSED"      // already liquidatable before the block, but not flagged: our bug / latency
+	ClsMissedDust  = "MISSED-DUST" // MISSED, but its bonus cannot reach min-gross-usd: counted, no alert, not a FAIL
 	ClsUnexplained = "UNEXPLAINED" // our math says healthy even after the block: investigate (price, interest, rule)
 	ClsEarly       = "EARLY"       // before our first live check: not counted
 	ClsUntracked   = "UNTRACKED"   // position or oracle not in our state

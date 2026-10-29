@@ -76,3 +76,19 @@ func TestAnticipate(t *testing.T) {
 		t.Fatal("polled / SVR feeds get no waiting plan")
 	}
 }
+
+// A MISSED liquidation too small to ever pay min-gross is MISSED-DUST (run 2026-10-29: Aave cbBTC debt, 5 units
+// covered = 0.00000005 BTC). earlyDetector: USDC $1, 6 decimals, min-gross $1; bonus upper bound 10 % of the debt.
+func TestDustMiss(t *testing.T) {
+	d, _, _ := earlyDetector(t)
+	usdc := [20]byte{0x0c}
+	if !d.dustMiss(usdc, u256("5000000")) { // $5 x 10 % = $0.50 < $1
+		t.Fatal("$5 repaid = dust")
+	}
+	if d.dustMiss(usdc, u256("20000000")) { // $20 x 10 % = $2 >= $1
+		t.Fatal("$20 repaid is a real miss")
+	}
+	if d.dustMiss([20]byte{0x99}, u256("1")) {
+		t.Fatal("unknown token price: never hide a miss")
+	}
+}

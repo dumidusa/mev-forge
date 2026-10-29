@@ -1545,7 +1545,9 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 			return liq.Float(p), true
 		}
 		var checked int
-		const aaveFullEvery = 30 // blocks (~1 min): interest moves health slowly; AaveMargin covers it
+		// blocks (~10 s): interest alone can push an account over the line (run 2026-10-29: one Aave MISSED
+		// between full passes at 30). Stage 2 is local exact math now (B6), so a full pass costs CPU, not RPC
+		const aaveFullEvery = 5
 		if d.aaveMoved || d.emodesDirty || d.aaveLastFull == 0 || tip.Number >= d.aaveLastFull+aaveFullEvery {
 			d.est, checked, _ = liq.EstimateAave(d.as.S, tip.Timestamp, d.emodes, aPrice, d.est[:0])
 			d.aaveMoved, d.aaveLastFull = false, tip.Number
@@ -1891,6 +1893,9 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 			cls = ClsUnexplained
 		}
 	}
+	if cls == ClsMissed && m != nil && d.dustMiss(m.Params.LoanToken, x.repaid) {
+		cls = ClsMissedDust
+	}
 	d.classes[cls]++
 	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s", pair, short(x.key.User), b.Number, x.tx))
 	var loan, coll tokenMeta
@@ -1954,6 +1959,9 @@ func (d *detector) recordAaveClass(c aaveClass) {
 	if c.class != ClsSeen && c.class != ClsEarly && d.aavePending > 0 {
 		d.aavePending--
 	}
+	if c.class == ClsMissed && d.dustMiss(c.debt, c.covered) {
+		c.class = ClsMissedDust
+	}
 	d.classes[c.class]++
 	d.mon.liq("aave", c.class, true, fmt.Sprintf("aave %s block %d tx %s", short(c.user), c.block.Number, c.tx))
 	extra := ""
@@ -1974,9 +1982,21 @@ func (d *detector) recordAaveClass(c aaveClass) {
 		"", "", c.covered.Dec(), "", fmt.Sprintf("0x%x", c.caller))
 }
 
+// dustMiss: a MISSED liquidation whose bonus cannot reach min-gross-usd. The bonus is at most ~10 % of the
+// repaid / covered debt (ASSUMED upper bound: Morpho LIF max 15 % at low LLTV is rare; Aave Base bonuses 5-10 %),
+// so 10 % of the debt value below min-gross = dust. Unknown price -> not dust (never hide a real miss).
+func (d *detector) dustMiss(debtToken [20]byte, amount uint256.Int) bool {
+	m, ok := d.meta[oracle.Addr(debtToken)]
+	px := d.usdOf(debtToken)
+	if !ok || !m.ok || !(px > 0) {
+		return false
+	}
+	return liq.Float(&amount)/math.Pow10(int(m.decimals))*px*0.10 < d.minGross
+}
+
 func (d *detector) classLine() string {
 	var parts []string
-	for _, c := range []string{ClsSeen, ClsSameBlock, ClsMissed, ClsUnexplained, ClsUntracked, ClsEarly, ClsStuck, ClsUnverified} {
+	for _, c := range []string{ClsSeen, ClsSameBlock, ClsMissed, ClsMissedDust, ClsUnexplained, ClsUntracked, ClsEarly, ClsStuck, ClsUnverified} {
 		parts = append(parts, fmt.Sprintf("%s %d", c, d.classes[c]))
 	}
 	return strings.Join(parts, " · ")
