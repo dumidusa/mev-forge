@@ -21,6 +21,8 @@ cd "$(dirname "$0")/.."
 
 MODE="${1:-full}"
 PY="${PYTHON:-python3}"
+# unbuffered: progress lines ("100/400 receipts") show live through the log pipe, not all at once at the end
+export PYTHONUNBUFFERED=1
 STAMP="$(date +%Y-%m-%d_%H%M)"
 LOG_DIR="results/_runs"
 LOG="$LOG_DIR/${STAMP}_${MODE}.log"
