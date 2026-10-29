@@ -84,6 +84,7 @@ func cmdDetect(args []string) int {
 	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
+	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
@@ -489,7 +490,7 @@ func cmdDetect(args []string) int {
 		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
 	}
 	if mod != nil && *m1Wait {
-		d.wait = newWaitState(*m1Near, 10, 10) // 10 plans per block (ASSUMED: each costs ~3 RPC calls), re-hand after 10 blocks = sender expiry
+		d.wait = newWaitState(*m1Near, 10, *m1WaitEvery) // 10 plans per block (ASSUMED: each costs ~3 RPC calls)
 		aggs := eventAggs(osy.Markets)
 		go d.wait.findSlots(ctx, rpc, aggs)
 		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",

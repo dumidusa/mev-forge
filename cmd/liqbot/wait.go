@@ -34,7 +34,7 @@ type waitState struct {
 	minDebtUSD float64 // dust: debt below this never pays a bonus worth a tx (ASSUMED $20 ~ $1 GROSS at a 5 % bonus)
 	unique     map[morpho.PosKey]bool
 	max        int    // waiting plans per block (closest first)
-	every      uint64 // re-hand a still-waiting plan after this many blocks (= the sender's expiry)
+	every      uint64 // re-price a still-waiting plan after this many blocks when nothing changed (a new oracle round re-prices at once). Run 2026-10-29: every 10 blocks = 11,191 simulations for 62 positions in 2 h -> RPC 429s up; now 150 (~5 min, ASSUMED). The live sender re-parks the built tx on expiry without new quotes
 	bases      map[oracle.Addr]uint64
 	failed     map[oracle.Addr]string
 	slotCh     chan slotFound
