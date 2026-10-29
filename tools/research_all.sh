@@ -9,6 +9,8 @@
 #   make research-strategies   strategy sprint 1 (docs/STRATEGY.md): SVR share per chain → M1 report + niches
 #                          → M3 L2 arb (Base, 1 day). Re-uses the Stage 1 files on disk.
 #   make research-exit     R23 exit check of the gap markets + R22 G2 arb lag again (~15 min, after research-triggers)
+#   make research-bids     R6 bid study: winners' priority fee per gas after Cobalt vs our bid rule (~10-20 min;
+#                          refreshes the 60-day deep_liqs.csv first if it is missing or older than 3 days)
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
 #                          (M1 / M3 / M4 study files on disk; ENVIO_API_TOKEN optional = bot activity)
 #
@@ -97,6 +99,19 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "exit" ]; then
   run "R23 exit check: can the gap markets' collateral be sold / redeemed inside the tx?" "$PY" tools/exit_check.py
   say ""
   say "Reports:  results/32-exit/report.txt · results/31-teardown/g2/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "bids" ]; then
+  RECENT="results/11-same-block/deep_recent"
+  if [ -z "$(find "$RECENT/deep_liqs.csv" -mtime -3 2>/dev/null)" ]; then
+    mkdir -p "$RECENT"
+    START="$(date -u -d '60 days ago' +%F 2>/dev/null || date -u -v-60d +%F)"
+    run "R3 deep study, last 60 days (input of R6)" "$PY" tools/base_morpho_deep.py --start "$START" --end "$(date -u +%F)" --out-dir "$RECENT"
+  fi
+  run "R6 bid study: winners' priority fee per gas vs our bid rule" "$PY" tools/bid_study.py --liqs "$RECENT/deep_liqs.csv" --top 400
+  say ""
+  say "Reports:  results/35-bids/bid_report.txt"
   ok=0
 fi
 
@@ -190,6 +205,7 @@ if [ "$ok" -eq 1 ]; then
   if [ -f "$SVR_IN" ]; then
     run "R2b SVR check (300 biggest liquidations)" "$PY" tools/svr_check.py --liqs "$SVR_IN" --top 300
     run "R20 SVR auction bids (Atlas)" "$PY" tools/svr_bids.py --liqs "$SVR_IN" --top 300
+    run "R6 bid study (priority fee per gas vs our rule)" "$PY" tools/bid_study.py --liqs "$SVR_IN" --top 400
   else
     skip "R2b SVR check" "no deep_liqs.csv"
   fi

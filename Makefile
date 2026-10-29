@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids
 
 test:
 	go test ./... -count=1
@@ -47,6 +47,10 @@ research-deep: research-triggers
 # R23 exit check of the gap markets + R22 G2 arb lag again (~15 min; uses the research-triggers output)
 research-exit:
 	./tools/research_all.sh exit
+
+# R6 bid study: what priority fee per gas do winners pay after Cobalt, and would our bid rule beat it? (~10-20 min)
+research-bids:
+	./tools/research_all.sh bids
 
 # rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
 research-retry:
