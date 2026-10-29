@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -29,15 +30,17 @@ type slotFound struct {
 }
 
 type waitState struct {
-	near    float64 // a position within this share of liquidation gets a waiting plan (ASSUMED 2 %)
-	max     int     // waiting plans per block (closest first)
-	every   uint64  // re-hand a still-waiting plan after this many blocks (= the sender's expiry)
-	bases   map[oracle.Addr]uint64
-	failed  map[oracle.Addr]string
-	slotCh  chan slotFound
-	sent    map[morpho.PosKey]waitSent
-	handed  int // plans handed to M1
-	skipped map[string]int
+	near       float64 // a position within this share of liquidation gets a waiting plan (ASSUMED 2 %)
+	minDebtUSD float64 // dust: debt below this never pays a bonus worth a tx (ASSUMED $20 ~ $1 GROSS at a 5 % bonus)
+	unique     map[morpho.PosKey]bool
+	max        int    // waiting plans per block (closest first)
+	every      uint64 // re-hand a still-waiting plan after this many blocks (= the sender's expiry)
+	bases      map[oracle.Addr]uint64
+	failed     map[oracle.Addr]string
+	slotCh     chan slotFound
+	sent       map[morpho.PosKey]waitSent
+	handed     int // plans handed to M1
+	skipped    map[string]int
 }
 
 type waitSent struct {
@@ -46,7 +49,7 @@ type waitSent struct {
 }
 
 func newWaitState(near float64, max int, every uint64) *waitState {
-	return &waitState{near: near, max: max, every: every, bases: map[oracle.Addr]uint64{}, failed: map[oracle.Addr]string{},
+	return &waitState{near: near, max: max, every: every, minDebtUSD: 20, unique: map[morpho.PosKey]bool{}, bases: map[oracle.Addr]uint64{}, failed: map[oracle.Addr]string{},
 		slotCh: make(chan slotFound, 256), sent: map[morpho.PosKey]waitSent{}, skipped: map[string]int{}}
 }
 
@@ -109,12 +112,17 @@ func (d *detector) anticipate(tip chain.Header) {
 			drained = true
 		}
 	}
-	type cand struct {
-		hit   liq.MorphoHit
-		watch liquidation.Watch
-		gap   float64 // share the feed must still move (smaller = closer)
+	// pass 1 (cheap, float): every near position -> drop stuck / dust / recently handed / already in,
+	// rank by how far the price must still move. pass 2 (exact): trigger search for the top w.max only.
+	type pre struct {
+		k    morpho.PosKey
+		p    *morpho.Position
+		o    *oracle.Oracle
+		f    *oracle.Feed
+		base uint64
+		gap  float64 // share the price must still fall (float estimate; smaller = closer)
 	}
-	var cs []cand
+	var pres []pre
 	for id, m := range d.ms.S.Markets {
 		o := d.osy.Markets[id]
 		if o == nil || !o.OK || o.Kind != oracle.KindChainlinkV2 || m.TotalBorrowShares.IsZero() {
@@ -128,7 +136,7 @@ func (d *detector) anticipate(tip chain.Header) {
 		if !ok || f.Round == 0 {
 			continue // slot not proven (yet)
 		}
-		fast, _, err := d.rates.AccrueFast(id, m, tip.Timestamp) // cheap pre-filter, exact math only below
+		fast, _, err := d.rates.AccrueFast(id, m, tip.Timestamp)
 		if err != nil {
 			continue
 		}
@@ -136,47 +144,81 @@ func (d *detector) anticipate(tip chain.Header) {
 		if len(d.hotBuf) == 0 || !d.verdict(id, m).OK {
 			continue
 		}
-		a, _, err := d.rates.Accrue(id, m, tip.Timestamp)
-		if err != nil {
-			continue
-		}
-		cur := liq.Float(&f.Answer)
+		loan := d.meta[oracle.Addr(m.Params.LoanToken)]
+		loanUSD := d.usdOf(m.Params.LoanToken)
+		perShare := (liq.Float(&fast.TotalBorrowAssets) + 1) / (liq.Float(&fast.TotalBorrowShares) + 1e6)
+		price, lltv := liq.Float(&o.Price), liq.Float(&m.Params.LLTV)/1e18
 		for _, u := range d.hotBuf {
 			k := morpho.PosKey{Market: id, User: u}
 			p := d.ms.S.Positions[k]
-			if p == nil || p.BorrowShares.IsZero() {
+			switch {
+			case p == nil || p.BorrowShares.IsZero():
+				continue
+			case d.stuck[k]:
+				w.skipped["stuck (unhealthy at start)"]++
 				continue
 			}
 			if s, ok := w.sent[k]; ok && s.round == f.Round+1 && tip.Number <= s.block+w.every {
 				continue // already handed for this round; the sender keeps it waiting until its bound
 			}
-			tr, err := validity.FindTrigger(o, 0, p, &a)
-			if err != nil || tr.AlreadyIn {
-				continue // liquidatable now = a normal hit (the scan has it)
-			}
-			h, err := liquidation.VirtualHit(o, tr, k, p, &a)
-			if err != nil {
-				w.skipped["virtual hit"]++
+			borrowed := liq.Float(&p.BorrowShares) * perShare
+			maxBorrow := liq.Float(&p.Collateral) * price / 1e36 * lltv
+			if maxBorrow <= borrowed {
+				w.skipped["liquidatable now (normal hit)"]++
 				continue
 			}
-			cs = append(cs, cand{hit: h, gap: (cur - liq.Float(&tr.Answer)) / cur,
-				watch: liquidation.Watch{Aggregator: f.Aggregator.String(), TxSlotBase: base, NextRound: f.Round + 1,
-					Morpho: d.morphoAddr, Trigger: tr}})
+			if loan.ok && loanUSD > 0 && borrowed/math.Pow10(int(loan.decimals))*loanUSD < w.minDebtUSD {
+				w.skipped["dust"]++
+				continue
+			}
+			pres = append(pres, pre{k: k, p: p, o: o, f: f, base: base, gap: 1 - borrowed/maxBorrow})
 		}
+	}
+	if len(pres) == 0 {
+		return
+	}
+	sort.Slice(pres, func(i, j int) bool { return pres[i].gap < pres[j].gap })
+	if len(pres) > w.max {
+		w.skipped["over the per-block cap"] += len(pres) - w.max
+		pres = pres[:w.max]
+	}
+	type cand struct {
+		hit   liq.MorphoHit
+		watch liquidation.Watch
+	}
+	var cs []cand
+	accrued := map[morpho.ID]morpho.Market{}
+	for _, x := range pres {
+		a, ok := accrued[x.k.Market]
+		if !ok {
+			var err error
+			if a, _, err = d.rates.Accrue(x.k.Market, d.ms.S.Markets[x.k.Market], tip.Timestamp); err != nil {
+				continue
+			}
+			accrued[x.k.Market] = a
+		}
+		tr, err := validity.FindTrigger(x.o, 0, x.p, &a)
+		if err != nil || tr.AlreadyIn {
+			w.skipped["exact: no trigger"]++
+			continue
+		}
+		h, err := liquidation.VirtualHit(x.o, tr, x.k, x.p, &a)
+		if err != nil {
+			w.skipped["virtual hit"]++
+			continue
+		}
+		cs = append(cs, cand{hit: h, watch: liquidation.Watch{Aggregator: x.f.Aggregator.String(), TxSlotBase: x.base,
+			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr}})
 	}
 	if len(cs) == 0 {
 		return
-	}
-	sort.Slice(cs, func(i, j int) bool { return cs[i].gap < cs[j].gap })
-	if len(cs) > w.max {
-		w.skipped["over the per-block cap"] += len(cs) - w.max
-		cs = cs[:w.max]
 	}
 	ev := &liquidation.Anticipated{Block: tip}
 	for _, c := range cs {
 		ev.Hits = append(ev.Hits, c.hit)
 		ev.Watches = append(ev.Watches, c.watch)
 		w.sent[c.hit.Key] = waitSent{round: c.watch.NextRound, block: tip.Number}
+		w.unique[c.hit.Key] = true
 	}
 	ev.Env = d.snapshot(ev.Hits)
 	w.handed += len(cs)
@@ -184,5 +226,6 @@ func (d *detector) anticipate(tip chain.Header) {
 }
 
 func (w *waitState) summary() string {
-	return fmt.Sprintf("waiting plans: %d handed to M1 · feeds proven %d, failed %d · skipped %v", w.handed, len(w.bases), len(w.failed), w.skipped)
+	return fmt.Sprintf("waiting plans: %d handed to M1 (%d different positions) · feeds proven %d, failed %d · skipped %v",
+		w.handed, len(w.unique), len(w.bases), len(w.failed), w.skipped)
 }
