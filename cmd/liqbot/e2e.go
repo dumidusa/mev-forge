@@ -68,6 +68,7 @@ func cmdValidityE2E(args []string) int {
 	rpcURL := fs.String("rpc", "https://sepolia.base.org", "Base Sepolia RPC (reads + the trigger tx)")
 	seqURL := fs.String("sequencer", "https://sepolia-sequencer.base.org", "Base Sepolia sequencer (validity txs)")
 	chainID := fs.Uint64("chain-id", 84532, "Base Sepolia")
+	mainnet := fs.String("mainnet", "", "option C: run the same test on Base MAINNET with real ETH (~cents of gas): type 'i-pay-real-gas' (sets the mainnet RPC, sequencer and chain id 8453)")
 	flagAddr := fs.String("flag", "", "deployed Flag contract (contracts/src/e2e/Flag.sol), 0x..")
 	keyA := fs.String("key-a", "", "wallet A key file (parks): keystore JSON or 0600 raw hex, OUTSIDE the repo")
 	keyB := fs.String("key-b", "", "wallet B key file (triggers)")
@@ -76,8 +77,16 @@ func cmdValidityE2E(args []string) int {
 	tipGwei := fs.Float64("tip-gwei", 0.001, "priority fee per gas for both txs")
 	outDir := fs.String("out-dir", "results/34-validity-e2e", "report folder")
 	fs.Parse(args)
-	if *chainID != 84532 {
-		fmt.Fprintln(os.Stderr, "error: validity-e2e is a TEST: Base Sepolia (84532) only")
+	switch {
+	case *mainnet == "i-pay-real-gas":
+		// option C (no test ETH): the Flag contract on Base mainnet guards nothing; the test costs ~cents of gas
+		*chainID, *rpcURL, *seqURL = 8453, "https://mainnet.base.org", "https://mainnet-sequencer.base.org"
+		fmt.Println("⚠ MAINNET: real ETH pays the gas of ~5 txs (ESTIMATED a few cents); use small TEST wallets, never the bot or owner key")
+	case *mainnet != "":
+		fmt.Fprintln(os.Stderr, "error: -mainnet must be exactly 'i-pay-real-gas'")
+		return 2
+	case *chainID != 84532:
+		fmt.Fprintln(os.Stderr, "error: validity-e2e is a TEST: Base Sepolia (84532) only, or -mainnet i-pay-real-gas")
 		return 2
 	}
 	if !strings.HasPrefix(*flagAddr, "0x") || len(*flagAddr) != 42 || *keyA == "" || *keyB == "" {
@@ -119,7 +128,11 @@ func cmdValidityE2E(args []string) int {
 		}
 		fmt.Fprintf(w, "%s  %-42s %s\n", mark, what, detail)
 	}
-	fmt.Fprintf(w, "validity-e2e  Base Sepolia  %s UTC · A %s (parks) · B %s (triggers) · Flag %s\n\n", stamp, a, b, *flagAddr)
+	net := "Base Sepolia"
+	if *chainID == 8453 {
+		net = "Base MAINNET"
+	}
+	fmt.Fprintf(w, "validity-e2e  %s  %s UTC · A %s (parks) · B %s (triggers) · Flag %s\n\n", net, stamp, a, b, *flagAddr)
 
 	if id, err := rpc.ChainID(ctx); err != nil || id != *chainID {
 		fmt.Fprintf(w, "FAIL  rpc chain id %d (%v), want %d\n", id, err, *chainID)

@@ -51,3 +51,16 @@ About 1 minute. Prints PASS / FAIL per step and saves `results/34-validity-e2e/v
 | 2 parked | the tx was included while the predicate was false → predicates are not enforced as we think |
 | 4 promoted | not promoted, or several blocks late → the fast path is weaker than designed (BASE_ORDERING risk 1, 7) |
 | 5 expired | the bound / nonce handling differs → fix the lane logic |
+
+## Option C: no test ETH → the same test on Base MAINNET (~cents)
+
+Use the two TEST wallets (never the bot or owner key), each with a little real ETH **on Base** (e.g. one
+Binance withdrawal on the "Base" network, then `cast send` a share to the other wallet).
+
+```bash
+cd contracts && forge create src/e2e/Flag.sol:Flag --rpc-url https://mainnet.base.org --keystore $KEY_B --broadcast; cd ..
+./bin/liqbot validity-e2e -mainnet i-pay-real-gas --flag $FLAG --key-a $KEY_A --key-b $KEY_B
+```
+
+Cost: deploy + ~5 small txs, ESTIMATED a few cents of gas. The Flag contract guards nothing (anyone may set it).
+A PASS here is the same proof as on Sepolia, on the exact sequencer the bot will use.
