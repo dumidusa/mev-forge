@@ -52,6 +52,24 @@ func TestAnticipate(t *testing.T) {
 	}
 	<-d.mod.ch
 
+	// stuck (unhealthy when we started) and dust positions never get a plan
+	k := a.Hits[0].Key
+	d.stuck[k] = true
+	d.anticipate(chain.Header{Number: 130, Timestamp: 1_700_000_060})
+	if len(d.mod.ch) != 0 || d.wait.skipped["stuck (unhealthy at start)"] == 0 {
+		t.Fatalf("stuck: %v", d.wait.skipped)
+	}
+	delete(d.stuck, k)
+	d.wait.minDebtUSD = 20_000 // the 17,000 USDC debt is now "dust"
+	d.anticipate(chain.Header{Number: 140, Timestamp: 1_700_000_080})
+	if len(d.mod.ch) != 0 || d.wait.skipped["dust"] == 0 {
+		t.Fatalf("dust: %v", d.wait.skipped)
+	}
+	d.wait.minDebtUSD = 20
+	if len(d.wait.unique) != 1 {
+		t.Fatalf("one position planned, got %d", len(d.wait.unique))
+	}
+
 	o.Feeds[0].Mode = oracle.FeedPolled // an SVR feed is polled: its winner writes the price in its own tx
 	d.anticipate(chain.Header{Number: 200, Timestamp: 1_700_000_200})
 	if len(d.mod.ch) != 0 {
