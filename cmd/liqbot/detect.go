@@ -341,6 +341,7 @@ func cmdDetect(args []string) int {
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
+		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
 	})
 	if err != nil {
 		return fail("output", err)
@@ -816,6 +817,7 @@ loop:
 	fmt.Fprintf(w, "%-34s %d Morpho + %d Aave positions were unhealthy when we started (nobody liquidates them) · %d hits in UNVERIFIED markets · %d dust hits (< $%.0f GROSS): counted, not shown\n",
 		"not shown", len(d.stuck), len(d.aStuck), d.nUnverified, d.nDust, d.minGross)
 	fmt.Fprintf(w, "%-34s %s\n", "real liquidations (W2.6)", d.classLine())
+	fmt.Fprintf(w, "%-34s %s\n", "shadow races (W6.1, dry-run)", d.raceLine())
 	fmt.Fprintf(w, "%-34s %d (new markets %d)\n", "alerts (W2.5 + W2.7)", d.alerts, d.newMarkets)
 	fmt.Fprintf(w, "%-34s %v (transmitSecondary = SVR auction; OBSERVED)\n", "how our feeds were updated", d.kinds)
 	if d.as != nil {
@@ -937,6 +939,7 @@ type detector struct {
 	quiet              bool
 	firstLive          uint64
 	classes            map[string]int
+	raceN              map[string]int // W6.1 shadow race report (nil = no module)
 	aaveCls            chan aaveClass
 	aavePending        int
 	alerts, newMarkets int
@@ -1896,6 +1899,7 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	if cls == ClsMissed && m != nil && d.dustMiss(m.Params.LoanToken, x.repaid) {
 		cls = ClsMissedDust
 	}
+	d.race(x.key, b, x.tx, cls)
 	d.classes[cls]++
 	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s", pair, short(x.key.User), b.Number, x.tx))
 	var loan, coll tokenMeta
@@ -1992,6 +1996,50 @@ func (d *detector) dustMiss(debtToken [20]byte, amount uint256.Int) bool {
 		return false
 	}
 	return liq.Float(&amount)/math.Pow10(int(m.decimals))*px*0.10 < d.minGross
+}
+
+// race (W6.1 shadow): a real Morpho liquidation vs what M1 had decided about that position before it.
+//
+//	in-time   M1 would have sent (dry-run) in an EARLIER block: we would have competed (waiting = validity plan)
+//	late      M1's first would-send decision was in the same block or after
+//	dropped   M1 saw it but never would have sent (size cap, no route, no margin ... see our_last_action)
+//	no-plan   M1 never saw this position (dust, unverified market, not detected)
+func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
+	if d.mod == nil || cls == ClsEarly {
+		return
+	}
+	if d.raceN == nil {
+		d.raceN = map[string]int{}
+	}
+	ps, ok := d.mod.lookup(k)
+	r := "no-plan"
+	switch {
+	case !ok:
+	case ps.firstSend == 0:
+		r = "dropped"
+	case ps.firstSend < b.Number:
+		r = "in-time"
+		if ps.waiting {
+			r = "in-time-waiting"
+		}
+	default:
+		r = "late"
+	}
+	d.raceN[r]++
+	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
+		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip))
+}
+
+func (d *detector) raceLine() string {
+	if d.mod == nil {
+		return "off (needs -modules m1)"
+	}
+	n := 0
+	for _, v := range d.raceN {
+		n += v
+	}
+	return fmt.Sprintf("%d real Morpho liquidations · in-time %d (waiting plan %d) · late %d · dropped %d · no-plan %d (races.csv; OBSERVED)",
+		n, d.raceN["in-time"]+d.raceN["in-time-waiting"], d.raceN["in-time-waiting"], d.raceN["late"], d.raceN["dropped"], d.raceN["no-plan"])
 }
 
 func (d *detector) classLine() string {

@@ -72,8 +72,14 @@ func (o *asyncOut) Printf(format string, a ...any) {
 	o.do(func() { fmt.Print(s) })
 }
 
+// Row appends to a CSV table; a table that was not declared in newAsyncOut is ignored (never a crash).
 func (o *asyncOut) Row(table string, fields ...string) {
-	o.do(func() { o.csvs[table].Write(fields) })
+	w := o.csvs[table]
+	if w == nil {
+		o.Dropped.Add(1)
+		return
+	}
+	o.do(func() { w.Write(fields) })
 }
 
 // Close flushes everything (graceful shutdown).

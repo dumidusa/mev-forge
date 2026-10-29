@@ -17,6 +17,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/liq"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/dumidu/mev-sim/internal/validity"
 )
 
@@ -65,4 +66,23 @@ func (w *Watch) preds(h *liq.MorphoHit) []validity.Predicate {
 	pl := validity.LiquidationPlan{Aggregator: w.Aggregator, NextRound: w.NextRound, TxSlotBase: w.TxSlotBase,
 		Trigger: w.Trigger, Morpho: w.Morpho, Market: h.Key.Market, User: h.Key.User, Position: h.Pos}
 	return pl.Watch()
+}
+
+// PlanInfo is what the shadow race report (W6.1) needs from an M1 plan: which positions it covers, its
+// tip and whether it is a waiting (validity) plan. ok=false: not an M1 plan.
+func PlanInfo(p strategy.Plan) (keys []morpho.PosKey, tipWei uint64, waiting bool, ok bool) {
+	pl, isPlan := p.Payload.(*plan)
+	if isPlan {
+		for i := range pl.c.hits {
+			keys = append(keys, pl.c.hits[i].Key)
+		}
+		return keys, pl.tipWei, pl.c.watch != nil, true
+	}
+	if c, isCand := p.Opp.Payload.(*cand); isCand { // dropped before Simulate finished: the opportunity still names them
+		for i := range c.hits {
+			keys = append(keys, c.hits[i].Key)
+		}
+		return keys, 0, c.watch != nil, true
+	}
+	return nil, 0, false, false
 }

@@ -96,3 +96,25 @@ func TestWaitingTx(t *testing.T) {
 		t.Fatal("a normal hit must not carry validity conditions")
 	}
 }
+
+// PlanInfo (W6.1 shadow races): which positions a plan covers, its tip, waiting or not; also for a plan
+// dropped before Simulate (only the opportunity is known).
+func TestPlanInfo(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, _ := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: chain.Header{Number: 5, BaseFee: 1},
+		Hits: []liq.MorphoHit{v}, Watches: []Watch{{Trigger: tr}}}})
+	keys, _, waiting, ok := PlanInfo(strategy.Plan{Opp: ops[0]}) // dropped before Simulate
+	if !ok || !waiting || len(keys) != 1 || keys[0] != h.Key {
+		t.Fatalf("from the opportunity: %v %v %v", keys, waiting, ok)
+	}
+	p, _ := m.Simulate(context.Background(), ops[0])
+	keys, _, waiting, ok = PlanInfo(p)
+	if !ok || !waiting || keys[0] != h.Key {
+		t.Fatal("from the plan")
+	}
+	if _, _, _, ok := PlanInfo(strategy.Plan{}); ok {
+		t.Fatal("not an M1 plan")
+	}
+}
