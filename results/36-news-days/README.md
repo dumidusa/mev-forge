@@ -31,8 +31,17 @@ make research-news            # offline, no keys: tools/news_days.py
 
 - **No proof** that scheduled US releases bring more liquidation $: lift ≤ 1 for all chains, no p < 0.05 anywhere (ESTIMATED)
 - the 2 biggest days = **48 % of all $** and neither was a release day: Aug 25 (29 %), Oct 8 (19 %) → crashes are unscheduled
-- per-day median: release days $13.4k (17 d) vs other days $5.2k (82 d) → a hint that "normal" release days are busier,
-  but no test on it yet and only 17 days (ESTIMATED)
+- per-day median test (all day-shifts of the calendar, $0 days kept; ESTIMATED):
+
+  | Group | release days | other days | ratio | p |
+  |---|---|---|---|---|
+  | all chains | $10,189 (16 d) | $5,191 (84 d) | 1.96x | 0.17 |
+  | Ethereum | $1,885 | $864 | 2.18x | 0.19 |
+  | **Base** | **$103** | **$565** | **0.18x** | 0.93 |
+  | HyperEVM | $11 | $78 | 0.14x | 0.88 |
+
+  → the "busier release day" hint = luck (p > 0.15 everywhere); it came from Ethereum, and on Base (our chain) release
+  days were even QUIETER than normal days
 - the few lifts > 1 (Base CPI 24 h, HyperEVM FOMC / NFP) each sit on ONE event (⚠ ≥ 90 %) → one big day, not a pattern
 
 **Decision:** no caps or strategy change for news days. Keep the cheap ops rule (bot up, wallets funded, no deploys
