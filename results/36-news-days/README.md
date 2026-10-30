@@ -22,4 +22,18 @@ make research-news            # offline, no keys: tools/news_days.py
 - calendar covers 2026-07-01 .. 2026-12-31 only; PCE, Jackson Hole, speeches and unscheduled news are not in it
 - few events (≈ 8–10 in a 90-day Stage 1) → read p and the ⚠ line, not only the lift
 
-**RESULT:** not run yet.
+## RESULT — 2026-10-30, 19,499 verified liquidations, 2026-07-15 .. 2026-10-22 (99 days), GROSS $3.26M, 8 releases
+
+| Window | All chains lift | p | Base lift | p |
+|---|---|---|---|---|
+| 6 h after release | 0.61 | 0.31 | 0.55 | 0.35 |
+| 24 h after release | 0.70 | 0.34 | 1.10 (⚠ one event = 90 %) | 0.32 |
+
+- **No proof** that scheduled US releases bring more liquidation $: lift ≤ 1 for all chains, no p < 0.05 anywhere (ESTIMATED)
+- the 2 biggest days = **48 % of all $** and neither was a release day: Aug 25 (29 %), Oct 8 (19 %) → crashes are unscheduled
+- per-day median: release days $13.4k (17 d) vs other days $5.2k (82 d) → a hint that "normal" release days are busier,
+  but no test on it yet and only 17 days (ESTIMATED)
+- the few lifts > 1 (Base CPI 24 h, HyperEVM FOMC / NFP) each sit on ONE event (⚠ ≥ 90 %) → one big day, not a pattern
+
+**Decision:** no caps or strategy change for news days. Keep the cheap ops rule (bot up, wallets funded, no deploys
+± 2 h around FOMC / CPI / NFP). Uptime matters more than the calendar: the money days were not on it.
