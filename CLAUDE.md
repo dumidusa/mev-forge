@@ -71,6 +71,8 @@ CLAUDE.md
 │     W6.1 shadow ✅ (results/10-detect-live, 8 h crash wave 2026-10-29): 231 in-time races, 226 PUBLIC (only 5 SVR) → real races
 │        NET/row median $149 p90 $603, top 10 = 13 %; capped $100/row ≈ $16k in 8 h before win share (ESTIMATED)
 │        177 PUBLIC wins SAME block as the update → rivals park validity txs too → fee per gas decides (corrects R6)
+│     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
+│        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction
