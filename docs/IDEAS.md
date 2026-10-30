@@ -66,7 +66,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
 | O1 | more in-tx collateral exits (ERC-4626, unwrap, Pendle PT redeem/swap, Midas instant redeem) | 7 | 2 scored | after W6 start; reopens R23 gap markets (docs/OSS_SCAN.md) |
-| O2 | CEX price ranks which waiting plans get a validity lane + early re-price | 8 | 2 scored | **first**: replay the 8 h run with public Binance 1 s prices |
+| O2 | CEX price ranks which waiting plans get a validity lane + early re-price | 8 | 3 research | step 1 `make research-cex` (Binance lead over Chainlink, results/37) → step 2 lane replay |
 | O3 | volatility regime flag (Binance CEX liquidation stream + Deribit DVOL) | 7 | 2 scored | DVOL part testable now (public history); forceOrder must be recorded forward |
 | O4 | market whitelist from curated MetaMorpho vaults | – | safety | cheap add-on next to the DefiLlama check |
 | O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | W6 hardening (we only have a per-module kill switch) |

@@ -14,6 +14,7 @@
 #   make research-arb      R9 Base DEX arb x validity txs: fresh study 06 for Base (1 day) -> backrun classes,
 #                          winners' fees, what a validity-tx bot could take (M3 decision)
 #   ARB_END=2026-10-27 make research-arb   R9 on a chosen (calm) day instead of the last 24 h
+#   make research-cex      O2 step 1: seconds Binance leads Chainlink on Base (sample 1 h first, then the 8 h window)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -51,7 +52,8 @@ skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "══════�
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
 KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
-[ "$MODE" = "news" ] && KEYS=""   # offline: Stage 1 files on disk only
+[ "$MODE" = "news" ] && KEYS=""
+[ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
@@ -130,6 +132,17 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "arb" ]; then
   run "R9 Base arb x validity txs: backruns, winners' fees, our share" "$PY" tools/arb_validity_study.py --top 400
   say ""
   say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "cex" ]; then
+  if run "O2 step 1 SAMPLE: 1 h, 3 feeds (Binance + Alchemy reachable?)" "$PY" tools/cex_lead.py --sample --out-dir results/37-cex-lead/sample; then
+    run "O2 step 1: Binance lead over Chainlink, 8 h detect window 2026-10-29" "$PY" tools/cex_lead.py
+  else
+    skip "O2 step 1 full window" "the sample failed (see above)"
+  fi
+  say ""
+  say "Report:  results/37-cex-lead/report.txt · updates.csv"
   ok=0
 fi
 

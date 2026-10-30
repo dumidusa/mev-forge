@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex
 
 test:
 	go test ./... -count=1
@@ -55,6 +55,10 @@ research-bids:
 # R9: Base DEX arb with validity txs (M3 decision): fresh 1-day Base arb scan + backrun / fee study
 research-arb:
 	./tools/research_all.sh arb
+
+# O2 step 1: how many seconds Binance leads Chainlink price updates on Base (public Binance data + Alchemy)
+research-cex:
+	./tools/research_all.sh cex
 
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:
