@@ -47,5 +47,14 @@ class TestR9(unittest.TestCase):
         self.assertEqual(s["BACKRUN-LATER"]["n"], 0)
 
 
+class TestKeep(unittest.TestCase):
+    def test_keep_pays_winners_tip(self):
+        # NEXT: $1,000/30 d, winners tip 30 % · LATER: $500/30 d, tip 10 % -> 5 % share = 50 x 0.7 + 25 x 0.9 = 57.5
+        s = {"BACKRUN-NEXT": dict(month=1000.0, tip_share=[0.2, 0.3, 0.4]),
+             "BACKRUN-LATER": dict(month=500.0, tip_share=[0.1]),
+             "NO-TRIGGER": dict(month=99.0, tip_share=[])}
+        self.assertAlmostEqual(r9.keep(s, 0.05), 57.5)
+
+
 if __name__ == "__main__":
     unittest.main()
