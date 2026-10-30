@@ -863,7 +863,7 @@ loop:
 	if g := d.gasSamples; len(g) > 0 {
 		s := append([]uint64(nil), g...)
 		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
-		fmt.Fprintf(w, "%-34s median %d gas over %d real liquidation txs (OBSERVED; NET uses it from 5 on)\n", "winners' gas", s[len(s)/2], len(s))
+		fmt.Fprintf(w, "%-34s median %d gas PER LIQUIDATION over %d real winner txs (tx gas / its liquidations, OBSERVED; NET + M1 use it from 5 on)\n", "winners' gas", s[len(s)/2], len(s))
 	}
 	if osy.Stats.Polls > 0 {
 		fmt.Fprintf(w, "%-34s logs avg %s per fetch (%d) · oracle poll avg %s (%d polls, %d skipped in catch-up) · %d blocks applied in catch-up batches (OBSERVED)\n",
@@ -1002,6 +1002,7 @@ type detector struct {
 	ctx        context.Context // the run's context (background jobs stop with it)
 	gasCh      chan uint64
 	gasSamples []uint64
+	gasSeen    map[string]bool // winner txs already read (a batch tx is classified once per borrower)
 	rateCh     chan rateRefresh
 
 	// 3c: exact AdaptiveCurveIrm rate (proven IRMs only; others keep the last known rate)
@@ -1765,16 +1766,30 @@ func mustAddr(s string) [20]byte {
 
 // winnerGas reads the gasUsed of a real liquidation tx in the background
 // (B5). Their median replaces the ASSUMED gas in NET once 5 are known.
+// winnerGas reads a real winning liquidation tx's gas PER LIQUIDATION (B5): tx gasUsed / the number of
+// Morpho Liquidate logs in it. Winners batch (run 2026-10-29: whole-tx median 1.9M gas, OBSERVED), and a batch tx
+// is classified once per borrower, so each tx is read once (gasSeen) and divided by its liquidation count.
 func (d *detector) winnerGas(ctx context.Context, tx string) {
 	if d.gasCh == nil || tx == "" {
 		return
 	}
+	if d.gasSeen == nil {
+		d.gasSeen = map[string]bool{}
+	}
+	if d.gasSeen[tx] || len(d.gasSeen) > 100_000 {
+		return
+	}
+	d.gasSeen[tx] = true
 	go func() {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var r struct {
 			GasUsed string `json:"gasUsed"`
 			Status  string `json:"status"`
+			Logs    []struct {
+				Address string   `json:"address"`
+				Topics  []string `json:"topics"`
+			} `json:"logs"`
 		}
 		if err := d.rpc.Call(c, "eth_getTransactionReceipt", []any{tx}, &r); err != nil || r.Status != "0x1" {
 			return
@@ -1783,11 +1798,30 @@ func (d *detector) winnerGas(ctx context.Context, tx string) {
 		if err != nil || g == 0 {
 			return
 		}
-		select {
-		case d.gasCh <- g:
-		case <-ctx.Done():
+		if per := gasPerLiq(g, d.morphoAddr, r.Logs); per > 0 {
+			select {
+			case d.gasCh <- per:
+			case <-ctx.Done():
+			}
 		}
 	}()
+}
+
+// gasPerLiq: tx gas / Morpho Liquidate logs in it (0 = none: not a Morpho liquidation tx).
+func gasPerLiq(gas uint64, morphoAddr string, logs []struct {
+	Address string   `json:"address"`
+	Topics  []string `json:"topics"`
+}) uint64 {
+	n := uint64(0)
+	for _, l := range logs {
+		if strings.EqualFold(l.Address, morphoAddr) && len(l.Topics) > 0 && strings.EqualFold(l.Topics[0], morpho.TopicLiquidate) {
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return gas / n
 }
 
 func (d *detector) recordGas(g uint64) {

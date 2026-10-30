@@ -122,3 +122,21 @@ func TestRaces(t *testing.T) {
 		t.Fatal(d.raceLine())
 	}
 }
+
+// Winners batch: a tx with 4 Morpho Liquidate logs and 1.2M gas = 300k gas per liquidation (not 1.2M).
+func TestGasPerLiq(t *testing.T) {
+	type lg = struct {
+		Address string   `json:"address"`
+		Topics  []string `json:"topics"`
+	}
+	m := "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb"
+	liq := lg{Address: m, Topics: []string{morpho.TopicLiquidate}}
+	other := lg{Address: "0x" + strings.Repeat("11", 20), Topics: []string{morpho.TopicLiquidate}} // not Morpho
+	logs := []lg{liq, liq, liq, liq, other, {Address: m, Topics: []string{"0xdead"}}}
+	if g := gasPerLiq(1_200_000, m, logs); g != 300_000 {
+		t.Fatalf("per liquidation %d, want 300,000", g)
+	}
+	if g := gasPerLiq(500_000, m, logs[4:]); g != 0 {
+		t.Fatal("no Morpho Liquidate log = not a sample")
+	}
+}
