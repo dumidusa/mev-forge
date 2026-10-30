@@ -65,6 +65,12 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
 | I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
+| O1 | more in-tx collateral exits (ERC-4626, unwrap, Pendle PT redeem/swap, Midas instant redeem) | 7 | 2 scored | after W6 start; reopens R23 gap markets (docs/OSS_SCAN.md) |
+| O2 | CEX price ranks which waiting plans get a validity lane + early re-price | 8 | 2 scored | **first**: replay the 8 h run with public Binance 1 s prices |
+| O3 | volatility regime flag (Binance CEX liquidation stream + Deribit DVOL) | 7 | 2 scored | DVOL part testable now (public history); forceOrder must be recorded forward |
+| O4 | market whitelist from curated MetaMorpho vaults | – | safety | cheap add-on next to the DefiLlama check |
+| O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | W6 hardening (we only have a per-module kill switch) |
+| O6 | reorg-safe AMM state cache (amms-rs pattern) | – | engineering | M3 Rust sidecar |
 
 ## Cards: flash-loan ideas (2026-10-21)
 
@@ -191,6 +197,34 @@ Money source:    liquidation bonus · flash loan / Morpho callback (no capital)
 Cheapest test:   tools/trigger_scan.py: biggest Morpho + Aave liqs per chain → oracle ratio at block−window,
                  block−1, block (archive eth_call) → INTEREST / PRICE_NOW / PRICE_RECENT / AUCTION / PULL $ share
 Risk:            low (public liquidations); a user's own action (borrow / withdraw) also lands in INTEREST
+```
+
+## Cards: open-source scan (2026-10-30, docs/OSS_SCAN.md)
+
+```text
+O1 more in-tx collateral exits
+What:            add exit steps the official Morpho bot uses: ERC-4626 withdraw, wrapper unwrap, Pendle PT
+                 (expired: redeem 1:1 · live: Pendle router swap), Midas redeemInstant; chain them (unwrap -> swap)
+Why others miss: most bots only swap on a DEX; R23 found gap markets open for DAYS with "no in-tx exit"
+Money source:    liquidation bonus on hard-exit collateral                       flash loan? yes
+Cheapest test:   for the R23 gap markets: does one of these exits return the loan token in-tx at those blocks?
+Score:           size 1 · competition 1 (Morpho's bot has it) · reuse 1 (contract exit step) · test 2 · risk 2 = 7
+
+O2 CEX price ranks the validity lanes
+What:            Chainlink follows the CEX price; when CEX moves toward a waiting plan's trigger X, that plan gets a
+                 lane first and is re-priced now (not every 150 blocks). Public trade streams, no CEX account
+Why others miss: lanes are few (<= 16 bot wallets, 1 parked tx each); picking the RIGHT positions is the edge
+Money source:    more in-time races won in W6 (226 PUBLIC in-time races in 8 h, OBSERVED)   flash loan? yes
+Cheapest test:   replay the 2026-10-29 8 h run: Binance 1 s klines (data.binance.vision, free) vs our 193 waiting
+                 positions -> would CEX ranking have parked the winners earlier / with fewer lanes?
+Score:           size 1 · competition 1 · reuse 2 · test 2 · risk 2 = 8
+
+O3 volatility regime flag
+What:            CEX liquidation burst (Binance !forceOrder@arr) or DVOL jump -> "cascade starting" alert, more lanes
+Why others miss: on-chain bots watch only the chain; CEX cascades start first (ASSUMED, to test)
+Money source:    readiness (caps, lanes, uptime) on the few days that hold most of the $ (top 2 days = 48 %)
+Cheapest test:   DVOL history (public) vs our Stage 1 days, same method as tools/news_days.py
+Score:           size 1 · competition 1 · reuse 2 · test 1 (forceOrder has no history) · risk 2 = 7
 ```
 
 ## Parked
