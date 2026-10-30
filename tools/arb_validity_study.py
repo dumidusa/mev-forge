@@ -96,6 +96,17 @@ def summarize(rows, days):
     return out
 
 
+def keep(s, share):
+    """What a new validity bot keeps per 30 d at `share` of the BACKRUN classes, paying what the winners paid:
+    each class's p50 tip / profit (OBSERVED fee game, not our 3 % plan). Pure: tested."""
+    out = 0.0
+    for c in ("BACKRUN-NEXT", "BACKRUN-LATER"):
+        v = s[c]
+        tip = statistics.median(v["tip_share"]) if v["tip_share"] else 0.0
+        out += v["month"] * share * max(0.0, 1 - tip)
+    return out
+
+
 def newest(pattern):
     xs = sorted(glob.glob(pattern), key=os.path.getmtime)
     return xs[-1] if xs else None
@@ -164,9 +175,11 @@ def main():
             say(f"   ⚠ concentration: one bot has {100 * v['top_share']:.0f}% of {c}")
     back = s["BACKRUN-NEXT"]["month"] + s["BACKRUN-LATER"]["month"]
     say(f"\nvalidity-able (a backrun of ONE trigger swap) ≈ ${back:,.0f} GROSS per 30 d in this sample (ESTIMATED)")
-    say("what a NEW validity bot could keep (ASSUMED share of that, minus a 3 % tip; a loss costs $0):")
+    say("what a NEW validity bot could keep (ASSUMED share; it must pay what the winners paid = each class's p50")
+    say("tip/profit, OBSERVED above; a loss costs $0):")
     for share in (0.02, 0.05, 0.10):
-        say(f"   {100 * share:4.0f}% share  ->  ${back * share * 0.97:,.0f} / 30 d")
+        say(f"   {100 * share:4.0f}% share  ->  ${keep(s, share):,.0f} / 30 d")
+    say(f"⚠ x30 of ONE day ({a.arbs}): a crash / volatile day makes the month far too high -> compare with a calm day")
     say("\nREAD")
     say("  BACKRUN-NEXT dominating = winners already sit right after the trigger (validity txs or very fast bots):")
     say("    the game is the fee per gas, like M1 after Cobalt (R6)")

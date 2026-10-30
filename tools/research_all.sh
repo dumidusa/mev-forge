@@ -13,6 +13,7 @@
 #                          refreshes the 60-day deep_liqs.csv first if it is missing or older than 3 days)
 #   make research-arb      R9 Base DEX arb x validity txs: fresh study 06 for Base (1 day) -> backrun classes,
 #                          winners' fees, what a validity-tx bot could take (M3 decision)
+#   ARB_END=2026-10-27 make research-arb   R9 on a chosen (calm) day instead of the last 24 h
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -123,7 +124,9 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "bids" ]; then
 fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "arb" ]; then
-  run "study 06 refresh: Base DEX arbitrage, last 1 day (input of R9)" "$PY" tools/l2_arb_scan.py --chains base --days 1
+  # ARB_END=YYYY-MM-DD picks the day (default: the last 24 h); compare a calm day with a crash day
+  END_ARGS=(); [ -n "${ARB_END:-}" ] && END_ARGS=(--end "$ARB_END")
+  run "study 06 refresh: Base DEX arbitrage, 1 day up to ${ARB_END:-now} (input of R9)" "$PY" tools/l2_arb_scan.py --chains base --days 1 ${END_ARGS[@]+"${END_ARGS[@]}"}
   run "R9 Base arb x validity txs: backruns, winners' fees, our share" "$PY" tools/arb_validity_study.py --top 400
   say ""
   say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt"
