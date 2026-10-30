@@ -13,6 +13,7 @@
 #                          refreshes the 60-day deep_liqs.csv first if it is missing or older than 3 days)
 #   make research-arb      R9 Base DEX arb x validity txs: fresh study 06 for Base (1 day) -> backrun classes,
 #                          winners' fees, what a validity-tx bot could take (M3 decision)
+#   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
 #                          (M1 / M3 / M4 study files on disk; ENVIO_API_TOKEN optional = bot activity)
 #
@@ -47,7 +48,7 @@ run() {   # run <name> <command...>
 skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "════════ $1 ════════  skipped: $2"; }
 
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
-KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ]; } && KEYS="ALCHEMY_KEY"
+KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done
@@ -124,6 +125,11 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "arb" ]; then
   run "R9 Base arb x validity txs: backruns, winners' fees, our share" "$PY" tools/arb_validity_study.py --top 400
   say ""
   say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "races" ]; then
+  run "W6.1 race check: in-time races split SVR vs PUBLIC (newest races.csv)" "$PY" tools/race_svr_split.py
   ok=0
 fi
 
