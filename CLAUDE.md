@@ -68,6 +68,9 @@ CLAUDE.md
 │        winners' prio p50 0.24 gwei (was 5.25) · tip share of GROSS p50 0.29 % p90 4.9 % → our 10 % rule over-pays
 │        all PUBLIC wins land 1+ blocks after the update (none same-block) → < 2 s block-level detection competes
 │        top bot 53 % (12 wallets) · sweep → W5.2 ✅ bid = 3 % of NET, floor 0.02, cap 6 gwei: out-bids 84 % (UPPER bound)
+│     W6.1 shadow ✅ (results/10-detect-live, 8 h crash wave 2026-10-29): 231 in-time races, 226 PUBLIC (only 5 SVR) → real races
+│        NET/row median $149 p90 $603, top 10 = 13 %; capped $100/row ≈ $16k in 8 h before win share (ESTIMATED)
+│        177 PUBLIC wins SAME block as the update → rivals park validity txs too → fee per gas decides (corrects R6)
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

@@ -61,3 +61,27 @@ catches up. **Fix (after this run):** blocks waiting in the queue are applied to
 oracles polled at the newest block only — and the report shows where the apply time goes. Re-run to verify.
 
 Results: next run below.
+
+## Result — `detect -modules m1`, Base, 2026-10-29 18:05 UTC, 8 h live (crash wave), Mac in Sri Lanka
+
+| Check | Result | Label | Verdict |
+|---|---|---|---|
+| seen → decided | p50 395 ms · p95 880 ms | OBSERVED | ✅ |
+| positions exact | Morpho 0 / 31,800 · Aave 0 / 15,900 | OBSERVED | ✅ |
+| oracle prices | 2 / 166,690 mismatched (0xa9d3…91b2, 0x73d3…c30e, ~0.5 %): new SVR feeds, switched to polling + saved | OBSERVED | ✅ self-healing |
+| real liquidations | 2,212 Morpho · MISSED 0 · UNEXPLAINED 0 · SAME-BLOCK 2,050 | OBSERVED | ✅ |
+| Flashblocks lead | p50 399 ms, max 843 ms | OBSERVED | ✅ |
+
+**Shadow races (W6.1, `make research-races`, winner's receipt per race):**
+
+| race | PUBLIC | SVR | our NET est (dry-run plan, size cap $50k) |
+|---|---|---|---|
+| in-time-waiting | 188 | 5 | $57,841 + $646 |
+| in-time | 38 | 0 | $1,742 |
+| late | 21 | 0 | $6,211 |
+
+- 231 in-time rows (193 different waiting positions): NET per row p10 $11 · median $149 · p90 $603 · max $804 (ESTIMATED);
+  top 10 rows = 13 % → **not concentrated** on a few positions; **one crash wave** = the whole 8 h (⚠️ concentration by time)
+- capped at $100 per row (rough proxy for the W6 $2k size cap): **$16.2k** in 8 h (ESTIMATED, before our win share)
+- ⚠️ corrects R6: 177 PUBLIC wins landed in the SAME block as the public price update → rivals already park validity txs
+  (or are Flashblocks-fast); in-time ≠ won: the highest fee per gas wins (bid = 3 % of NET → a capped plan bids less)
