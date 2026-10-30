@@ -89,6 +89,53 @@ def top_event_share(usd, event_hours, w):
     return max(per) / tot if per and tot > 0 else 0.0
 
 
+def day_series(rows, t0, t1):
+    """GROSS $ per UTC day from t0's day to (t1-1)'s day, $0 days included -> (list, first day number). Pure: tested."""
+    d0 = t0 // 86400
+    usd = [0.0] * ((t1 - 1) // 86400 - d0 + 1)
+    for r in rows:
+        k = r["ts"] // 86400 - d0
+        if 0 <= k < len(usd):
+            usd[k] += r["bonus_usd"] or 0.0
+    return usd, d0
+
+
+def news_day_idx(event_ts, d0, n):
+    """Day offsets a release touches: its UTC day + the day its 24 h window ends in. Pure: tested."""
+    s = set()
+    for ts in event_ts:
+        for d in (ts // 86400, (ts + 23 * 3600) // 86400):
+            if 0 <= d - d0 < n:
+                s.add(d - d0)
+    return s
+
+
+def median_test(usd, idx):
+    """median $ of release days / median $ of other days, and p = share of ALL circular day-shifts of the calendar
+    (spacing kept) with a ratio >= observed. Exact enumeration, no randomness. -> (ratio, p, med_news, med_rest)."""
+    n = len(usd)
+
+    def meds(ix):
+        a = [usd[k] for k in ix]
+        b = [usd[k] for k in range(n) if k not in ix]
+        if not a or not b:
+            return None
+        return statistics.median(a), statistics.median(b)
+
+    m = meds(idx)
+    if m is None or m[1] <= 0:
+        return None, None, None, None
+    obs = m[0] / m[1]
+    hit = done = 0
+    for sh in range(1, n):
+        mm = meds({(k + sh) % n for k in idx})
+        if mm is None or mm[1] <= 0:
+            continue
+        done += 1
+        hit += mm[0] / mm[1] >= obs
+    return obs, (hit / done if done else None), m[0], m[1]
+
+
 def perm_p(usd, event_hours, w, observed, iters=2000, seed=7):
     """Share of random circular shifts of the whole calendar with a lift >= observed. Pure (seeded): tested."""
     n = len(usd)
@@ -138,7 +185,13 @@ def analyse(name, rows, lo, hi, events):
             top = top_event_share(usd, eh, w)
             if lf and lf > 1 and len(eh) > 1 and top > 0.5:
                 say(f"            ⚠ one event = {100 * top:.0f}% of this news $ (one big day, not a pattern yet)")
-    return dict(usd=usd, lo_h=lo_h, evs=evs, res=res)
+    days, d0 = day_series(rows, t0, t1)
+    idx = news_day_idx([ts for _, ts in events if t0 <= ts < t1], d0, len(days))
+    ratio, p, med_news, med_rest = median_test(days, idx)
+    if ratio is not None:
+        say(f"   per-day median: release days ${med_news:,.0f} ({len(idx)} d) vs other days ${med_rest:,.0f} "
+            f"({len(days) - len(idx)} d) = {ratio:.2f}x · p {p:.2f} (all {len(days) - 1} day-shifts of the calendar)")
+    return dict(usd=usd, lo_h=lo_h, evs=evs, res=res, median=(ratio, p))
 
 
 def _count(evs):
@@ -192,16 +245,10 @@ def main():
         say(f"   {d}   ${v:>11,.0f}  {100 * v / tot:5.1f}%   {' + '.join(sorted(tags.get(d, ()))) or '-'}")
     if top and top[0][1] / tot > 0.5:
         say(f"   ⚠ concentration: one day = {100 * top[0][1] / tot:.0f}% of all $ (one crash, not a pattern)")
-    vals = sorted(usd.values())
-    if vals:
-        news_days = [v for d, v in usd.items() if d in tags]
-        normal = [v for d, v in usd.items() if d not in tags]
-        if news_days and normal:
-            say(f"\nper day median: news days ${statistics.median(news_days):,.0f} ({len(news_days)} d) · "
-                f"normal days ${statistics.median(normal):,.0f} ({len(normal)} d)   (days with $0 not counted)")
     say("\nREAD")
     say("  lift > 1 with p < 0.05  -> news windows really carry more $: worth higher caps / ops focus on those days")
     say("  lift ~ 1 or p > 0.2     -> no proof: crashes come from other things (unscheduled news, crypto events)")
+    say("  per-day median p < 0.05 -> a TYPICAL release day is busier (small $, steady), even if the crash days are not")
     say("  the bot is always on anyway: this only decides ops (no deploys) and caps, never 'run only on news days'")
 
     os.makedirs(a.out_dir, exist_ok=True)
