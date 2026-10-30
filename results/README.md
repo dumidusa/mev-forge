@@ -18,6 +18,7 @@ Numbers are per 30 days unless written otherwise.
 | 12 | [Arb x validity](12-arb-validity/) | R9: would a validity-tx bot win Base DEX backruns now that a loss costs $0? (decides M3) | ⏳ run `make research-arb` | — |
 | 35 | [Bid study](35-bids/) | R6: priority fee per gas of winners after Cobalt vs our bid rule (W5.2 numbers) | ⏳ run `make research-bids` | — |
 | 36 | [News days](36-news-days/) | liquidation $ in the hours after FOMC / CPI / jobs report vs other hours (offline) | ✅ 2026-10-30 | no proof: lift ≤ 1, p > 0.3; top 2 days (48 % of $) not news days |
+| 37 | [CEX lead](37-cex-lead/) | O2 step 1: seconds Binance leads Chainlink price updates on Base | ⏳ run `make research-cex` | — |
 | 34 | [Validity e2e](34-validity-e2e/) | W5.1b(c): do validity txs park, promote and expire on the real Base Sepolia sequencer? | ⏳ run `liqbot validity-e2e` (docs/VALIDITY_E2E.md) | — |
 | 33 | [Server latency](33-latency/) | W5.6: which server region is closest to the Base RPC + sequencer? | ⏳ run `liqbot latency --label <region>` on 2–3 servers (docs/DEPLOY.md) | — |
 | 32 | [Exit check](32-exit/) | R23: can the gap markets' collateral be sold / redeemed inside the tx (no capital)? | ⏳ run `make research-exit` | — |
