@@ -343,3 +343,54 @@ func TestBookLiveFee(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// X9: the overlay of the pending logs quotes exactly what the book quotes once those logs are sealed, and
+// building it changes nothing in the book (rollback = drop it).
+func TestOverlayEqualsSealed(t *testing.T) {
+	ctx := context.Background()
+	f := chainPool()
+	logs := logsByHash{}
+	b := newBook(f, logs)
+	b.Span = 2
+	b.Start(hdr(10, "h10", "h9"))
+	if err := b.Add(ctx, bookPool); err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := b.Quote(bookPool, uint256.NewInt(1e15), true)
+	// the pending block: a big dump (the hand swap of 8e15 token1) then a mint
+	s := b.Snapshot(bookPool)
+	q0, _ := s.ExactIn(uint256.NewInt(8e15), false)
+	pending := []eth.Log{mintLog(bookPool, 250, 400, 2e17), swapLog(bookPool, q0.SqrtAfter, q0.LiqAfter.Uint64(), q0.TickAfter),
+		swapLog("0x00000000000000000000000000000000000000ee", q0.SqrtAfter, 1, 1)} // not a book pool: ignored
+	pending[0].LogIndex, pending[1].LogIndex = 9, 4 // out of order on purpose
+	o := b.Speculate(pending)
+	if o.Touched() != 1 || o.Logs != 2 {
+		t.Fatalf("touched %d logs %d", o.Touched(), o.Logs)
+	}
+	spec, err := o.Quote(bookPool, uint256.NewInt(1e15), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, _, _ := b.Quote(bookPool, uint256.NewInt(1e15), true); !now.Out.Eq(before.Out) {
+		t.Fatal("Speculate must not change the book")
+	}
+	if spec.Out.Eq(before.Out) {
+		t.Fatal("the pending dump must change the quote")
+	}
+	logs["h11"] = pending
+	if err := b.ApplyBlock(ctx, hdr(11, "h11", "h10")); err != nil {
+		t.Fatal(err)
+	}
+	sealed, _, _ := b.Quote(bookPool, uint256.NewInt(1e15), true)
+	if !sealed.Out.Eq(spec.Out) {
+		t.Fatalf("pending quote %s != sealed quote %s", spec.Out, sealed.Out)
+	}
+	if _, err := o.Quote(bookPool, uint256.NewInt(1e15), true); !errors.Is(err, ErrStale) {
+		t.Fatal("an overlay of an older sealed block must not quote")
+	}
+	// a pending log that does not fit -> that pool has no speculative quote (never a guess)
+	bad := b.Speculate([]eth.Log{burnLog(bookPool, -20, 90, 9e17)})
+	if _, err := bad.Quote(bookPool, uint256.NewInt(1e15), true); !errors.Is(err, ErrStale) {
+		t.Fatal(err)
+	}
+}
