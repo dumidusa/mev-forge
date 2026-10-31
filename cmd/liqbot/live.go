@@ -30,6 +30,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/eth"
+	"github.com/dumidu/mev-sim/internal/pnl"
 	"github.com/dumidu/mev-sim/internal/sender"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
@@ -186,7 +187,7 @@ func (p *livePrices) nativeUSD() float64 { p.mu.Lock(); defer p.mu.Unlock(); ret
 
 // liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
 func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
-	w *sender.Watcher, logf func(string, ...any), print func(string)) {
+	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
 	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
@@ -219,10 +220,28 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 			logf("receipts: %v", err)
 		}
 		for _, r := range res {
-			print(fmt.Sprintf("RESULT %s 0x%x… %s · NET %s · gas %s %s", r.Plan.Opp.Module, r.Hash[:6], r.Status,
-				centsUSD(r.Outcome.NetCents), centsUSD(r.Outcome.GasCostCents), r.ProfitTx))
+			print(fmt.Sprintf("RESULT %s 0x%x… %s · NET %s · gas %s (tip %s) %s", r.Plan.Opp.Module, r.Hash[:6], r.Status,
+				centsUSD(r.Outcome.NetCents), centsUSD(r.Outcome.GasCostCents), centsUSD(r.TipCents), r.ProfitTx))
+		}
+		if err := pnl.Append(ledger, ledgerRows(res, time.Now())); err != nil { // W6.3: `liqbot pnl` reads it
+			logf("pnl ledger %s: %v", ledger, err)
 		}
 	}
+}
+
+// ledgerRows turns finished txs into W6.3 ledger rows (one per tx).
+func ledgerRows(res []sender.Result, now time.Time) []pnl.Row {
+	rows := make([]pnl.Row, 0, len(res))
+	for _, r := range res {
+		mod := r.Module
+		if mod == "" {
+			mod = r.Plan.Opp.Module
+		}
+		rows = append(rows, pnl.Row{Time: now.UTC(), Module: mod, Markets: pnl.MarketsOf(r.Outcome.Groups), Key: r.Plan.Opp.Key,
+			Status: r.Status, Hash: fmt.Sprintf("0x%x", r.Hash), NetCents: r.Outcome.NetCents, GasCents: r.Outcome.GasCostCents,
+			TipCents: r.TipCents, L1Cents: r.L1Cents, ProfitCents: r.ProfitCents})
+	}
+	return rows
 }
 
 type liveSetup struct {
@@ -318,7 +337,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		head := func(c context.Context) (chain.Header, error) {
 			return chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", "latest")
 		}
-		go liveLoop(loopCtx, head, normal, vs, w, s.logf, s.print)
+		go liveLoop(loopCtx, head, normal, vs, w, pnlPath(s.cfg.Chain), s.logf, s.print)
 	}
 	parts.router = startOnFirstUse{router: rt, start: start}
 	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s\n",

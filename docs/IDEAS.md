@@ -69,7 +69,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | O2 | CEX price ranks which waiting plans get a validity lane + early re-price | 8 | 3 research | step 1 `make research-cex` (Binance lead over Chainlink, results/37) → step 2 lane replay |
 | O3 | volatility regime flag (Binance CEX liquidation stream + Deribit DVOL) | 7 | 2 scored | DVOL part testable now (public history); forceOrder must be recorded forward |
 | O4 | market whitelist from curated MetaMorpho vaults | – | safety | cheap add-on next to the DefiLlama check |
-| O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | W6 hardening (we only have a per-module kill switch) |
+| O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | cooldown ✅ code 2026-10-31 (ROADMAP W6.1b); seize buffer: not needed for waiting plans (price pinned by the predicate), normal plans keep minProfit + 100/75/50/25/10 % sizes |
 | O6 | reorg-safe AMM state cache (amms-rs pattern) | – | engineering | M3 Rust sidecar |
 
 ## Cards: flash-loan ideas (2026-10-21)

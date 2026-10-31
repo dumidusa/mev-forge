@@ -15,13 +15,20 @@ import (
 )
 
 type rcNode struct {
-	rcs  map[string]string // hash -> receipt JSON ("" = not mined)
-	fail bool
+	rcs     map[string]string // hash -> receipt JSON ("" = not mined)
+	fail    bool
+	baseFee string // eth_getBlockByNumber answer ("" = error)
 }
 
 func (n *rcNode) Call(_ context.Context, method string, params []any, out any) error {
 	if n.fail {
 		return errors.New("429 too many requests")
+	}
+	if method == "eth_getBlockByNumber" {
+		if n.baseFee == "" {
+			return errors.New("block not found")
+		}
+		return json.Unmarshal([]byte(`{"baseFeePerGas":"`+n.baseFee+`"}`), out)
 	}
 	raw := n.rcs[params[0].(string)]
 	if raw == "" {
@@ -155,5 +162,30 @@ func TestWatcherCoolsRevertedPositions(t *testing.T) {
 		if _, ok := r.Cooling("m", g); ok != want {
 			t.Errorf("%s cooling = %v, want %v", g, ok, want)
 		}
+	}
+}
+
+// W6.3 money split: 500,000 gas x 0.01 gwei = 5e12 wei, base fee 0.004 gwei -> tip 0.006 gwei x 500k = 3e12 wei,
+// L1 fee 1e12 wei; at ETH $400,000 (round cents): gas $2.40, tip $1.20, L1 $0.40; profit 512.30 USDC.
+func TestWatcherMoneySplit(t *testing.T) {
+	rcJSON := strings.Replace(receipt("0x1", transfer(usdcTok, liqAddr, owner, 512_300_000)), `"status"`, `"blockNumber":"0x10","status"`, 1)
+	n := &rcNode{rcs: map[string]string{hx(hash(1)): rcJSON}, baseFee: "0x3d0900"} // 4,000,000 wei
+	w := &Watcher{RPC: n, Liquidator: liqAddr, Owner: owner, NativeUSD: func() float64 { return 400_000 },
+		Token: func(a [20]byte) (float64, uint8, bool) { return 1, 6, a == usdcTok }}
+	w.Add(Pending{Hash: hash(1), Module: "M1", SentAt: time.Now()})
+	res, err := w.Poll(context.Background())
+	if err != nil || len(res) != 1 {
+		t.Fatal(len(res), err)
+	}
+	r := res[0]
+	if r.Block != 16 || r.GasUsed != 500_000 || r.Outcome.GasCostCents != 240 || r.TipCents != 120 || r.L1Cents != 40 ||
+		r.ProfitCents != 51_230 || r.Outcome.NetCents != 50_990 {
+		t.Fatalf("split: %+v", r)
+	}
+	n.baseFee = "" // base fee unknown: the tip is marked, not guessed
+	n.rcs[hx(hash(2))] = rcJSON
+	w.Add(Pending{Hash: hash(2), Module: "M1", SentAt: time.Now()})
+	if res, _ := w.Poll(context.Background()); len(res) != 1 || res[0].TipCents != -1 || res[0].Outcome.NetCents != 50_990 {
+		t.Fatalf("unknown tip: %+v", res)
 	}
 }
