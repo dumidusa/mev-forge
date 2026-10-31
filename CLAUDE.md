@@ -26,8 +26,8 @@ CLAUDE.md
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
 │     server: docs/DEPLOY.md (docker compose up -d; liqbot latency --label <region>)
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
-│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py; test_bid_ev.py; test_bootstrap_ci.py; test_bid_experiment.py
-│     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2) / research-lanes (X4) / research-ci (X7) / research-bidx (X2) / fuzz (X13)   research steps in one go → ONE log in results/_runs/ to attach
+│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py; test_bid_ev.py; test_bootstrap_ci.py; test_bid_experiment.py; test_session_study.py
+│     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2) / research-lanes (X4) / research-ci (X7) / research-bidx (X2) / research-sessions / fuzz (X13)   research steps in one go → ONE log in results/_runs/ to attach
 │        (Dumidu does not want to run scripts one by one: add every new research script to tools/research_all.sh)
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
@@ -112,7 +112,7 @@ CLAUDE.md
 │     2026-10-20: ⚡ validity-tx FAST PATH first (ROADMAP top): W2 proof → W3 fork → W4 Morpho contract (gas!)
 │        → W5.1b validity sender → W6. Aave extras later. New research: R9 arb with validity txs, R10 CEX–DEX
 │        Honest target: year 1 ≈ $30–50k/month; $100k needs top-3 share on Base + R9/R10 positive
-│     2026-10-31 BUDGET: upfront money max ~$30–50, server = GitHub Student Pack credit, keys/RPC free tiers
+│     2026-10-31 BUDGET: upfront money max ~$50 (Dumidu: "most probably $50"), server = GitHub Student Pack credit, keys/RPC free tiers
 │        → W6 starts validity-only, 1 lane, $2 gas/day, $5 loss/day; scale ONLY from profit (ROADMAP W6.5)
 │        never plan work that needs capital, paid data or paid infra until profit pays for it
 │

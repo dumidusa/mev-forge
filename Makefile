@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions
 
 test:
 	go test ./... -count=1
@@ -73,6 +73,10 @@ research-bidx:
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:
 	./tools/research_all.sh news
+
+# liquidation $ per UTC session (Asia / London / New York) + weekends (offline)
+research-sessions:
+	./tools/research_all.sh sessions
 
 # W6.1: which in-time races of the newest detect run were PUBLIC (winnable) vs SVR (never ours)
 research-races:
