@@ -166,4 +166,11 @@ func TestBookQuoterLocalFirst(t *testing.T) {
 	if _, ok := bq.QuoteRoute(ctx, aero, amts[0], "0xh5"); ok {
 		t.Fatal("solidly must not be quoted locally")
 	}
+	// every RPC miss has its reason (the report line splits "to RPC" by these)
+	if bq.NotCL.Load() != 1 || bq.Range.Load() != 1 || bq.Stale.Load() != 1 || bq.NoPool.Load() != 2 {
+		t.Fatalf("reasons: notCL %d range %d stale %d noPool %d", bq.NotCL.Load(), bq.Range.Load(), bq.Stale.Load(), bq.NoPool.Load())
+	}
+	if sum := bq.NotCL.Load() + bq.Range.Load() + bq.Wait.Load() + bq.NoPool.Load() + bq.Stale.Load() + bq.Moved.Load(); sum != bq.Miss.Load() {
+		t.Fatalf("reasons %d must add up to the misses %d", sum, bq.Miss.Load())
+	}
 }
