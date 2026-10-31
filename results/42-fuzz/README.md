@@ -30,4 +30,8 @@ swap callbacks, sweep, setBot) — and after EVERY call checks:
 ```bash
 cd contracts && forge test --mt invariant -vv     # default 256 runs x 500 calls
 ```
-**RESULT:** ⏳ not compiled in the cloud (no solc) — run on the Mac.
+**RESULT (Mac, 2026-10-31):** compiled first time; **3 invariants PASS over 256 runs × 500 calls = 128,000 random
+calls** (attack 64,146 · botLiquidate 63,854), 23.5 s. Go fuzzers on the Mac, 30 s each, all PASS: SharesMath
+4.13 M · HealthAndLiq 4.19 M · TriggerEdge 2.91 M · Tip 11.85 M · Read 3.47 M inputs (OBSERVED).
+Gap found in the test itself: it could not show HOW MANY liquidations succeeded (a run where all revert would pass
+the owner invariant trivially) → `afterInvariant` now requires ≥ 1 win and ≥ 1 revert per run; rerun once.

@@ -117,6 +117,13 @@ contract LiquidatorInvariantTest is Test {
         assertEq(usdc.balanceOf(OWNER), h.profitSum(), "owner balance != sum of reported profits");
     }
 
+    /// after each run: the random space must include REAL liquidations, else the owner invariant is empty
+    /// (2026-10-31 first run passed 128,000 calls but could not show how many liquidations succeeded)
+    function afterInvariant() public view {
+        assertGt(h.wins(), 0, "no liquidation succeeded: the handler bounds never reach a profitable case");
+        assertGt(h.reverts(), 0, "no liquidation failed: the hostile cases were never reached");
+    }
+
     /// the attacker never ends with anything, and never becomes a bot
     function invariant_attackerGetsNothing() public view {
         assertEq(usdc.balanceOf(ATTACKER), 0, "attacker got USDC");
