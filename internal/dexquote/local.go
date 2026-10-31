@@ -37,7 +37,10 @@ type BookQuoter struct {
 	Spec    atomic.Int64 // quotes answered from the pending overlay
 
 	Local, Miss, NoPool, Stale atomic.Int64 // answered locally / sent to RPC (all reasons / pool not loaded yet / book not at the block)
-	busy                       sync.Map     // route keys + pools already being resolved / loaded
+	// why the rest went to RPC: not a V3 / CL route (Aerodrome V2 ...) · the swap leaves the loaded ticks or the
+	// pool runs dry · the pool is reloading or this block's Slipstream fee is not read yet · the book moved on mid-route
+	NotCL, Range, Wait, Moved atomic.Int64
+	busy                      sync.Map // route keys + pools already being resolved / loaded
 }
 
 func less(a, b Addr) bool { return bytes.Compare(a[:], b[:]) < 0 }
@@ -56,6 +59,7 @@ func (x *BookQuoter) async(f func()) {
 // are looked up and loaded in the background (once), so the next quote of that route is local.
 func (x *BookQuoter) QuoteRoute(ctx context.Context, r Route, amount *uint256.Int, blockHash string) (*uint256.Int, bool) {
 	if r.Venue == nil || (r.Venue.Kind != V3 && r.Venue.Kind != CL) || len(r.Hops) == 0 || amount == nil || amount.IsZero() {
+		x.NotCL.Add(1)
 		return x.miss()
 	}
 	pools, ok := x.Pools.Cached(r)
@@ -85,7 +89,15 @@ func (x *BookQuoter) QuoteRoute(ctx context.Context, r Route, amount *uint256.In
 			x.prepare(r)
 			return x.miss()
 		}
-		if err != nil || at != head || q.In == nil || !q.In.Eq(in) { // stale / out of range / partial fill / moved on
+		switch {
+		case errors.Is(err, clmm.ErrStale):
+			x.Wait.Add(1)
+			return x.miss()
+		case err != nil || q.In == nil || !q.In.Eq(in): // ErrRange, a partial fill, maths refusal
+			x.Range.Add(1)
+			return x.miss()
+		case at != head:
+			x.Moved.Add(1)
 			return x.miss()
 		}
 		in = q.Out

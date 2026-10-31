@@ -919,8 +919,8 @@ loop:
 	}
 	if d.book != nil {
 		st := d.book.StatsNow()
-		fmt.Fprintf(w, "%-34s quotes local %d · to RPC %d (pool not loaded yet %d · book not at the block %d) · %d pools · %d logs applied · reloads %d (edge %d · bad log %d · dirty %d · failed %d) · fee changes %d (OBSERVED)\n",
-			"local dex (X5)", d.bq.Local.Load(), d.bq.Miss.Load(), d.bq.NoPool.Load(), d.bq.Stale.Load(), len(d.book.Pools()), st.Logs,
+		fmt.Fprintf(w, "%-34s quotes local %d · to RPC %d (not V3/CL %d · past loaded ticks %d · fee/reload wait %d · pool not loaded yet %d · book not at the block %d · moved %d) · %d pools · %d logs applied · reloads %d (edge %d · bad log %d · dirty %d · failed %d) · fee changes %d (OBSERVED)\n",
+			"local dex (X5)", d.bq.Local.Load(), d.bq.Miss.Load(), d.bq.NotCL.Load(), d.bq.Range.Load(), d.bq.Wait.Load(), d.bq.NoPool.Load(), d.bq.Stale.Load(), d.bq.Moved.Load(), len(d.book.Pools()), st.Logs,
 			st.Reloads, st.ReloadEdge, st.ReloadBad, st.ReloadDirty, st.ReloadFail, st.FeeChanges)
 	}
 	if d.cex != nil {
