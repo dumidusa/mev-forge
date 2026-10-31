@@ -89,6 +89,7 @@ func cmdDetect(args []string) int {
 	cexMode := fs.String("cex", "", "O2: 'binance' = stream public Binance prices and rank waiting plans by the EFFECTIVE gap (on-chain gap + Binance move since the feed's last answer); '' = off")
 	specDex := fs.Bool("spec-dex", false, "X9: with -local-dex + Flashblocks: stream the pending Swap/Mint/Burn logs of the book's pools and quote sales at the PENDING block (the tx lands after those swaps); the sealed state when none")
 	localDex := fs.Bool("local-dex", false, "X5: price DEX sales from a local Uniswap V3 / Slipstream pool book kept exact from the block's logs (wei-exact vs QuoterV2, results/43-local-dex); the quoter contracts only answer what the book cannot")
+	waitBatch := fs.Bool("m1-wait-batch", false, "X6: waiting positions of one market on the same feed round share ONE parked tx (minProfit = the first borrower alone)")
 	laneModel := fs.String("m1-lane-model", "closeness", "X4: rank waiting plans for the lanes by 'closeness' (NET x closeness, ASSUMED weights) or 'first-passage' (NET x P(reach the trigger in 20 s) from the feed's volatility)")
 	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
@@ -437,7 +438,7 @@ func cmdDetect(args []string) int {
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
-			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, LaneModel: *laneModel,
+			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, LaneModel: *laneModel, WaitBatch: *waitBatch,
 			MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
 			g, pools) // W5.1d: pools via each quoter's factory()

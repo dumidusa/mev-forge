@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 
 	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -61,6 +62,12 @@ type Sale struct {
 // Quoter sells `amounts` of coll for loan at the block (one batched pass, like dexquote.BestOut).
 type Quoter interface {
 	Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*uint256.Int, blockHash string) ([]Sale, error)
+}
+
+// RouteQuoter (X6) quotes amounts on ONE given route. A batched waiting plan needs it: its guaranteed profit
+// is what the first borrower alone earns on the batch's own route. A Quoter without it = no waiting batches.
+type RouteQuoter interface {
+	SellOn(ctx context.Context, route dexquote.Route, amounts []*uint256.Int, blockHash string) ([]*uint256.Int, error)
 }
 
 // Gas is the cost of one liquidation tx with `liqs` borrowers at the block, in wei of the gas token
@@ -107,6 +114,15 @@ type Config struct {
 	// from the feed's own volatility (falls back to closeness while a feed has < 5 updates).
 	LaneModel     string
 	LaneWindowSec float64 // 0 = 20 s (the validity bound: 10 blocks)
+
+	// WaitBatch (X6, OFF by default): waiting positions of one market on the same feed round share ONE parked
+	// tx (one lane, less gas per liquidation). Members = positions within max(first's gap, WaitBatchStepBps)
+	// of the current answer: a deviation update moves the answer by >= the step, so they fire together
+	// (ASSUMED step: 50 bps = alt feeds, R2). Safety: minProfit = what the FIRST alone earns on the batch route,
+	// so a fire where the others are skipped never reverts on LowProfit; if that cannot pay gas + tip, the
+	// plan falls back to the first alone.
+	WaitBatch        bool
+	WaitBatchStepBps uint64 // 0 = 50
 }
 
 type M1 struct {
@@ -249,13 +265,19 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 	return out
 }
 
-// detectWaiting: one candidate per virtual hit (no batching: each waits on its own position word).
+// detectWaiting: one candidate per virtual hit, or (WaitBatch) one per group of positions of the same market
+// waiting on the same feed round that fire together (X6).
 func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportunity {
 	env := a.Env
 	if env == nil {
 		env = m.env
 	}
-	var out []strategy.Opportunity
+	type item struct {
+		h     *liq.MorphoHit
+		w     Watch
+		gross float64
+	}
+	var items []item
 	for i := range a.Hits {
 		h := &a.Hits[i]
 		if i >= len(a.Watches) || h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
@@ -272,13 +294,97 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		if gross < m.cfg.MinGrossUSD {
 			continue
 		}
-		w := a.Watches[i]
-		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
+		items = append(items, item{h: h, w: a.Watches[i], gross: gross})
+	}
+	emit := func(out []strategy.Opportunity, g []item) []strategy.Opportunity {
+		w := g[0].w
+		c := &cand{block: a.Block, env: env, watch: &w}
+		var est float64
+		gs := make([]string, 0, len(g))
+		for _, it := range g {
+			c.hits = append(c.hits, *it.h)
+			est += it.gross
+			gs = append(gs, PosGroup(it.h.Key))
+		}
+		h := g[0].h
+		return append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
 			Key:         fmt.Sprintf("v:%s:%s:r%d", h.Key.Market.String(), h.Key.User.String(), w.NextRound),
-			EstNetCents: cents(gross), Payload: &cand{hits: []liq.MorphoHit{*h}, block: a.Block, env: env, watch: &w},
-			Groups: []string{PosGroup(h.Key)}})
+			EstNetCents: cents(est), Payload: c, Groups: gs})
+	}
+	var out []strategy.Opportunity
+	if !m.cfg.WaitBatch {
+		for _, it := range items {
+			out = emit(out, []item{it})
+		}
+		return out
+	}
+	step := float64(m.cfg.WaitBatchStepBps)
+	if step == 0 {
+		step = 50
+	}
+	step /= 1e4
+	type gkey struct {
+		market morpho.ID
+		agg    string
+		round  uint32
+	}
+	groups := map[gkey][]item{}
+	var order []gkey
+	for _, it := range items {
+		k := gkey{it.h.Key.Market, it.w.Aggregator, it.w.NextRound}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], it)
+	}
+	for _, k := range order {
+		g := groups[k]
+		sort.SliceStable(g, func(i, j int) bool { return g[i].w.ChainGap < g[j].w.ChainGap }) // closest (highest X) first
+		for i := 0; i < len(g); {
+			j, limit := i+1, max(g[i].w.ChainGap, step)
+			for j < len(g) && g[j].w.ChainGap <= limit && j-i < liqtx.MaxBatch {
+				j++
+			}
+			out = emit(out, g[i:j])
+			i = j
+		}
 	}
 	return out
+}
+
+// firstOnly (X6): the guaranteed minProfit of a waiting batch = the FIRST borrower's sale on the batch's route
+// minus its repay and the slippage buffer (loan units). ok=false: no RouteQuoter, no profit, or it cannot pay gas.
+func (m *M1) firstOnly(ctx context.Context, c *cand, l *morpho.Liq, route dexquote.Route, gasLoan *uint256.Int) (uint256.Int, bool) {
+	var zero uint256.Int
+	rq, ok := m.quote.(RouteQuoter)
+	if !ok {
+		return zero, false
+	}
+	outs, err := rq.SellOn(ctx, route, []*uint256.Int{&l.SeizedAssets}, c.block.Hash)
+	if err != nil || len(outs) != 1 || outs[0] == nil || !outs[0].Gt(&l.RepaidAssets) {
+		return zero, false
+	}
+	profit := new(uint256.Int).Sub(outs[0], &l.RepaidAssets)
+	slip := new(uint256.Int).Div(new(uint256.Int).Mul(outs[0], uint256.NewInt(m.cfg.SlipBps)), uint256.NewInt(10_000))
+	if !profit.Gt(slip) {
+		return zero, false
+	}
+	minP := new(uint256.Int).Sub(profit, slip)
+	if minP.Lt(gasLoan) {
+		return zero, false
+	}
+	return *minP, true
+}
+
+// alone: the same opportunity with only its first borrower (the batch fallback).
+func alone(o strategy.Opportunity) strategy.Opportunity {
+	c := *o.Payload.(*cand)
+	c.hits = c.hits[:1]
+	o.Payload = &c
+	if len(o.Groups) > 1 {
+		o.Groups = o.Groups[:1]
+	}
+	return o
 }
 
 var (
@@ -389,6 +495,14 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if best < 0 {
 		return strategy.Plan{}, ErrNoMargin
 	}
+	batch := c.watch != nil && len(c.hits) > 1 // X6: a waiting batch guarantees only its first borrower
+	if batch {
+		minFirst, ok := m.firstOnly(ctx, c, &sizes[best].liqs[0], sales[best].Route, gasLoan)
+		if !ok {
+			return m.Simulate(ctx, alone(o))
+		}
+		bestMin = minFirst
+	}
 	gasCents := cents(gasUSD)
 	var tip uint64
 	rule := m.cfg.Bid
@@ -404,6 +518,9 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		// the contract must also refuse a fill that would not pay gas + bid (loan units, rounded up)
 		floor := uint256.NewInt(uint64(math.Ceil(float64(gasCents) / 100 / loanUSD * math.Pow10(int(loanDec)))))
 		if bestMin.Lt(floor) {
+			if batch { // raising minProfit above the first's guarantee could make a partial fire revert
+				return m.Simulate(ctx, alone(o))
+			}
 			bestMin = *floor
 		}
 	}
