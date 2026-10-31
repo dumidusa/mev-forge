@@ -43,11 +43,19 @@ type Opp struct {
 	Pair         int
 	Buy, Sell    string       // pools: buy X with Y on Buy, sell X for Y on Sell
 	In, Profit   *uint256.Int // best input and its GROSS profit (Y units), at the moment it opened
-	ClosedBy     int64        // tx index that closed it in this block · -1 = still open at the block end · -2 = unknown (a pool's log did not fit)
-	ClosedNext   bool         // closed by the first later tx that touched its pools (a backrun)
+	ClosedBy     int64        // tx index that closed it (in ClosedBlock) · -1 = still open · -2 = unknown (a pool's log did not fit / left the book)
+	ClosedNext   bool         // closed by the first tx of its block that touched its pools (a backrun)
 	ClosedTxHash string
-	nextTxSeen   bool
+	ClosedBlock  uint64 // the block it closed in (= Block for a same-block close)
+	// Lived: whole LATER blocks it stayed open through (carried with Replay.Carry). >= 1 = a normal tx sent after
+	// seeing the block would still have found it: no same-block race needed.
+	Lived      int
+	nextTxSeen bool
+	peak       *uint256.Int
 }
+
+// MaxCarry: a gap open this many blocks is no longer followed (counted as Lived = MaxCarry, "still open")
+const MaxCarry = 30
 
 type Replay struct {
 	Pairs []*Pair
@@ -55,6 +63,9 @@ type Replay struct {
 	// filled by Block:
 	Txs, Evals int
 	Top        []*uint256.Int // per pair: the biggest profit any search found, even below MinGross
+	// Carry: gaps still open at the end of the previous block (its Open), followed into this block by pool address.
+	// Open: after Block, the gaps still open at its end (pass them as the next block's Carry).
+	Carry, Open []*Opp
 }
 
 // legs of the cycle Y -> X on buy, X -> Y on sell
@@ -97,7 +108,15 @@ func (r *Replay) Block(number uint64, logs []eth.Log) (opps []*Opp, bad int) {
 	logs = append([]eth.Log(nil), logs...)
 	sort.SliceStable(logs, func(i, j int) bool { return logs[i].LogIndex < logs[j].LogIndex })
 	open := map[[2]*Pool]*Opp{}
-	peak := map[*Opp]*uint256.Int{}
+	for _, o := range r.Carry {
+		b, s := by[o.Buy], by[o.Sell]
+		if b == nil || s == nil { // a pool sat this block out (reloading): its gap is lost to us
+			o.ClosedBy = -2
+			continue
+		}
+		o.nextTxSeen = false
+		open[[2]*Pool{b, s}] = o
+	}
 	for i := 0; i < len(logs); {
 		tx := logs[i].TxIndex
 		touched := map[*Pool]bool{}
@@ -135,11 +154,11 @@ func (r *Replay) Block(number uint64, logs []eth.Log) (opps []*Opp, bad int) {
 			first := !o.nextTxSeen
 			o.nextTxSeen = true
 			now := r.best(k[0], k[1]).Profit
-			if k[0].bad || k[1].bad || new(uint256.Int).Mul(now, uint256.NewInt(5)).Lt(peak[o]) {
-				o.ClosedBy, o.ClosedTxHash, o.ClosedNext = int64(tx), hash, first
+			if k[0].bad || k[1].bad || new(uint256.Int).Mul(now, uint256.NewInt(5)).Lt(o.peak) {
+				o.ClosedBy, o.ClosedTxHash, o.ClosedNext, o.ClosedBlock = int64(tx), hash, first, number
 				delete(open, k)
-			} else if now.Gt(peak[o]) {
-				peak[o] = now
+			} else if now.Gt(o.peak) {
+				o.peak = now
 			}
 		}
 		// new gaps: each touched pool against the pair's other pools, both ways
@@ -157,19 +176,28 @@ func (r *Replay) Block(number uint64, logs []eth.Log) (opps []*Opp, bad int) {
 						continue
 					}
 					o := &Opp{Block: number, TxIndex: tx, TxHash: hash, Pair: p.Pair, Buy: k[0].Addr, Sell: k[1].Addr,
-						In: res.In, Profit: res.Profit, ClosedBy: -1}
+						In: res.In, Profit: res.Profit, ClosedBy: -1, peak: res.Profit}
 					open[k] = o
-					peak[o] = res.Profit
 					opps = append(opps, o)
 				}
 			}
 		}
 	}
+	r.Open = r.Open[:0]
 	for k, o := range open {
-		if k[0].bad || k[1].bad {
+		switch {
+		case k[0].bad || k[1].bad:
 			o.ClosedBy = -2
+		case o.Block < number && o.Lived+1 >= MaxCarry:
+			o.Lived = MaxCarry // followed long enough: still open
+		default:
+			if o.Block < number {
+				o.Lived++
+			}
+			r.Open = append(r.Open, o)
 		}
 	}
+	sort.Slice(r.Open, func(i, j int) bool { return r.Open[i].Buy+r.Open[i].Sell < r.Open[j].Buy+r.Open[j].Sell })
 	for _, p := range r.Pools {
 		p.bad = false
 	}

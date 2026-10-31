@@ -19,7 +19,8 @@
 #   make research-ci       X7: 30-day $ with 80 / 95 % intervals per chain + market (offline, Stage 1 on disk)
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
-#   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger) from public receipts (no keys; ANATOMY_BLOCKS=1800 = 1 h)
+#   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger, pairs, uncontested) from public receipts, no keys
+#                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|ethereum|hyperevm · merges all samples)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -195,9 +196,12 @@ fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "anatomy" ]; then
   run "M3.1d arb anatomy: tests (offline)" "$PY" tools/test_arb_anatomy.py
-  run "M3.1d arb anatomy: last ${ANATOMY_BLOCKS:-1800} Base blocks via public receipts" "$PY" tools/arb_anatomy.py --blocks "${ANATOMY_BLOCKS:-1800}"
+  AD="results/47-arb-anatomy/$(date -u '+%a-%m%d-%H%M' | tr 'A-Z' 'a-z')"
+  run "M3.1d arb anatomy: last ${ANATOMY_BLOCKS:-1800} ${ANATOMY_CHAIN:-base} blocks via public receipts" \
+    "$PY" tools/arb_anatomy.py --chain "${ANATOMY_CHAIN:-base}" --blocks "${ANATOMY_BLOCKS:-1800}" --out-dir "$AD"
+  run "M3.1d arb anatomy: which pairs repeat across all samples on disk" "$PY" tools/arb_anatomy.py --merge results/47-arb-anatomy/*/
   say ""
-  say "Report:  results/47-arb-anatomy/report_<block>.txt · arbs_<block>.csv"
+  say "Report:  $AD/report_<block>.txt · pairs_<block>.csv · tokens_<block>.txt (m3-detect --tokens)"
   ok=0
 fi
 

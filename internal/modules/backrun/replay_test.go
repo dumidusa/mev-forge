@@ -89,3 +89,35 @@ func TestReplayBadLog(t *testing.T) {
 		t.Fatal("bad flag is per block")
 	}
 }
+
+// A gap open at the block end is carried: block 21 touches nothing of its pools -> Lived 1; block 22 swaps back on A
+// -> closed in block 22 by that tx (the first toucher of the block = a backrun). Pools keep their state across blocks.
+func TestReplayCarry(t *testing.T) {
+	r := replay()
+	opps, _ := r.Block(20, []eth.Log{syncLog("0xa", 0, 0, 1_050_000, 952_381)})
+	if len(opps) != 1 || len(r.Open) != 1 || opps[0].ClosedBy != -1 {
+		t.Fatalf("block 20: %+v open %d", opps, len(r.Open))
+	}
+	o := opps[0]
+	r.Carry = append([]*Opp(nil), r.Open...)
+	if n, _ := r.Block(21, []eth.Log{syncLog("0xc", 4, 0, 1_000_100, 999_900)}); len(n) != 0 || o.Lived != 1 || len(r.Open) != 1 {
+		t.Fatalf("block 21: lived %d open %d new %d", o.Lived, len(r.Open), len(n))
+	}
+	r.Carry = append([]*Opp(nil), r.Open...)
+	if n, _ := r.Block(22, []eth.Log{syncLog("0xa", 2, 0, 1e6, 1e6)}); len(n) != 0 || len(r.Open) != 0 {
+		t.Fatalf("block 22: open %d new %d", len(r.Open), len(n))
+	}
+	if o.ClosedBy != 2 || o.ClosedBlock != 22 || !o.ClosedNext || o.Lived != 1 || o.Block != 20 {
+		t.Fatalf("closed %+v", o)
+	}
+	// a carried gap whose pool is missing in the next block -> unknown
+	r = replay()
+	r.Block(30, []eth.Log{syncLog("0xa", 0, 0, 1_050_000, 952_381)})
+	c := append([]*Opp(nil), r.Open...)
+	r.Pools = r.Pools[1:] // pool 0xa left the book
+	r.Carry = c
+	r.Block(31, nil)
+	if c[0].ClosedBy != -2 || len(r.Open) != 0 {
+		t.Fatalf("lost pool: %+v", c[0])
+	}
+}

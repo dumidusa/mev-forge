@@ -296,6 +296,7 @@ func cmdM3Detect(args []string) int {
 
 	// 4. follow
 	var rows []m3Row
+	var carry []*backrun.Opp // gaps open at the last block's end, followed into the next (idea 3: no race needed?)
 	var blocks, txs, evals, exact, drift, badLogs, fails int
 	var replayTime time.Duration
 	var topUSD float64 // the biggest gap seen, even below --min-usd (is the search alive?)
@@ -335,7 +336,7 @@ func cmdM3Detect(args []string) int {
 			fails = 0
 			// pre-block copies (state after m-1); a pool the book is reloading sits this block out
 			usd := m3Prices(book, pools, pairs, weth, usdc)
-			rp := &backrun.Replay{}
+			rp := &backrun.Replay{Carry: carry}
 			for _, pa := range pairs {
 				py := usd[strings.ToLower(pa.y.a.String())]
 				bp := &backrun.Pair{Name: pa.name, YIs0: pa.yIs0}
@@ -369,6 +370,7 @@ func cmdM3Detect(args []string) int {
 			}
 			ts := time.Now()
 			opps, bad := rp.Block(nh.Number, logs)
+			carry = append([]*backrun.Opp(nil), rp.Open...)
 			replayTime += time.Since(ts)
 			for pi, t := range rp.Top {
 				if py := usd[strings.ToLower(pairs[pi].y.a.String())]; t != nil && toF(t)*py > topUSD {
@@ -533,6 +535,8 @@ func closedText(o *backrun.Opp) string {
 		return "OPEN at block end"
 	case o.ClosedBy == -2:
 		return "unknown (a log did not fit)"
+	case o.ClosedBlock > o.Block:
+		return fmt.Sprintf("closed in block +%d by tx %d", o.ClosedBlock-o.Block, o.ClosedBy)
 	case o.ClosedNext:
 		return fmt.Sprintf("taken by the next tx %d (backrun)", o.ClosedBy)
 	default:
@@ -554,7 +558,9 @@ func m3Report(rows []m3Row, blocks, txs, evals, exact, drift, bad int, replay, e
 	}
 	var gross, net []float64
 	var sumG, sumN float64
-	var next, later, open, unk int
+	var next, later, open, unk, nextBlk int
+	var slowG float64 // GROSS of gaps that lived through >= 1 whole later block: a normal tx could take them
+	var slow int
 	per := map[string]*[2]float64{} // pair -> count, gross
 	for _, r := range rows {
 		if !r.bestOfTx {
@@ -571,10 +577,16 @@ func m3Report(rows []m3Row, blocks, txs, evals, exact, drift, bad int, replay, e
 			open++
 		case r.o.ClosedBy == -2:
 			unk++
+		case r.o.ClosedBlock > r.o.Block:
+			nextBlk++
 		case r.o.ClosedNext:
 			next++
 		default:
 			later++
+		}
+		if r.o.Lived >= 1 {
+			slow++
+			slowG += r.grossUSD
 		}
 		if per[r.pair] == nil {
 			per[r.pair] = &[2]float64{}
@@ -599,8 +611,10 @@ func m3Report(rows []m3Row, blocks, txs, evals, exact, drift, bad int, replay, e
 	}
 	pc := func(a int) float64 { return 100 * float64(a) / float64(n) }
 	fmt.Printf("gaps (best one per swap): %d · GROSS p50 $%.2f p90 $%.2f max $%.2f · sum $%.2f\n", n, q(gross, 0.5), q(gross, 0.9), gross[n-1], sumG)
-	fmt.Printf("who took it: next tx (rival backrun) %.0f %% · a later tx %.0f %% · still OPEN at block end %.0f %% · unknown %.0f %%\n",
-		pc(next), pc(later), pc(open), pc(unk))
+	fmt.Printf("who took it: same block, next tx (rival backrun) %.0f %% · same block, later tx %.0f %% · a later block %.0f %% · still open %.0f %% · unknown %.0f %%\n",
+		pc(next), pc(later), pc(nextBlk), pc(open), pc(unk))
+	fmt.Printf("lived through >= 1 whole later block (a normal tx after the block could take it, no race): %d gaps · GROSS $%.2f (%.0f %% of GROSS)\n",
+		slow, slowG, 100*slowG/math.Max(sumG, 1e-9))
 	fmt.Printf("NET for us after the winners' tip + gas (ESTIMATED): p50 $%.2f p90 $%.2f · positive ones sum $%.2f\n", q(net, 0.5), q(net, 0.9), sumN)
 	fmt.Printf("per day (ESTIMATED, this window x %.1f): GROSS all bots $%.0f · NET us at 1 %% share $%.2f · 5 %% $%.2f · 20 %% $%.2f\n",
 		day, sumG*day, sumN*day*0.01, sumN*day*0.05, sumN*day*0.20)
@@ -636,11 +650,12 @@ func m3CSV(dir string, block uint64, rows []m3Row) error {
 	defer f.Close()
 	w := csv.NewWriter(f)
 	_ = w.Write([]string{"block", "tx_index", "tx_hash", "pair", "buy", "sell", "in_raw", "profit_raw", "gross_usd", "size_usd",
-		"gas_usd", "net_usd", "best_of_tx", "closed_by", "closed_next", "closed_tx"})
+		"gas_usd", "net_usd", "best_of_tx", "closed_by", "closed_next", "closed_tx", "closed_block", "lived_blocks"})
 	for _, r := range rows {
 		_ = w.Write([]string{fmt.Sprint(r.o.Block), fmt.Sprint(r.o.TxIndex), r.o.TxHash, r.pair, r.buy, r.sell, r.o.In.Dec(),
 			r.o.Profit.Dec(), fmt.Sprintf("%.4f", r.grossUSD), fmt.Sprintf("%.2f", r.sizeUSD), fmt.Sprintf("%.4f", r.gasUSD),
-			fmt.Sprintf("%.4f", r.netUSD), fmt.Sprint(r.bestOfTx), fmt.Sprint(r.o.ClosedBy), fmt.Sprint(r.o.ClosedNext), r.o.ClosedTxHash})
+			fmt.Sprintf("%.4f", r.netUSD), fmt.Sprint(r.bestOfTx), fmt.Sprint(r.o.ClosedBy), fmt.Sprint(r.o.ClosedNext), r.o.ClosedTxHash,
+			fmt.Sprint(r.o.ClosedBlock), fmt.Sprint(r.o.Lived)})
 	}
 	w.Flush()
 	fmt.Println("csv:", path)

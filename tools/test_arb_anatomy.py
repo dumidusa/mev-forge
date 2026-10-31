@@ -55,6 +55,76 @@ def test_trigger():
     assert aa.trigger(5, {P1}, {P1: [5], P3: [4]}) == "NONE"             # tx 4 swapped on another pool only
 
 
+def row(pair, syms, g, tip, bot, shape="2-pool"):
+    return dict(token_addrs=pair, tokens=syms, gross_usd=g, net_usd=g - tip, tip_usd=tip, bot=bot, shape=shape, kinds="v3")
+
+
+def test_pair_table_uncontested():
+    # pair A/B: 3 arbs, tips 0 % / 2 % / 4 % -> p50 2 % < 5 % -> uncontested; one bot has $3 of $4 -> 75 %
+    # pair A/C: 2 arbs, tips 50 % -> contested; a single arb pair is never flagged
+    rows = [row("a/b", "X/Y", 1.0, 0.0, "0x1"), row("a/b", "X/Y", 2.0, 0.04, "0x1"), row("a/b", "X/Y", 1.0, 0.04, "0x2"),
+            row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("b/c", "Y/Z", 9.0, 0.0, "0x4")]
+    pt = aa.pair_table(rows, total=17.0, scale=48)
+    by = {p["pair"]: p for p in pt}
+    assert pt[0]["pair"] == "b/c" and not by["b/c"]["uncontested"]        # one arb only
+    assert by["a/b"]["uncontested"] and abs(by["a/b"]["tip_p50"] - 0.02) < 1e-9
+    assert abs(by["a/b"]["top_bot_share"] - 0.75) < 1e-9 and by["a/b"]["bots"] == 2
+    assert by["a/b"]["gross_day"] == 4.0 * 48 and abs(by["a/b"]["share"] - 4 / 17) < 1e-9
+    assert not by["a/c"]["uncontested"] and by["a/c"]["tip_p50"] == 0.5
+
+
+def test_tokens_line():
+    weth, t1, t2 = aa.WETH, "0x" + "1" * 40, "0x" + "2" * 40
+    pairs = [dict(pair=f"{t1}/{weth}", shapes="2-pool"), dict(pair=f"{t2}/{t1}", shapes="triangle"),
+             dict(pair=f"{t2}/{weth}", shapes="2-pool+multi")]
+    line = aa.tokens_line(pairs, {t1: (1, 18, "TO-SHI!"), t2: (1, 18, "")}, weth)
+    assert line == f"weth,usdc,toshi={t1},t={t2}", line                 # names made safe for --tokens parsing
+
+
+class FakeRPC:
+    """Initialize logs for two ids, in different 50k windows; an older window answers like a non-archive node"""
+    def __init__(self, logs, refuse_below):
+        self.logs, self.refuse, self.calls = logs, refuse_below, 0
+
+    def call(self, method, params):
+        self.calls += 1
+        q = params[0]
+        lo, hi = int(q["fromBlock"], 16), int(q["toBlock"], 16)
+        if lo < self.refuse:
+            raise RuntimeError("archive requests require a token")
+        ids = set(q["topics"][1])
+        return [lg for b, lg in self.logs if lo <= b <= hi and lg["topics"][1] in ids]
+
+
+def test_v4_by_initialize():
+    def init(i, c0, c1):
+        return {"topics": [la.T_V4_INIT, "0x" + i * 64, "0x" + "0" * 24 + c0 * 40, "0x" + "0" * 24 + c1 * 40]}
+    rpc = FakeRPC([(990_000, init("a", "1", "2")), (930_000, init("b", "3", "4"))], refuse_below=880_000)
+    pools = {"v4:0x" + "c" * 64: ("x", "y", None)}                     # already known: not asked again
+    aa.v4_by_initialize(rpc, ["v4:0x" + "a" * 64, "v4:0x" + "b" * 64, "v4:0x" + "c" * 64, "v4:0x" + "d" * 64],
+                        pools, "0xpm", 1_000_000, lambda *_: None)
+    assert pools["v4:0x" + "a" * 64] == ("0x" + "1" * 40, "0x" + "2" * 40, None)
+    assert pools["v4:0x" + "b" * 64] == ("0x" + "3" * 40, "0x" + "4" * 40, None)
+    assert "v4:0x" + "d" * 64 not in pools                              # older than the node serves: stays unknown
+    assert rpc.calls == 3                                               # windows 950k-1M, 900k-950k, then refused
+
+
+def test_merge(tmp=None):
+    import csv
+    import tempfile
+    d = tempfile.mkdtemp()
+    for name, rows in (("s1", [("a/b", "X/Y", 100, "True"), ("a/c", "X/Z", 50, "False")]), ("s2", [("a/b", "X/Y", 300, "False")])):
+        os.makedirs(os.path.join(d, name))
+        with open(os.path.join(d, name, "pairs_1.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["pair", "symbols", "gross_day", "tip_p50", "uncontested"])
+            for p, sy, g, u in rows:
+                w.writerow([p, sy, g, 0.01, u])
+    L = aa.merge([os.path.join(d, "s1"), os.path.join(d, "s2")], lambda *_: None)
+    assert L[2].startswith("X/Y") and " 2 " in L[2] and "1 of 2" in L[2], L      # repeats in both samples: first
+    assert L[3].startswith("X/Z") and " 1 " in L[3], L
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

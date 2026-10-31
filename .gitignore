@@ -53,3 +53,4 @@ contracts/out/
 contracts/cache/
 contracts/test/fixtures/*.json
 contracts/test/fixtures/progress*.txt
+/results/47-arb-anatomy/**/_cache/
