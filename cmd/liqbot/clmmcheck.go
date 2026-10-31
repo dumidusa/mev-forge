@@ -81,6 +81,7 @@ func cmdClmmCheck(args []string) int {
 	outDir := fs.String("out-dir", "results/43-local-dex", "where the CSV goes")
 	follow := fs.Duration("follow", 0, "X5 step 2: then follow new blocks this long, keeping the pools exact from their logs")
 	driftEvery := fs.Int("drift-every", 30, "with --follow: every N blocks compare the book with a fresh load + the quoter")
+	v2 := fs.Bool("v2", false, "Aerodrome V2: also compare local getAmountOut with the pool's own at the same block")
 	split := fs.Bool("split", false, "X10: also measure selling across every pool of a pair (greedy split) vs the best single pool")
 	logsURL := fs.String("logs-rpc", "", "with --follow: RPC for eth_getLogs (default --rpc; mainnet.base.org limits getLogs, try https://base-rpc.publicnode.com)")
 	_ = fs.Parse(args)
@@ -255,6 +256,11 @@ func cmdClmmCheck(args []string) int {
 	}
 	if *split {
 		splitCheck(live, moves)
+	}
+	if *v2 {
+		if code := v2Check(ctx, rpc, mc, venues, toks, moves, blk); code != 0 && *follow == 0 {
+			return code
+		}
 	}
 	if *follow > 0 {
 		lrpc := rpc
@@ -724,4 +730,115 @@ func splitCheck(live []*ckPool, moves []float64) {
 	fmt.Printf("split gain over the best single pool: %d cases · p10 %.2f · median %.2f · p90 %.2f · max %.2f bps (OBSERVED; before the gas of extra legs)\n",
 		len(gains), q(0.1), q(0.5), q(0.9), gains[len(gains)-1])
 	fmt.Printf("split: %d cases skipped (the deepest pool alone refused the size: widen --span)\n", refused)
+}
+
+// v2Check: every Aerodrome V2 pool (volatile + stable) of every token pair, local AmountOut vs the pool's
+// getAmountOut(amount, tokenIn) at the same block, both directions, sizes = moves x the input reserve.
+func v2Check(ctx context.Context, rpc multicall.Caller, mc string, venues []dexquote.Venue, toks []ckToken, moves []float64, blk string) int {
+	var aero *dexquote.Venue
+	for i := range venues {
+		if venues[i].Kind == dexquote.Solidly {
+			aero = &venues[i]
+		}
+	}
+	if aero == nil {
+		fmt.Println("v2: no Solidly venue in the config")
+		return 1
+	}
+	var calls []multicall.Call
+	type key struct {
+		t0, t1 ckToken
+		stable int64
+	}
+	var keys []key
+	for i := range toks {
+		for j := i + 1; j < len(toks); j++ {
+			t0, t1 := toks[i], toks[j]
+			if strings.ToLower(t1.a.String()) < strings.ToLower(t0.a.String()) {
+				t0, t1 = t1, t0
+			}
+			for _, st := range []int64{0, 1} {
+				calls = append(calls, dexquote.PoolCall(dexquote.Solidly, aero.Factory, dexquote.Hop{In: t0.a, Out: t1.a, Param: st}))
+				keys = append(keys, key{t0, t1, st})
+			}
+		}
+	}
+	res, err := multicall.Do(ctx, rpc, mc, calls, blk)
+	if err != nil {
+		fmt.Println("v2: getPool:", err)
+		return 1
+	}
+	selOut := sel4("getAmountOut(uint256,address)")
+	exact, diff, fail := 0, 0, 0
+	fmt.Printf("\nAERODROME V2 (local vs pool.getAmountOut, same block)\n%-22s %-7s %6s %6s %5s\n", "pair", "type", "fee", "exact", "DIFF")
+	for i, r := range res {
+		addr, ok := dexquote.PoolAt(r)
+		if !ok {
+			continue
+		}
+		p, err := clmm.LoadV2(ctx, rpc, mc, addr.String(), blk)
+		if err != nil || p.R0.IsZero() || p.R1.IsZero() {
+			continue
+		}
+		var cs []multicall.Call
+		type cse struct {
+			z  bool
+			in *uint256.Int
+		}
+		var cases []cse
+		for _, z := range []bool{true, false} {
+			rin := &p.R0
+			tin := keys[i].t0.a
+			if !z {
+				rin, tin = &p.R1, keys[i].t1.a
+			}
+			for _, m := range moves {
+				in := new(uint256.Int).Div(new(uint256.Int).Mul(rin, uint256.NewInt(uint64(m*1e9))), uint256.NewInt(1e9))
+				if in.IsZero() {
+					continue
+				}
+				var w [64]byte
+				in.WriteToSlice(w[:32])
+				copy(w[44:64], tin[:])
+				cs = append(cs, multicall.Call{Target: addr.String(), Data: append(append([]byte{}, selOut...), w[:]...)})
+				cases = append(cases, cse{z, in})
+			}
+		}
+		out, err := multicall.Do(ctx, rpc, mc, cs, blk)
+		if err != nil {
+			fmt.Println("v2: getAmountOut:", err)
+			return 1
+		}
+		e, dd := 0, 0
+		for k, c := range cases {
+			local, lerr := p.AmountOut(c.in, c.z)
+			if !out[k].OK || len(out[k].Data) < 32 {
+				if lerr == nil {
+					fail++
+				}
+				continue
+			}
+			chain := new(uint256.Int).SetBytes32(out[k].Data[:32])
+			if lerr == nil && local.Eq(chain) {
+				e++
+			} else {
+				dd++
+				fmt.Printf("    DIFF %s z=%v in %s: local %v (%v) pool %s\n", addr, c.z, c.in, local, lerr, chain)
+			}
+		}
+		typ := "volatile"
+		if p.Stable {
+			typ = "stable"
+		}
+		fmt.Printf("%-22s %-7s %6d %6d %5d\n", keys[i].t0.sym+"/"+keys[i].t1.sym, typ, p.FeeBps, e, dd)
+		exact += e
+		diff += dd
+	}
+	fmt.Printf("V2 ALL (OBSERVED, block %s): exact %d · DIFF %d · pool reverted where we did not %d\n", blk, exact, diff, fail)
+	if diff > 0 || fail > 0 {
+		fmt.Println("verdict: ❌ Aerodrome V2 local maths differs")
+		return 1
+	}
+	fmt.Println("verdict: ✅ Aerodrome V2 local quotes are wei-exact")
+	return 0
 }

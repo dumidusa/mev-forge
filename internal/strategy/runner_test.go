@@ -281,11 +281,12 @@ func TestCooldownConfig(t *testing.T) {
 }
 
 // W6-safe (small budget, ~$30): the three rules, numbers by hand. Limits: gas $2/day, loss $5/day.
-//   1 validity-only: a normal tx (it can lose gas on a lost race) is refused; a waiting one passes
-//   2 a waiting plan takes only its GAS from the gas budget: gas 30¢ + tip $3 = 330¢ total -> counts 30¢
-//     (the tip is paid only if it lands, out of its own profit); a normal tx with the same costs counts 330¢ > 200¢
-//   3 worst case (it lands and reverts): loss today + gas + tip <= $5. A $6 tip is refused today; after a
-//     $10 winning day (NetDayCents +1000) the same plan fits: bids grow with profit
+//
+//	1 validity-only: a normal tx (it can lose gas on a lost race) is refused; a waiting one passes
+//	2 a waiting plan takes only its GAS from the gas budget: gas 30¢ + tip $3 = 330¢ total -> counts 30¢
+//	  (the tip is paid only if it lands, out of its own profit); a normal tx with the same costs counts 330¢ > 200¢
+//	3 worst case (it lands and reverts): loss today + gas + tip <= $5. A $6 tip is refused today; after a
+//	  $10 winning day (NetDayCents +1000) the same plan fits: bids grow with profit
 func TestW6SafeBudgetRules(t *testing.T) {
 	lim := Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 200, MaxLossDayCents: 500,
 		MaxRevertsInRow: 3, ValidityOnly: true}
