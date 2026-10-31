@@ -107,3 +107,18 @@ func TestRealModulesConfig(t *testing.T) {
 		t.Fatalf("config/base_modules.json: %v %+v", err, m["m1"])
 	}
 }
+
+func TestBidWaitingShareBounds(t *testing.T) {
+	c := ModuleConfig{Enabled: true, MinNetUSD: 1, MaxSizeUSD: 1, MaxGasDayUSD: 1, BidShareBps: 300, BidCapGwei: 6, BidWaitingShareBps: 2_000}
+	if err := c.Validate("m1"); err != nil {
+		t.Fatalf("20 %% for waiting plans is allowed: %v", err)
+	}
+	c.BidWaitingShareBps = 5_001
+	if c.Validate("m1") == nil {
+		t.Fatal("above half the NET must be refused")
+	}
+	c.BidWaitingShareBps, c.BidShareBps, c.BidCapGwei = 1_000, 0, 0
+	if c.Validate("m1") == nil {
+		t.Fatal("a waiting bid without a cap must be refused")
+	}
+}

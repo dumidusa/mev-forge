@@ -2,6 +2,7 @@ package liquidation
 
 import (
 	"context"
+	"github.com/dumidu/mev-sim/internal/bid"
 	"strings"
 	"testing"
 
@@ -130,5 +131,42 @@ func TestLanePriority(t *testing.T) {
 		if got := LanePriority(c.net, c.gap); got != c.want {
 			t.Errorf("LanePriority(%d, %v) = %d, want %d", c.net, c.gap, got, c.want)
 		}
+	}
+}
+
+// BidWaiting: a waiting plan bids with its own share (same floor / cap), a normal hit keeps Bid.
+// The tip per gas is linear in the share (floor and cap not binding here): 10x the share = ~10x the tip.
+func TestWaitingBidRule(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr}
+	tipOf := func(cfg Config) uint64 {
+		m := New(cfg, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+		ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+		p, err := m.Simulate(context.Background(), ops[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Payload.(*plan).tipWei
+	}
+	normal := bid.Rule{ShareBps: 100, FloorWei: 1, CapWei: 1e15}
+	wait := normal
+	wait.ShareBps = 1_000
+	a := tipOf(Config{MinGrossUSD: 1, Bid: normal})
+	b := tipOf(Config{MinGrossUSD: 1, Bid: normal, BidWaiting: wait})
+	if a == 0 || b < 10*a || b > 10*a+10 {
+		t.Fatalf("waiting tip %d should be ~10 x %d", b, a)
+	}
+	// the normal path ignores BidWaiting
+	m := New(Config{MinGrossUSD: 1, Bid: normal, BidWaiting: wait}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	pn, err := m.Simulate(context.Background(), detectOne(t, m))
+	m0 := New(Config{MinGrossUSD: 1, Bid: normal}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	p0, err0 := m0.Simulate(context.Background(), detectOne(t, m0))
+	if err != nil || err0 != nil || pn.Payload.(*plan).tipWei != p0.Payload.(*plan).tipWei {
+		t.Fatalf("normal tip must not change: %v %v", err, err0)
 	}
 }

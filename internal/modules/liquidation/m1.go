@@ -93,6 +93,9 @@ type Config struct {
 	WaitDeadlineSec uint64
 
 	Bid bid.Rule // W5.2 priority fee; the zero Rule = no tip (bid 0)
+	// BidWaiting: the rule for waiting (validity) plans; the zero Rule = Bid. A lost validity tx costs $0, so
+	// a waiting plan can offer a bigger share than a normal tx (tune from the W6.1 bid audit)
+	BidWaiting bid.Rule
 }
 
 type M1 struct {
@@ -345,8 +348,12 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	}
 	gasCents := cents(gasUSD)
 	var tip uint64
-	if m.cfg.Bid != (bid.Rule{}) {
-		t, cost, ok := m.cfg.Bid.Tip(bestNet, m.gas.Used(len(c.hits)), c.env.NativeUSD())
+	rule := m.cfg.Bid
+	if c.watch != nil && m.cfg.BidWaiting != (bid.Rule{}) {
+		rule = m.cfg.BidWaiting
+	}
+	if rule != (bid.Rule{}) {
+		t, cost, ok := rule.Tip(bestNet, m.gas.Used(len(c.hits)), c.env.NativeUSD())
 		if !ok {
 			return strategy.Plan{}, ErrNoMargin
 		}

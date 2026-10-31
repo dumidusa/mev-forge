@@ -37,6 +37,9 @@ type ModuleConfig struct {
 	BidShareBps  uint64  `json:"bid_share_bps,omitempty"`  // share of NET-before-bid
 	BidFloorGwei float64 `json:"bid_floor_gwei,omitempty"` // per gas
 	BidCapGwei   float64 `json:"bid_cap_gwei,omitempty"`   // per gas
+	// waiting (validity) plans: their own share (same floor / cap); 0 = bid_share_bps. A lost validity tx
+	// costs $0, so this may be higher than the normal share (tune from the W6.1 bid audit)
+	BidWaitingShareBps uint64 `json:"bid_waiting_share_bps,omitempty"`
 }
 
 // hard ceilings: a config above these is a typo, not a decision (ASSUMED, raise them on purpose in code)
@@ -84,11 +87,11 @@ func (c ModuleConfig) Validate(name string) error {
 		bad("slip_bps = %d above %d (10 %%)", c.SlipBps, ceilSlipBps)
 	}
 	switch {
-	case c.BidShareBps > ceilBidBps:
-		bad("bid_share_bps = %d above %d", c.BidShareBps, ceilBidBps)
+	case c.BidShareBps > ceilBidBps || c.BidWaitingShareBps > ceilBidBps:
+		bad("bid_share_bps / bid_waiting_share_bps = %d / %d above %d", c.BidShareBps, c.BidWaitingShareBps, ceilBidBps)
 	case math.IsNaN(c.BidFloorGwei) || math.IsNaN(c.BidCapGwei) || c.BidFloorGwei < 0 || c.BidCapGwei < 0 || c.BidCapGwei > ceilBidGwei:
 		bad("bid_floor_gwei / bid_cap_gwei must be 0..%d", ceilBidGwei)
-	case (c.BidShareBps > 0 || c.BidFloorGwei > 0) && c.BidCapGwei <= 0:
+	case (c.BidShareBps > 0 || c.BidWaitingShareBps > 0 || c.BidFloorGwei > 0) && c.BidCapGwei <= 0:
 		bad("a bid needs bid_cap_gwei > 0 (no cap = no limit on the tip)")
 	case c.BidFloorGwei > c.BidCapGwei && c.BidCapGwei > 0:
 		bad("bid_floor_gwei above bid_cap_gwei")
