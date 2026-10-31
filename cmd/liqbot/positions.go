@@ -546,9 +546,11 @@ type blockLogs struct {
 
 	hash string
 	logs []eth.Log
+	set  map[string]bool // the addresses the logs of hash were fetched for (X5: a pool added later is not in it)
 
 	ahead     map[string][]eth.Log // prefetched blocks (by hash), used once
-	fetchTime time.Duration        // time spent waiting for log RPCs (OBSERVED)
+	aheadSet  map[string]bool
+	fetchTime time.Duration // time spent waiting for log RPCs (OBSERVED)
 	fetches   int
 }
 
@@ -580,7 +582,7 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 			ch <- res{h, l, err}
 		}(h)
 	}
-	b.ahead = map[string][]eth.Log{}
+	b.ahead, b.aheadSet = map[string][]eth.Log{}, addrSet(all)
 	for range hashes {
 		r := <-ch
 		if r.err == nil { // a failed one is fetched again (with retries) by of()
@@ -594,7 +596,7 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.Log, error) {
 	if l, ok := b.ahead[hash]; ok && hash != b.hash {
 		delete(b.ahead, hash)
-		b.hash, b.logs = hash, l
+		b.hash, b.logs, b.set = hash, l, b.aheadSet
 	}
 	if hash != b.hash {
 		t0 := time.Now()
@@ -620,7 +622,7 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		b.hash, b.logs = hash, logs
+		b.hash, b.logs, b.set = hash, logs, addrSet(all)
 	}
 	set := make(map[string]bool, len(want))
 	for _, w := range want {
@@ -633,6 +635,22 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 		}
 	}
 	return out, nil
+}
+
+func addrSet(as []string) map[string]bool {
+	m := make(map[string]bool, len(as))
+	for _, a := range as {
+		m[strings.ToLower(a)] = true
+	}
+	return m
+}
+
+// fetchedFor: the addresses whose logs of hash we hold (nil = that block is not the current one).
+func (b *blockLogs) fetchedFor(hash string) map[string]bool {
+	if hash != b.hash {
+		return nil
+	}
+	return b.set
 }
 
 // all returns every followed log of the block (fetched once, like of).

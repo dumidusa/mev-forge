@@ -30,6 +30,7 @@ write it in the log below, compare the next day. Never two knobs at once: you wo
 | Knob | Where | W6 value | Turn it when | Step · safe range | Effect |
 |---|---|---|---|---|---|
 | **waiting-plan bid** | `bid_waiting_share_bps` | 0 (= 300) | bid audit < 50 % beat, NET still positive | +200 bps · ≤ 3,000 | more validity races won; each win keeps a bit less |
+| **bid experiment (X2)** | `bid_waiting_levels_bps` | off | from W6 day 1, to MEASURE the win curve instead of guessing | e.g. `[100, 300, 600, 1000]`, keep fixed until each level has ≥ 30 races | each borrower gets one level (hash); `make research-bidx` = win rate + NET per level |
 | normal-tx bid | `bid_share_bps` | 300 | normal txs land late / not included | +100 bps · ≤ 1,000 | same, for normal txs (a lost normal tx can still pay gas) |
 | bid cap | `bid_cap_gwei` | 6 | the audit shows winners above 6 gwei | +2 · ≤ 20 | protects against one huge tip |
 | slippage buffer | `slip_bps` | 50 | reverts with `LowProfit` (sale worse than the quote) | +25 · ≤ 200 | fewer reverts, a few marginal plans skipped |
@@ -37,7 +38,11 @@ write it in the log below, compare the next day. Never two knobs at once: you wo
 | waiting window | `-m1-wait-near` | 0.02 | in-time-waiting is rare but real wins come from 2–4 % away | +0.01 · ≤ 0.05 | more waiting plans (more RPC) |
 | re-price cycle | `-m1-wait-every` | 150 | `RPC_ERRORS` alerts / many 429 | +50 · ≤ 300 | fewer calls, older waiting quotes |
 | CEX lead (O2) | `-cex binance` | off | always on once `make research-lanes` shows cex+ models ≥ the plain ones | on / off | Binance moves ~23 s before Chainlink in half the updates: plans are ranked by the effective gap (on-chain gap + Binance move) |
+| local DEX quotes (X5) | `-local-dex` | off | the W5.7 report shows quote timeouts / 429s, and `liqbot clmm-check --follow 10m` says ✅ on your RPC | on / off | V3 + Slipstream sale quotes from a pool book kept exact from the block's logs (~10 µs, 0 RPC calls); the quoter contracts answer only the rest. Report line `local dex (X5)`: local vs RPC count |
+| pending sale quotes (X9) | `-spec-dex` (+ `-local-dex`, Flashblocks on) | off | `-local-dex` runs clean and LowProfit reverts show up in crash waves | on / off | sales are quoted after the pending block's swaps (the tx lands after them); report line `spec dex (X9)` |
+| hedged reads (X8) | `-hedge-ms` (+ `RPC2_URL`) | 0 (off) | seen → decided p95 > 1 s, or `NETWORK` / timeout lines, while RPC2 is set | 300 → 200 ms · ≥ 150 | a hot read slower than this also goes to RPC2, first answer wins. Costs extra RPC2 calls: see `hedged` / `hedge_wins` in the metrics |
 | lane ranking (X4) | `-m1-lane-model` | closeness | `make research-lanes` shows first-passage gives more NET of hits at k = your lanes | closeness / first-passage | which waiting plans get the lanes: NET × P(reach the trigger in 20 s) from each feed's volatility |
+| waiting batches (X6) | `-m1-wait-batch` | off | the lane log shows several waiting plans of ONE market queued for the same round | on / off | one parked tx carries every position of a market that fires on the same answer: more positions per lane, less gas per liquidation; minProfit = the first borrower alone (never reverts on a partial fire). Members dropped by a fallback wait for the next re-price |
 | lanes | `-lane-keys` (+ `setBot` by the owner) | 1 | lane log shows good plans queued while a lane is busy, and the audit is fine | +1 wallet · ≤ 16 | more plans waiting at once (each wallet needs ~$5 gas) |
 | size cap | `max_size_usd` | 2,000 | **only W6.4:** 14 clean days in a row (`liqbot pnl` says so) | ×2.5 · ≤ 5,000 (code ceiling) | bigger wins, bigger possible loss |
 | gas / loss per day | `max_gas_day_usd` / `max_loss_day_usd` | 2 / 5 | only with the size cap (W6.4) | ×2 · ≤ 20 / 50 | room for more txs |

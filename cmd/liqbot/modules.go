@@ -90,6 +90,23 @@ func (x m1Quoter) Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*u
 	return out, nil
 }
 
+var _ liquidation.RouteQuoter = m1Quoter{} // X6: compile-time check
+
+// SellOn (X6) quotes amounts on ONE route (a waiting batch's guaranteed first-only profit).
+func (x m1Quoter) SellOn(ctx context.Context, route dexquote.Route, amounts []*uint256.Int, blockHash string) ([]*uint256.Int, error) {
+	best, err := x.q.BestOut(ctx, []dexquote.Route{route}, amounts, blockHash)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*uint256.Int, len(amounts))
+	for i := range best {
+		if i < len(out) {
+			out[i] = best[i].Out
+		}
+	}
+	return out, nil
+}
+
 // m1Gas: gasUsed (winners' median when observed, else the flag: ASSUMED) + perLiq for every extra
 // borrower of a batch (ASSUMED until a fork measures it, W5.1e) x base fee + the L1 data fee from the
 // OP Stack GasPriceOracle - the same model as the NET worker (detect_out.go).

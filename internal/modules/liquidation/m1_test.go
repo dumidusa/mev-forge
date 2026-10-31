@@ -278,6 +278,30 @@ func TestThroughRunner(t *testing.T) {
 	}
 }
 
+// X10b: M1 knows the cap. The 18,000 USDC position above (refused whole under a $10k cap) is now sized to the
+// largest share that fits: 10000 x $10,000 / $18,000 = 5555 bps (floored) -> $9,999 repaid, under the cap,
+// and more than the 50 % grid size ($9,000).
+func TestSizeToTheCap(t *testing.T) {
+	r := strategy.NewRunner(nil, nil, nil)
+	_ = r.Add(New(Config{MaxSizeCents: 1_000_000}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{}),
+		strategy.Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 1_000_000, MaxGasDayCents: 10_000})
+	d := r.Handle(context.Background(), strategy.Event{Payload: batch(t)})
+	if len(d) != 1 || d[0].Action != "dry-run" {
+		t.Fatalf("a cap-sized plan must pass the Runner: %+v", d)
+	}
+	pl := d[0].Plan.Payload.(*plan)
+	if pl.sizeBps != 5555 || d[0].Plan.SizeCents > 1_000_000 || d[0].Plan.SizeCents < 999_000 {
+		t.Fatalf("size %d bps, %d¢", pl.sizeBps, d[0].Plan.SizeCents)
+	}
+	// a cap above the full size changes nothing: 100 %
+	m := New(Config{MaxSizeCents: 5_000_000}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	r2 := strategy.NewRunner(nil, nil, nil)
+	_ = r2.Add(m, strategy.Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 5_000_000, MaxGasDayCents: 10_000})
+	if d := r2.Handle(context.Background(), strategy.Event{Payload: batch(t)}); len(d) != 1 || d[0].Plan.Payload.(*plan).sizeBps != 10000 {
+		t.Fatalf("under a big cap the full size: %+v", d)
+	}
+}
+
 // two borrowers of the same market (the same hand-set position twice) and one of another market
 func twoMarkets(t *testing.T) *Batch {
 	h1 := hit(t)

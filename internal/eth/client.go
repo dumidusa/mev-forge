@@ -44,6 +44,32 @@ func IsThrottle(err error) bool {
 	return false
 }
 
+// IsNodeLag reports a node-side failure that another endpoint may not have (X14): the node has not synced the
+// block yet, pruned its state, or failed internally. A revert, bad params or a log-range limit are NOT: they
+// would fail the same way anywhere.
+func IsNodeLag(err error) bool {
+	var re *RPCError
+	if !errors.As(err, &re) || IsThrottle(err) {
+		return false
+	}
+	m := strings.ToLower(re.Message)
+	for _, k := range []string{"revert", "invalid", "insufficient", "nonce", "already known", "underpriced", "gas"} {
+		if strings.Contains(m, k) {
+			return false
+		}
+	}
+	if re.Code == -32603 { // JSON-RPC internal error
+		return true
+	}
+	for _, k := range []string{"header not found", "unknown block", "block not found", "missing trie node",
+		"not available", "unavailable", "timeout", "timed out", "syncing", "internal error"} {
+		if strings.Contains(m, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsLogLimit reports whether err is a provider "range/result too large" error.
 // Providers word this differently; we match the common forms. Throttling is
 // never a log limit (splitting the range would not help).
@@ -75,6 +101,8 @@ type Client struct {
 	MaxThrottleWait    time.Duration
 	BaseThrottleWait   time.Duration
 	OnThrottle         func(method string, wait time.Duration)
+	// HedgeAfter (X8): a read with no answer after this is also sent to Fallback[0]; 0 = off
+	HedgeAfter time.Duration
 
 	id      atomic.Uint64
 	limiter *limiter
@@ -86,6 +114,7 @@ type Client struct {
 type ClientStats struct {
 	Requests, Throttled, Retried atomic.Int64
 	Fallbacks                    atomic.Int64 // calls moved to a fallback URL
+	Hedged, HedgeWins            atomic.Int64 // X8: reads also sent to the fallback / won by it
 }
 
 func NewClient(url string) *Client {
@@ -186,11 +215,75 @@ type response struct {
 //   - 429 / capacity errors: wait and retry (up to MaxThrottleRetries), pausing all workers
 //   - transport errors and 5xx: retry with backoff (up to MaxRetries)
 //   - other node errors (RPCError): returned at once, so the caller can react
+//   - X8: with HedgeAfter > 0 and a Fallback, a READ that has no answer after HedgeAfter is sent to the
+//     fallback too; the first good answer wins, the other is cancelled (never a send: see hedgeable)
 func (c *Client) Call(ctx context.Context, method string, params []any, out any) error {
 	body, _ := json.Marshal(request{"2.0", c.id.Add(1), method, params})
+	urls := append([]string{c.URL}, c.Fallback...)
+	if c.HedgeAfter > 0 && len(urls) > 1 && hedgeable[method] {
+		raw, err := c.hedged(ctx, method, body, urls)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	}
+	return c.callURLs(ctx, method, body, urls, out)
+}
+
+// hedgeable: reads only (sending twice is never hedged; a nonce read is a read).
+var hedgeable = map[string]bool{"eth_call": true, "eth_getLogs": true, "eth_getBlockByHash": true,
+	"eth_getBlockByNumber": true, "eth_blockNumber": true, "eth_getStorageAt": true, "eth_getBalance": true,
+	"eth_getCode": true, "eth_getBlockReceipts": true, "eth_getTransactionReceipt": true, "eth_chainId": true}
+
+func (c *Client) hedged(ctx context.Context, method string, body []byte, urls []string) (json.RawMessage, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type res struct {
+		raw   json.RawMessage
+		err   error
+		hedge bool
+	}
+	ch := make(chan res, 2)
+	run := func(us []string, hedge bool) {
+		var r json.RawMessage
+		err := c.callURLs(ctx, method, body, us, &r)
+		ch <- res{r, err, hedge}
+	}
+	go run(urls, false)
+	t := time.NewTimer(c.HedgeAfter)
+	defer t.Stop()
+	pending, started := 1, false
+	var firstErr error
+	for {
+		select {
+		case <-t.C:
+			if !started {
+				started = true
+				pending++
+				c.Stats.Hedged.Add(1)
+				go run(urls[1:], true)
+			}
+		case r := <-ch:
+			pending--
+			if r.err == nil {
+				if r.hedge {
+					c.Stats.HedgeWins.Add(1)
+				}
+				return r.raw, nil
+			}
+			if firstErr == nil {
+				firstErr = r.err
+			}
+			if !started || pending == 0 { // the primary path (with its own fallback) failed first, or both failed
+				return nil, firstErr
+			}
+		}
+	}
+}
+
+func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls []string, out any) error {
 	var lastErr error
 	transport, throttles := 0, 0
-	urls := append([]string{c.URL}, c.Fallback...)
 	u := 0                // index into urls for this call
 	next := func() bool { // move this call to the next URL, if any is left
 		if u+1 >= len(urls) {
@@ -267,6 +360,10 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 				if e := retryThrottle(r.Error, ""); e != nil {
 					return e
 				}
+				continue
+			}
+			if IsNodeLag(r.Error) && next() { // X14: a lagging / broken node -> the next endpoint at once
+				lastErr = r.Error
 				continue
 			}
 			return r.Error

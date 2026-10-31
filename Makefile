@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx
 
 test:
 	go test ./... -count=1
@@ -63,6 +63,12 @@ research-cex:
 # X4: closeness vs first-passage lane ranking on the newest detect run (offline)
 research-lanes:
 	./tools/research_all.sh lanes
+# X7: 30-day $ with confidence intervals (day-block bootstrap, offline, Stage 1 files on disk)
+research-ci:
+	./tools/research_all.sh ci
+# X2: win rate per bid level of the randomized bid experiment (offline)
+research-bidx:
+	./tools/research_all.sh bidx
 
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:
@@ -75,3 +81,12 @@ research-races:
 # rerun only the parts that failed on 2026-10-22: M4 + I1 on Ethereum, M5 CEX-DEX (one log in results/_runs/)
 research-retry:
 	./tools/research_all.sh retry
+
+# X13: every Go fuzz target for FUZZTIME (default 30s) each; seeds also run in plain `go test`
+FUZZTIME ?= 30s
+fuzz:
+	go test -run '^$$' -fuzz FuzzSharesMath   -fuzztime $(FUZZTIME) ./internal/protocols/morpho
+	go test -run '^$$' -fuzz FuzzHealthAndLiq -fuzztime $(FUZZTIME) ./internal/protocols/morpho
+	go test -run '^$$' -fuzz FuzzTriggerEdge  -fuzztime $(FUZZTIME) ./internal/validity
+	go test -run '^$$' -fuzz FuzzTip          -fuzztime $(FUZZTIME) ./internal/bid
+	go test -run '^$$' -fuzz FuzzRead         -fuzztime $(FUZZTIME) ./internal/pnl
