@@ -148,6 +148,17 @@ M4  ─────────────────────────�
 - [ ] W6.1c **lanes go to the best waiting plans** — 🟡 code ✅ 2026-10-31: before, lanes were first-come and an expired plan was re-parked on the same lane, so with 1–2 W6 lanes the first plan (maybe $2, far from its trigger) could hold the lane for 6 min while a $300 plan next to its trigger waited. Now: `Cond.Priority` = NET × closeness (`LanePriority`: 0.5 % away counts half, 2 % a fifth, ASSUMED until O2), plans refused for lack of a lane are queued (≤ 64, lowest out), `Refill` gives each free lane to the best candidate (expired re-parks compete with the queue) after the same storage checks; a plan leaves the queue at its contract deadline
 - [ ] W6.1b **per-position revert cooldown** (O5, docs/OSS_SCAN.md) — 🟡 code ✅ 2026-10-31: a reverted position is skipped 10 min (doubles, max 6 h, `cooldown_after_revert_sec`), landed clears it, a lost validity tx does not cool; M1 leaves only that borrower out of a batch; checked before Simulate (no quotes spent)
 - [ ] W6.4 raise caps only after 2+ clean weeks
+- [ ] W6.5 **small-budget start + scale from profit** (Dumidu 2026-10-31: upfront money max ~$30–50; server = GitHub
+      Student Pack credit). Start: 1 lane wallet with ~$5 ETH, `validity_only: true` (a lost race costs $0), gas
+      $2/day, loss $5/day, size $2k. Scale ONLY from profit, never new money:
+      ```text
+       profit so far   ──►  what may go up (one step at a time, W6.4: after 14 clean days)
+       ≥ $20           ──►  2nd lane wallet (+$5 gas from profit)
+       ≥ $50           ──►  max_size_usd 2,000 → 5,000 (code ceiling) · gas/day $2 → $5
+       ≥ $200          ──►  normal txs too (validity_only false) · loss/day $5 → $20 · lanes 3–4
+       ≥ $500/month    ──►  HyperEVM (chain #2) on the same budget rules
+      ```
+      the Runner already lets bids grow with the day's profit (worst case = loss today + gas + tip ≤ loss/day)
 
 ## HyperEVM — chain #2, right after Week 6 ⬜   (diversify early: one chain is the biggest risk)
 - [ ] S1 HyperEVM: same adapters, new config → dry-run 1 week → live tiny $

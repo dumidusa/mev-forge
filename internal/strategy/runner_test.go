@@ -279,3 +279,42 @@ func TestCooldownConfig(t *testing.T) {
 		}
 	}
 }
+
+// W6-safe (small budget, ~$30): the three rules, numbers by hand. Limits: gas $2/day, loss $5/day.
+//   1 validity-only: a normal tx (it can lose gas on a lost race) is refused; a waiting one passes
+//   2 a waiting plan takes only its GAS from the gas budget: gas 30¢ + tip $3 = 330¢ total -> counts 30¢
+//     (the tip is paid only if it lands, out of its own profit); a normal tx with the same costs counts 330¢ > 200¢
+//   3 worst case (it lands and reverts): loss today + gas + tip <= $5. A $6 tip is refused today; after a
+//     $10 winning day (NetDayCents +1000) the same plan fits: bids grow with profit
+func TestW6SafeBudgetRules(t *testing.T) {
+	lim := Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 200, MaxLossDayCents: 500,
+		MaxRevertsInRow: 3, ValidityOnly: true}
+	r := NewRunner(nil, nil, nil)
+	m := &module{lim: lim}
+	wait := Plan{NetCents: 5_000, SizeCents: 100_000, GasCostCents: 330, TipCents: 300, Waiting: true}
+	normal := wait
+	normal.Waiting = false
+	if why := r.check(m, normal); why == "" || why[:13] != "validity-only" {
+		t.Fatalf("rule 1: a normal tx must be refused, got %q", why)
+	}
+	if why := r.check(m, wait); why != "" {
+		t.Fatalf("rule 2: a waiting plan counts only 30¢ gas: %q", why)
+	}
+	m.lim.ValidityOnly = false
+	if why := r.check(m, normal); why == "" {
+		t.Fatal("rule 2: a normal tx counts gas + tip = 330¢ > 200¢")
+	}
+	big := wait
+	big.GasCostCents, big.TipCents = 630, 600
+	if why := r.check(m, big); why == "" {
+		t.Fatal("rule 3: 0 + 630¢ worst case > 500¢")
+	}
+	m.st.NetDayCents = 1_000 // a $10 winning day
+	if why := r.check(m, big); why != "" {
+		t.Fatalf("rule 3: after a winning day the bid fits: %q", why)
+	}
+	m.st.NetDayCents = -300 // a $3 losing day: only 200¢ of room left
+	if why := r.check(m, wait); why == "" {
+		t.Fatal("rule 3: 300¢ lost + 330¢ worst case > 500¢")
+	}
+}

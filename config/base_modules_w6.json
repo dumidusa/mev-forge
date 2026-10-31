@@ -13,6 +13,7 @@
     "bid_share_bps": 300,
     "bid_floor_gwei": 0.02,
     "bid_waiting_share_bps": 1000,
-    "bid_cap_gwei": 20
+    "bid_cap_gwei": 20,
+    "validity_only": true
   }
 }

@@ -40,6 +40,7 @@ type ModuleConfig struct {
 	// waiting (validity) plans: their own share (same floor / cap); 0 = bid_share_bps. A lost validity tx
 	// costs $0, so this may be higher than the normal share (tune from the W6.1 bid audit)
 	BidWaitingShareBps uint64 `json:"bid_waiting_share_bps,omitempty"`
+	ValidityOnly       bool   `json:"validity_only,omitempty"` // W6: only waiting (validity) txs go out
 	// X2 experiment: waiting plans bid one of these shares, fixed per borrower (hash); 2..8 levels, [] = off.
 	// Do not change the list during an experiment: the analysis maps borrowers to levels by position in it
 	BidWaitingLevelsBps []uint64 `json:"bid_waiting_levels_bps,omitempty"`
@@ -130,6 +131,7 @@ func (c ModuleConfig) Limits() Limits {
 	}
 	return Limits{Enabled: c.Enabled, Live: c.Live, MinNetCents: cents(c.MinNetUSD), MaxSizeCents: cents(c.MaxSizeUSD),
 		MaxGasDayCents: cents(c.MaxGasDayUSD), MaxLossDayCents: cents(c.MaxLossDayUSD), MaxRevertsInRow: c.MaxReverts,
+		ValidityOnly:        c.ValidityOnly,
 		CooldownAfterRevert: time.Duration(cool) * time.Second}
 }
 
