@@ -60,17 +60,22 @@ def pos_of_plan(key):
     return f"{p[1][:10]}:{p[2]}".lower() if len(p) >= 4 else ""
 
 
+MODELS = ("closeness", "first-passage", "cex+closeness", "cex+first-passage")
+
+
 def evaluate(plans, liq_blocks, ks, window, t):
-    """plans: {block: [(pos, net, gap, sigma)]}; liq_blocks: {pos: [blocks]} -> {(model, k): [hits, net_hit, picks]}.
-    Pure: tested."""
+    """plans: {block: [(pos, net, gap, sigma, eff_gap)]} (eff_gap = gap + Binance move, O2; = gap when unknown);
+    liq_blocks: {pos: [blocks]} -> {(model, k): [hits, net_hit, picks]}. Pure: tested."""
     out = defaultdict(lambda: [0, 0, 0])
+    fns = {"closeness": lambda x: closeness(x[1], x[2]), "first-passage": lambda x: first_passage(x[1], x[2], x[3], t),
+           "cex+closeness": lambda x: closeness(x[1], x[4]), "cex+first-passage": lambda x: first_passage(x[1], x[4], x[3], t)}
     for b, ps in plans.items():
         if len(ps) < 2:
             continue
-        for model, f in (("closeness", lambda x: closeness(x[1], x[2])), ("first-passage", lambda x: first_passage(x[1], x[2], x[3], t))):
+        for model, f in fns.items():
             ranked = sorted(ps, key=lambda x: (-f(x), x[0]))
             for k in ks:
-                for pos, net, _, _ in ranked[:k]:
+                for pos, net, *_ in ranked[:k]:
                     hit = any(b < lb <= b + window for lb in liq_blocks.get(pos, ()))
                     o = out[(model, k)]
                     o[0] += hit
@@ -115,19 +120,22 @@ def main():
         for r in csv.DictReader(fh):
             n = net.get(r["key"], 0)
             if n > 0:
-                plans[int(r["block"])].append((pos_of_plan(r["key"]), n, float(r["gap"] or 0), float(r["sigma"] or 0)))
+                gap = float(r["gap"] or 0)
+                eff = float(r.get("eff_gap") or gap)  # older files: no CEX columns -> eff = gap
+                plans[int(r["block"])].append((pos_of_plan(r["key"]), n, gap, float(r["sigma"] or 0), eff))
     ks = [int(x) for x in a.k.split(",")]
     res = evaluate(plans, liq_blocks, ks, a.window, a.t)
     with_sigma = sum(1 for ps in plans.values() for x in ps if x[3] > 0)
     total = sum(len(ps) for ps in plans.values())
     say(f"X4 LANE CHECK - {a.waits}: {total} priced waiting plans in {len(plans)} blocks "
         f"({with_sigma} with a volatility estimate) · hit = liquidated within {a.window} blocks")
-    say("model           lanes   picks   hits   hit %     NET of hits (ESTIMATED)")
+    say("model               lanes   picks   hits   hit %     NET of hits (ESTIMATED)")
     for k in ks:
-        for model in ("closeness", "first-passage"):
+        for model in MODELS:
             h, nh, p = res.get((model, k), [0, 0, 0])
-            say(f"{model:15s} {k:5d}  {p:6d} {h:6d}  {100 * h / p if p else 0:5.1f} %   ${nh / 100:,.0f}")
-    say("\nREAD  first-passage higher NET of hits at k = your lane count -> run W6 with -m1-lane-model first-passage")
+            say(f"{model:19s} {k:5d}  {p:6d} {h:6d}  {100 * h / p if p else 0:5.1f} %   ${nh / 100:,.0f}")
+    say("\nREAD  the model with the most NET of hits at k = your lane count wins: first-passage -> -m1-lane-model first-passage;")
+    say("      cex+ models need a run with -cex binance (else they equal the plain ones) -> keep -cex binance on")
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "report.txt"), "w") as fh:
         fh.write("\n".join(OUT) + "\n")

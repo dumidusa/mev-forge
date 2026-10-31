@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/dumidu/mev-sim/internal/cexfeed"
 	"math"
 	"sort"
 	"strconv"
@@ -122,6 +123,8 @@ func (d *detector) anticipate(tip chain.Header) {
 		f    *oracle.Feed
 		base uint64
 		gap  float64 // share the price must still fall (float estimate; smaller = closer)
+		move float64 // O2: Binance move since the feed's last answer (0 = unknown / off)
+		eff  float64 // effective gap = gap + move (the ranking key; = gap without -cex)
 	}
 	var pres []pre
 	for id, m := range d.ms.S.Markets {
@@ -172,13 +175,20 @@ func (d *detector) anticipate(tip chain.Header) {
 				w.skipped["dust"]++
 				continue
 			}
-			pres = append(pres, pre{k: k, p: p, o: o, f: f, base: base, gap: 1 - borrowed/maxBorrow})
+			gap := 1 - borrowed/maxBorrow
+			move := 0.0
+			if d.cex != nil {
+				if m, ok := d.cex.Move(cexfeed.SymbolFor(f.Desc), int64(f.UpdatedAt)); ok {
+					move = m
+				}
+			}
+			pres = append(pres, pre{k: k, p: p, o: o, f: f, base: base, gap: gap, move: move, eff: effGap(gap, move)})
 		}
 	}
 	if len(pres) == 0 {
 		return
 	}
-	sort.Slice(pres, func(i, j int) bool { return pres[i].gap < pres[j].gap })
+	sort.Slice(pres, func(i, j int) bool { return pres[i].eff < pres[j].eff })
 	if len(pres) > w.max {
 		w.skipped["over the per-block cap"] += len(pres) - w.max
 		pres = pres[:w.max]
@@ -186,6 +196,8 @@ func (d *detector) anticipate(tip chain.Header) {
 	type cand struct {
 		hit   liq.MorphoHit
 		watch liquidation.Watch
+		move  float64
+		gap   float64 // the on-chain gap (watch.Gap holds the effective one used for the lanes)
 	}
 	var cs []cand
 	accrued := map[morpho.ID]morpho.Market{}
@@ -210,7 +222,7 @@ func (d *detector) anticipate(tip chain.Header) {
 		}
 		sigma, _ := x.f.Vol.Sigma() // X4: 0 until the feed had 5 live updates
 		cs = append(cs, cand{hit: h, watch: liquidation.Watch{Aggregator: x.f.Aggregator.String(), TxSlotBase: x.base,
-			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.gap, Sigma: sigma}})
+			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.eff, Sigma: sigma}, move: x.move, gap: x.gap})
 	}
 	if len(cs) == 0 {
 		return
@@ -219,7 +231,8 @@ func (d *detector) anticipate(tip chain.Header) {
 	for _, c := range cs {
 		// X4 offline check: every handed waiting plan with its gap + volatility (tools/lane_eval.py)
 		d.out.Row("waits", fmt.Sprint(tip.Number), fmt.Sprintf("v:%s:%s:r%d", c.hit.Key.Market.String(), c.hit.Key.User.String(), c.watch.NextRound),
-			strconv.FormatFloat(c.watch.Gap, 'g', 6, 64), strconv.FormatFloat(c.watch.Sigma, 'g', 6, 64))
+			strconv.FormatFloat(c.gap, 'g', 6, 64), strconv.FormatFloat(c.watch.Sigma, 'g', 6, 64),
+			strconv.FormatFloat(c.move, 'g', 6, 64), strconv.FormatFloat(c.watch.Gap, 'g', 6, 64))
 		ev.Hits = append(ev.Hits, c.hit)
 		ev.Watches = append(ev.Watches, c.watch)
 		w.sent[c.hit.Key] = waitSent{round: c.watch.NextRound, block: tip.Number}
@@ -228,6 +241,29 @@ func (d *detector) anticipate(tip chain.Header) {
 	ev.Env = d.snapshot(ev.Hits)
 	w.handed += len(cs)
 	d.mod.submit(strategy.Event{Chain: d.cfg.Chain, Kind: strategy.OracleUpdate, Block: tip.Number, Seen: tip.SeenAt, Payload: ev})
+}
+
+// effGap (O2): the on-chain gap corrected by what Binance already did since the feed's last answer: a base
+// feed liquidates when the price FALLS, so a Binance fall (move < 0) brings the next Chainlink answer closer.
+// Never below 0 (= "the next answer probably crosses"). Pure: tested.
+func effGap(gap, move float64) float64 {
+	return max(gap+move, 0)
+}
+
+// cexSymbols: the Binance symbols of every event feed we follow (unique, sorted). Pure given the state.
+func cexSymbols(s *oracle.State) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, fs := range s.ByAgg {
+		for _, f := range fs {
+			if sym := cexfeed.SymbolFor(f.Desc); sym != "" && f.Mode == oracle.FeedEvent && !seen[sym] {
+				seen[sym] = true
+				out = append(out, sym)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (w *waitState) summary() string {

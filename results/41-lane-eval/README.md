@@ -22,4 +22,9 @@ make research-lanes                           # offline: hits@k and NET of hits 
 **TRUST:** hits OBSERVED (real liquidations within 10 blocks) · NET ESTIMATED (dry-run plans) · a hit = our parked
 tx would have been in that race; who wins it is the fee (X1/X2).
 
+**O2 step 2 (opt-cex-lanes):** with `-cex binance` detect streams public Binance bookTicker prices and ranks the
+waiting candidates (exact trigger search + lanes) by the **effective gap** = on-chain gap + Binance move since the
+feed's last answer (`waits.csv` columns `cex_move`, `eff_gap`). `make research-lanes` then also scores
+`cex+closeness` and `cex+first-passage`.
+
 **RESULT:** ⏳ needs a detect run with this version (W5.7 dry-run week).

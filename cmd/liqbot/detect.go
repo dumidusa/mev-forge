@@ -20,6 +20,7 @@ import (
 
 	"github.com/dumidu/mev-sim/internal/aavesync"
 	"github.com/dumidu/mev-sim/internal/bid"
+	"github.com/dumidu/mev-sim/internal/cexfeed"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/dexquote"
@@ -84,6 +85,7 @@ func cmdDetect(args []string) int {
 	m1Slip := fs.Uint64("m1-slip-bps", 50, "M1: minProfit = expected profit - this share of the sale (ASSUMED)")
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
+	cexMode := fs.String("cex", "", "O2: 'binance' = stream public Binance prices and rank waiting plans by the EFFECTIVE gap (on-chain gap + Binance move since the feed's last answer); '' = off")
 	laneModel := fs.String("m1-lane-model", "closeness", "X4: rank waiting plans for the lanes by 'closeness' (NET x closeness, ASSUMED weights) or 'first-passage' (NET x P(reach the trigger in 20 s) from the feed's volatility)")
 	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
@@ -352,7 +354,7 @@ func cmdDetect(args []string) int {
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
 		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
 		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
-		"waits":        {"block", "key", "gap", "sigma"},
+		"waits":        {"block", "key", "gap", "sigma", "cex_move", "eff_gap"},
 	})
 	if err != nil {
 		return fail("output", err)
@@ -541,6 +543,16 @@ func cmdDetect(args []string) int {
 		go d.wait.findSlots(ctx, rpc, aggs)
 		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",
 			100**m1Near, len(aggs))
+		switch *cexMode {
+		case "":
+		case "binance":
+			syms := cexSymbols(osy.S)
+			d.cex = &cexfeed.Feed{Symbols: syms, Logf: logf}
+			go d.cex.Run(ctx)
+			fmt.Printf("cex       O2 ON: %d Binance symbols (public bookTicker); waiting plans ranked by the effective gap\n", len(syms))
+		default:
+			return fail("-cex", fmt.Errorf("%q: use binance or leave empty", *cexMode))
+		}
 	}
 
 	mo.serve(ctx, *metricsAddr, logf)
@@ -975,6 +987,7 @@ type aaveClass struct {
 }
 
 type detector struct {
+	cex                *cexfeed.Feed // O2: Binance mid prices (nil = off)
 	cfg                *chainconf.Config
 	rpc, hot           *eth.Client
 	mc                 string
