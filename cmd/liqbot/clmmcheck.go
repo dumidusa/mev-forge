@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,6 +38,7 @@ type ckToken struct {
 	name string
 	a    dexquote.Addr
 	sym  string
+	dec  int
 }
 
 type ckPool struct {
@@ -79,6 +81,7 @@ func cmdClmmCheck(args []string) int {
 	outDir := fs.String("out-dir", "results/43-local-dex", "where the CSV goes")
 	follow := fs.Duration("follow", 0, "X5 step 2: then follow new blocks this long, keeping the pools exact from their logs")
 	driftEvery := fs.Int("drift-every", 30, "with --follow: every N blocks compare the book with a fresh load + the quoter")
+	split := fs.Bool("split", false, "X10: also measure selling across every pool of a pair (greedy split) vs the best single pool")
 	logsURL := fs.String("logs-rpc", "", "with --follow: RPC for eth_getLogs (default --rpc; mainnet.base.org limits getLogs, try https://base-rpc.publicnode.com)")
 	_ = fs.Parse(args)
 
@@ -126,7 +129,8 @@ func cmdClmmCheck(args []string) int {
 	// 1. token symbols (also proves each address is a token)
 	var calls []multicall.Call
 	for _, t := range toks {
-		calls = append(calls, multicall.Call{Target: t.a.String(), Data: sel4("symbol()")})
+		calls = append(calls, multicall.Call{Target: t.a.String(), Data: sel4("symbol()")},
+			multicall.Call{Target: t.a.String(), Data: sel4("decimals()")})
 	}
 	res, err := multicall.Do(ctx, rpc, mc, calls, blk)
 	if err != nil {
@@ -134,7 +138,10 @@ func cmdClmmCheck(args []string) int {
 		return 1
 	}
 	for i := range toks {
-		toks[i].sym = abiString(res[i])
+		toks[i].sym = abiString(res[2*i])
+		if d := res[2*i+1]; d.OK && len(d.Data) >= 32 {
+			toks[i].dec = int(new(uint256.Int).SetBytes32(d.Data[:32]).Uint64())
+		}
 		if toks[i].sym == "" {
 			fmt.Fprintf(os.Stderr, "clmm-check: %s (%s) has no symbol(): not a token?\n", toks[i].name, toks[i].a)
 			return 1
@@ -245,6 +252,9 @@ func cmdClmmCheck(args []string) int {
 	if all.diff > 0 {
 		fmt.Println("verdict: ❌ local maths differs from the pool — do NOT use local quotes")
 		return 1
+	}
+	if *split {
+		splitCheck(live, moves)
 	}
 	if *follow > 0 {
 		lrpc := rpc
@@ -631,4 +641,87 @@ func pathRoutes(live []*ckPool, max int) []ckRoute {
 		}
 	}
 	return out
+}
+
+// splitCheck (X10 step 1): for every pair with >= 2 loaded pools, both directions, sizes from the deepest pool:
+// best single pool vs clmm.BestSplit over all of them (exact outputs, same block). OBSERVED gain in bps.
+func splitCheck(live []*ckPool, moves []float64) {
+	type pair struct{ a, b dexquote.Addr }
+	groups := map[pair][]*ckPool{}
+	var order []pair
+	for _, p := range live {
+		k := pair{p.t0.a, p.t1.a}
+		if groups[k] == nil {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], p)
+	}
+	fmt.Printf("\nsplit (X10, OBSERVED, exact local quotes at the same block): best single pool vs greedy split over the pair's pools\n")
+	fmt.Printf("%-16s %-11s %7s %5s %12s %10s %15s %s\n", "pair", "side", "move", "used", "single out", "gain bps", "gain (out tok)", "split ms")
+	var gains []float64
+	refused := 0
+	for _, k := range order {
+		ps := groups[k]
+		if len(ps) < 2 {
+			continue
+		}
+		deep := ps[0]
+		for _, p := range ps {
+			if p.snap.Liquidity.Gt(&deep.snap.Liquidity) {
+				deep = p
+			}
+		}
+		for _, z := range []bool{true, false} {
+			legs := make([]clmm.Leg, len(ps))
+			for i, p := range ps {
+				legs[i] = clmm.Leg{Pool: p.snap, ZeroForOne: z}
+			}
+			outTok, dir := deep.t1, "sell "+deep.t0.sym
+			if !z {
+				outTok, dir = deep.t0, "sell "+deep.t1.sym
+			}
+			for _, m := range moves {
+				amt := sizeFor(deep.snap, z, m)
+				if amt == nil || amt.IsZero() {
+					continue
+				}
+				if _, alone := clmm.BestSingle([]clmm.Leg{{Pool: deep.snap, ZeroForOne: z}}, amt); alone == nil {
+					refused++ // the deepest pool alone leaves its loaded ticks: "single" would be a shallow pool (no fair baseline)
+					continue
+				}
+				_, single := clmm.BestSingle(legs, amt)
+				t0 := time.Now()
+				sp, err := clmm.BestSplit(legs, amt, 64)
+				ms := float64(time.Since(t0).Microseconds()) / 1000
+				if single == nil || err != nil {
+					continue
+				}
+				g := new(uint256.Int).Sub(sp.Out, single)
+				if sp.Out.Lt(single) {
+					g.SetUint64(0)
+				}
+				gf, _ := new(big.Float).SetInt(g.ToBig()).Float64()
+				sf, _ := new(big.Float).SetInt(single.ToBig()).Float64()
+				bps := gf / sf * 1e4
+				gains = append(gains, bps)
+				used := 0
+				for _, in := range sp.In {
+					if !in.IsZero() {
+						used++
+					}
+				}
+				fmt.Printf("%-16s %-11s %7g %2d/%-2d %12.4g %10.2f %10.4g %s %.2f\n", deep.t0.sym+"/"+deep.t1.sym, dir, m,
+					used, len(ps), sf/math.Pow10(outTok.dec), bps, gf/math.Pow10(outTok.dec), outTok.sym, ms)
+			}
+		}
+	}
+	if len(gains) == 0 {
+		fmt.Println("split: no pair with 2+ pools")
+		return
+	}
+	sort.Float64s(gains)
+	q := func(p float64) float64 { return gains[min(len(gains)-1, int(p*float64(len(gains))))] }
+	fmt.Printf("split gain over the best single pool: %d cases · p10 %.2f · median %.2f · p90 %.2f · max %.2f bps (OBSERVED; before the gas of extra legs)\n",
+		len(gains), q(0.1), q(0.5), q(0.9), gains[len(gains)-1])
+	fmt.Printf("split: %d cases skipped (the deepest pool alone refused the size: widen --span)\n", refused)
 }
