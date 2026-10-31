@@ -26,3 +26,6 @@ a world-readable raw key, and never prints the key (only the address).
 - never paste a private key or password in chat, git, logs or config files
 - owner != bot (the contract constructor refuses it)
 - rotate the bot key if the server is ever suspected: deploy a new Liquidator with the new BOT (immutable)
+- gas tip: the **owner keeps at least 1 unit** (1 wei-sized amount) of every profit token (USDC, WETH, …). A payout
+  to an owner balance of exactly 0 writes a new storage slot (~22k gas); to a non-zero balance ~5k. Lower gas per
+  liquidation = a higher tip per gas for the same profit in the validity-tx fee auction (QA_W5.md G9)
