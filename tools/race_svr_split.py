@@ -10,6 +10,8 @@ ours, even if our plan looked early. This reads each in-time / late race's winni
   PUBLIC  the price was public before -> our race
 
 Output: count + our estimated NET per (race, SVR/PUBLIC) -> results/10-detect-live/<run>_race_split.txt
+        + BID AUDIT (W6.1 / QA G4): for the PUBLIC in-time races, the winner's priority fee per gas
+          (effectiveGasPrice - block base fee, OBSERVED) vs our dry-run tip (our_tip_wei): would our bid have won?
 Run:    python3 tools/race_svr_split.py                  (newest races.csv; needs ALCHEMY_KEY or BASE_RPC)
 """
 import argparse
@@ -41,6 +43,33 @@ def split(rows, cls_of):
     return dict(out)
 
 
+def bid_audit(rows, cls_of, prio_of):
+    """PUBLIC in-time races with a known winner fee -> (known, beat, winners' prio list, our tip list).
+    beat = our tip per gas >= the winner's (the highest fee per gas is promoted first; tie order unknown). Pure: tested."""
+    known = beat = 0
+    win, ours = [], []
+    for r in rows:
+        if r.get("race") not in ("in-time", "in-time-waiting") or cls_of.get(r["tx"]) != "PUBLIC":
+            continue
+        p = prio_of.get(r["tx"])
+        try:
+            tip = int(r.get("our_tip_wei") or 0)
+        except ValueError:
+            continue
+        if p is None:
+            continue
+        known += 1
+        beat += tip >= p
+        win.append(p)
+        ours.append(tip)
+    return known, beat, win, ours
+
+
+def pct(xs, q):
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     xs = sorted(glob.glob("results/10-detect-live/detect_*_races.csv"), key=os.path.getmtime)
@@ -57,10 +86,17 @@ def main():
         rows = list(csv.DictReader(fh))
     txs = sorted({r["tx"] for r in rows if r.get("race") in KEEP})
     print(f"{len(txs)} winning txs to classify ({a.races})")
-    cls_of = {}
+    cls_of, prio_of, base_of = {}, {}, {}
     for i, tx in enumerate(txs):
         try:
-            cls_of[tx], _ = sv.classify(rpc.call("eth_getTransactionReceipt", [tx]))
+            rc = rpc.call("eth_getTransactionReceipt", [tx])
+            cls_of[tx], _ = sv.classify(rc)
+            b = rc.get("blockNumber")
+            if b and b not in base_of:  # one block read per block (a batch / same-block winners share it)
+                base_of[b] = m.ih(rpc.call("eth_getBlockByNumber", [b, False]).get("baseFeePerGas") or 0)
+            egp = m.ih(rc.get("effectiveGasPrice") or 0)
+            if b and egp >= base_of.get(b, 0) > 0:
+                prio_of[tx] = egp - base_of[b]
         except Exception as e:  # bounded retries inside m.RPC; one bad tx = '?'
             cls_of[tx] = "?"
             print(f"  {tx[:12]}: {e}")
@@ -74,6 +110,16 @@ def main():
     pub = sum(v[1] for (r, c), v in res.items() if c == "PUBLIC" and r != "late")
     lines.append(f"\nwinnable in time (PUBLIC, in-time + in-time-waiting): our NET est ${pub / 100:,.0f} in this run")
     lines.append("SVR rows were never ours: the price was written inside the winner's own tx (Chainlink auction)")
+    known, beat, win, ours = bid_audit(rows, cls_of, prio_of)
+    lines.append("\nBID AUDIT (PUBLIC in-time races; winner fee OBSERVED, our tip = dry-run bid rule 3 % NET / gas)")
+    if known:
+        g = lambda w: f"{w / 1e9:.4f}"  # noqa: E731
+        lines.append(f"  our tip per gas >= the winner's in {beat} of {known} races ({100 * beat / known:.0f} %)")
+        lines.append(f"  winners' prio per gas p10 / p50 / p90: {g(pct(win, .1))} / {g(pct(win, .5))} / {g(pct(win, .9))} gwei")
+        lines.append(f"  ours                  p10 / p50 / p90: {g(pct(ours, .1))} / {g(pct(ours, .5))} / {g(pct(ours, .9))} gwei")
+        lines.append("  READ: < 50 % -> raise the waiting-plan bid (a lost validity tx costs $0, a win keeps NET - tip)")
+    else:
+        lines.append("  no PUBLIC in-time race with a known winner fee")
     print("\n".join(lines))
     out = a.races.replace("_races.csv", "_race_split.txt")
     with open(out, "w") as fh:

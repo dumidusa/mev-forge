@@ -350,6 +350,7 @@ func cmdDetect(args []string) int {
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
 		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
+		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
 	})
 	if err != nil {
 		return fail("output", err)
@@ -451,7 +452,7 @@ func cmdDetect(args []string) int {
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
 		aStuck: map[aave.Addr]bool{}, minGross: *minGross,
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
-		gasCh: make(chan uint64, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
+		gasCh: make(chan winnerInfo, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
 	for _, a := range svrFeeds { // already known: no new RULE alert for them
 		d.svrAlerted[strings.ToLower(a.String())] = true
@@ -697,7 +698,8 @@ loop:
 				d.aaveMath = liq.AaveNone
 			}
 		case g := <-d.gasCh:
-			d.recordGas(g)
+			d.recordGas(g.perLiq)
+			d.recordWinner(g)
 		case rs := <-d.rateCh:
 			for id, r := range rs.rates {
 				if m := msy.S.Markets[id]; m != nil {
@@ -854,6 +856,9 @@ loop:
 		"not shown", len(d.stuck), len(d.aStuck), d.nUnverified, d.nDust, d.minGross)
 	fmt.Fprintf(w, "%-34s %s\n", "real liquidations (W2.6)", d.classLine())
 	fmt.Fprintf(w, "%-34s %s\n", "shadow races (W6.1, dry-run)", d.raceLine())
+	if d.mod != nil {
+		fmt.Fprintf(w, "%-34s %s\n", "bid audit (W6.1, G4)", d.bidLine())
+	}
 	fmt.Fprintf(w, "%-34s %d (new markets %d)\n", "alerts (W2.5 + W2.7)", d.alerts, d.newMarkets)
 	fmt.Fprintf(w, "%-34s %v (transmitSecondary = SVR auction; OBSERVED)\n", "how our feeds were updated", d.kinds)
 	if d.as != nil {
@@ -975,7 +980,9 @@ type detector struct {
 	quiet              bool
 	firstLive          uint64
 	classes            map[string]int
-	raceN              map[string]int // W6.1 shadow race report (nil = no module)
+	raceN              map[string]int    // W6.1 shadow race report (nil = no module)
+	raceBids           []raceBid         // in-time races: our dry-run tip, for the bid audit
+	winPrio            map[string]uint64 // winning tx -> its priority fee per gas (wei, OBSERVED)
 	aaveCls            chan aaveClass
 	aavePending        int
 	alerts, newMarkets int
@@ -1006,7 +1013,7 @@ type detector struct {
 
 	// B5: winners' real gas; B4: borrow-rate refresh; B7: position drift inside detect
 	ctx        context.Context // the run's context (background jobs stop with it)
-	gasCh      chan uint64
+	gasCh      chan winnerInfo
 	gasSamples []uint64
 	gasSeen    map[string]bool // winner txs already read (a batch tx is classified once per borrower)
 	rateCh     chan rateRefresh
@@ -1790,9 +1797,11 @@ func (d *detector) winnerGas(ctx context.Context, tx string) {
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		var r struct {
-			GasUsed string `json:"gasUsed"`
-			Status  string `json:"status"`
-			Logs    []struct {
+			GasUsed  string `json:"gasUsed"`
+			GasPrice string `json:"effectiveGasPrice"`
+			Block    string `json:"blockNumber"`
+			Status   string `json:"status"`
+			Logs     []struct {
 				Address string   `json:"address"`
 				Topics  []string `json:"topics"`
 			} `json:"logs"`
@@ -1804,13 +1813,60 @@ func (d *detector) winnerGas(ctx context.Context, tx string) {
 		if err != nil || g == 0 {
 			return
 		}
-		if per := gasPerLiq(g, d.morphoAddr, r.Logs); per > 0 {
-			select {
-			case d.gasCh <- per:
-			case <-ctx.Done():
-			}
+		per := gasPerLiq(g, d.morphoAddr, r.Logs)
+		if per == 0 {
+			return
+		}
+		w := winnerInfo{tx: tx, gasUsed: g, perLiq: per, liqs: int(g / per)}
+		w.block, _ = strconv.ParseUint(strings.TrimPrefix(r.Block, "0x"), 16, 64)
+		// W6.1 bid audit: what the winner paid per gas above the base fee (one block read per winning tx)
+		var h struct {
+			BaseFee string `json:"baseFeePerGas"`
+		}
+		if r.Block != "" && d.rpc.Call(c, "eth_getBlockByNumber", []any{r.Block, false}, &h) == nil {
+			w.prioWei, w.prioOK = priorityPerGas(r.GasPrice, h.BaseFee)
+		}
+		select {
+		case d.gasCh <- w:
+		case <-ctx.Done():
 		}
 	}()
+}
+
+// winnerInfo is one real winning liquidation tx (B5 gas + W6.1 fee), read in the background.
+type winnerInfo struct {
+	tx      string
+	block   uint64
+	gasUsed uint64
+	perLiq  uint64
+	liqs    int
+	prioWei uint64 // effectiveGasPrice - base fee (wei per gas)
+	prioOK  bool
+}
+
+// priorityPerGas: effectiveGasPrice - baseFee from hex strings (false when unknown). Pure: tested.
+func priorityPerGas(price, base string) (uint64, bool) {
+	p, err1 := strconv.ParseUint(strings.TrimPrefix(price, "0x"), 16, 64)
+	b, err2 := strconv.ParseUint(strings.TrimPrefix(base, "0x"), 16, 64)
+	if err1 != nil || err2 != nil || price == "" || base == "" || p < b {
+		return 0, false
+	}
+	return p - b, true
+}
+
+// recordWinner keeps the winner's fee for the bid audit and writes winners.csv (main loop goroutine).
+func (d *detector) recordWinner(w winnerInfo) {
+	if d.winPrio == nil {
+		d.winPrio = map[string]uint64{}
+	}
+	if w.prioOK && len(d.winPrio) < 200_000 {
+		d.winPrio[w.tx] = w.prioWei
+	}
+	prio := ""
+	if w.prioOK {
+		prio = fmt.Sprint(w.prioWei)
+	}
+	d.out.Row("winners", w.tx, fmt.Sprint(w.block), fmt.Sprint(w.gasUsed), fmt.Sprint(w.liqs), fmt.Sprint(w.perLiq), prio)
 }
 
 // gasPerLiq: tx gas / Morpho Liquidate logs in it (0 = none: not a Morpho liquidation tx).
@@ -2097,8 +2153,55 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
 		r = "late"
 	}
 	d.raceN[r]++
+	if (r == "in-time" || r == "in-time-waiting") && len(d.raceBids) < 200_000 {
+		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
+	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
 		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip))
+}
+
+// raceBid is one in-time race: the tip per gas our dry-run plan would have paid.
+type raceBid struct {
+	tx      string
+	ourTip  uint64
+	waiting bool
+}
+
+// bidAudit (W6.1): of the in-time races whose winner's fee is known, how often our tip per gas was at least
+// the winner's (in a validity race the highest fee per gas is promoted first; a tie's order is unknown).
+// Pure: tested.
+func bidAudit(bids []raceBid, prio map[string]uint64) (known, beat int, winP50, winP90, ourP50 uint64) {
+	var win, ours []uint64
+	for _, b := range bids {
+		p, ok := prio[b.tx]
+		if !ok {
+			continue
+		}
+		known++
+		if b.ourTip >= p {
+			beat++
+		}
+		win, ours = append(win, p), append(ours, b.ourTip)
+	}
+	q := func(xs []uint64, f float64) uint64 {
+		if len(xs) == 0 {
+			return 0
+		}
+		sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
+		return xs[min(len(xs)-1, int(f*float64(len(xs))))]
+	}
+	return known, beat, q(win, 0.5), q(win, 0.9), q(ours, 0.5)
+}
+
+func gwei(w uint64) string { return strconv.FormatFloat(float64(w)/1e9, 'f', 4, 64) }
+
+func (d *detector) bidLine() string {
+	known, beat, w50, w90, o50 := bidAudit(d.raceBids, d.winPrio)
+	if known == 0 {
+		return fmt.Sprintf("%d in-time races, no winner fee known yet", len(d.raceBids))
+	}
+	return fmt.Sprintf("of %d in-time races with the winner's fee known, our tip >= the winner's in %d (%.0f %%) · winners' prio p50 %s / p90 %s gwei · ours p50 %s gwei (OBSERVED winners, our tip = dry-run bid)",
+		known, beat, 100*float64(beat)/float64(known), gwei(w50), gwei(w90), gwei(o50))
 }
 
 func (d *detector) raceLine() string {

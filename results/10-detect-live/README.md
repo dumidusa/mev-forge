@@ -85,3 +85,9 @@ Results: next run below.
 - capped at $100 per row (rough proxy for the W6 $2k size cap): **$16.2k** in 8 h (ESTIMATED, before our win share)
 - ⚠️ corrects R6: 177 PUBLIC wins landed in the SAME block as the public price update → rivals already park validity txs
   (or are Flashblocks-fast); in-time ≠ won: the highest fee per gas wins (bid = 3 % of NET → a capped plan bids less)
+
+**Bid audit (added 2026-10-31, QA gap G4):** a validity race is won by the highest priority fee per gas. Two ways:
+- old runs: `make research-races` now also reads each PUBLIC in-time winner's fee (effectiveGasPrice − base fee,
+  OBSERVED) and compares it with our dry-run `our_tip_wei` → "our tip ≥ the winner's in N of M races"
+- new runs: `detect` writes `detect_<stamp>_winners.csv` (tx, block, gas, liqs, gas/liq, prio_wei) and a
+  `bid audit (W6.1, G4)` report line

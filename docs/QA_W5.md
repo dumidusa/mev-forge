@@ -85,7 +85,7 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 | G1 | **validity txs never sent to the real sequencer** (faucets blocked) | the whole W6 fast path rests on fork + unit tests | option C at W6: one mainnet e2e for cents (docs/VALIDITY_E2E.md) |
 | G2 | Liquidator never deployed on mainnet | deploy / approve / setBot steps untested live | W6 day 1, checked by the live gates |
 | G3 | detect loop has only 21.7 % unit coverage | a bug there shows up only in live runs | W5.7 week = the integration test; report lines cover every stage |
-| G4 | bid rule from the R6 sweep = UPPER bound; W6.1 shows rivals park validity txs in the same block | we may lose more races than "84 %" says | W6: every lost race → winner's fee (races.csv); retune |
+| G4 | bid rule from the R6 sweep = UPPER bound; W6.1 shows rivals park validity txs in the same block | we may lose more races than "84 %" says | **bid audit** (2026-10-31): `make research-races` (old runs) + `detect` report line / `winners.csv` (new runs) = our tip vs the winner's fee per in-time race; retune before W6 |
 | G5 | winners' gas 1.9M median was per tx, not per liquidation (fixed 2026-10-29) | older NET estimates are slightly low | fixed; NET uses gas per liquidation now |
 | G6 | lane priority weights ASSUMED (0.5 % away = half) | lanes could favour the wrong plans | O2 (CEX lead) → measure P(trigger) |
 | G7 | USD prices of the receipt watcher = the bot's own snapshot | PnL in USD is ESTIMATED (token amounts are exact) | compare with DefiLlama in the weekly review |
