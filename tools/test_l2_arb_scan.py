@@ -3,8 +3,10 @@
 import io
 import os
 import sys
+import tempfile
 import types
 import unittest
+from collections import Counter
 from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -211,6 +213,46 @@ class FakeHS:
         for p in self.pages:
             self.calls += 1
             yield p
+
+
+class RangeHS:
+    """Fake HyperSync: one swap tx with 2 pools per block in [start, end]; can die on one range (a lost run)."""
+    def __init__(self, die_at=None):
+        self.ranges, self.die_at = [], die_at
+
+    def all(self, q, start, end, label, min_span=200):
+        self.ranges.append((start, end))
+        if self.die_at is not None and start == self.die_at:
+            raise ConnectionResetError("peer reset")
+        for b in range(start, end + 1):
+            h = f"0x{b:x}"
+            yield {"blocks": [{"number": b, "timestamp": 1000 + b}], "transactions": [{"hash": h, "to": "0xbot"}],
+                   "logs": [{"topic0": s.T_V2_SWAP, "address": "0xP1", "block_number": b, "log_index": 1,
+                             "transaction_hash": h, "data": data(1, 0, 0, 2)},
+                            {"topic0": s.T_V2_SWAP, "address": "0xP2", "block_number": b, "log_index": 2,
+                             "transaction_hash": h, "data": data(0, 2, 1, 0)}]}
+
+
+class TestResume(unittest.TestCase):
+    def test_resume_after_a_dead_piece(self):
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()):
+            hs = RangeHS(die_at=20)                          # pieces 10..14, 15..19, 20..24 (dies), 25..27
+            with self.assertRaises(ConnectionResetError):
+                s.fetch_swaps_resumable(hs, 10, 27, lambda x: None, d, "base", piece=5)
+            self.assertEqual(hs.ranges, [(10, 14), (15, 19), (20, 24)])
+            hs2 = RangeHS()
+            txs, counts, info = s.fetch_swaps_resumable(hs2, 10, 27, lambda x: None, d, "base", piece=5)
+            self.assertEqual(hs2.ranges, [(20, 24), (25, 27)])          # the 2 saved pieces are not fetched again
+            self.assertEqual(len(txs), 18)                               # blocks 10..27, one 2-pool tx each
+            self.assertEqual(counts, {"0xp1": 18, "0xp2": 18})
+            self.assertEqual(info["kind"], {"0xp1": "v2", "0xp2": "v2"})
+
+    def test_merge_pass1(self):
+        a = ({"0xa": 1}, Counter({"p": 2}), dict(kind={"p": "v2"}, maxidx={"p": 1}, tokens=Counter({"T": 1})))
+        b = ({"0xb": 2}, Counter({"p": 1, "q": 4}), dict(kind={"q": "v3"}, maxidx={"p": 3}, tokens=Counter({"T": 2})))
+        txs, counts, info = s.merge_pass1([a, b])
+        self.assertEqual((txs, counts), ({"0xa": 1, "0xb": 2}, {"p": 3, "q": 4}))
+        self.assertEqual((info["kind"], info["maxidx"], info["tokens"]), ({"p": "v2", "q": "v3"}, {"p": 3}, {"T": 3}))
 
 
 class TestFetch(unittest.TestCase):

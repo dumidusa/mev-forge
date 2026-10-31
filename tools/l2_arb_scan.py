@@ -304,6 +304,49 @@ def fetch_swaps(hs, start, end, say):
     return keep, counts, info
 
 
+def merge_pass1(parts):
+    """PASS 1 results of disjoint block ranges -> one (txs, counts, info). Pure: tested."""
+    txs, counts = {}, Counter()
+    info = dict(kind={}, maxidx={}, tokens=Counter())
+    for k, c, i in parts:
+        txs.update(k)
+        counts.update(c)
+        for key, kind in i["kind"].items():
+            info["kind"].setdefault(key, kind)
+        for key, v in i["maxidx"].items():
+            info["maxidx"][key] = max(info["maxidx"].get(key, 1), v)
+        info["tokens"].update(i["tokens"])
+    return txs, counts, info
+
+
+def fetch_swaps_resumable(hs, start, end, say, cdir, chain, piece=3600):
+    """PASS 1 in pieces of `piece` blocks (3600 = 2 h on Base); each finished piece is saved, so a run that dies
+    (Mac asleep, network reset: 2026-10-30 calm-day run stopped at 10 %) resumes at the first missing piece."""
+    os.makedirs(cdir, exist_ok=True)
+    parts, done = [], 0
+    for lo in range(start, end + 1, piece):
+        hi = min(lo + piece - 1, end)
+        path = os.path.join(cdir, f"{chain}_part_{lo}_{hi}.pkl.gz")
+        if os.path.exists(path):
+            with gzip.open(path, "rb") as fh:
+                parts.append(pickle.load(fh))
+            done += 1
+            continue
+        say(f"   piece {lo:,}..{hi:,} ({(lo - start) // piece + 1} of {(end - start) // piece + 1})")
+        part = fetch_swaps(hs, lo, hi, say)
+        with gzip.open(path + ".tmp", "wb") as fh:
+            pickle.dump(part, fh)
+        os.replace(path + ".tmp", path)  # a piece file exists only when complete
+        parts.append(part)
+    if done:
+        say(f"   resumed: {done} pieces from the cache")
+    txs, counts, info = merge_pass1(parts)
+    kinds = Counter(info["kind"][k] for k in counts)
+    say(f"   TOTAL PASS 1: {sum(counts.values()):,} swaps, {len(counts):,} pools "
+        f"({', '.join(f'{k} {v:,}' for k, v in kinds.most_common())}), {len(txs):,} txs with >= 2 pools")
+    return txs, counts, info
+
+
 def chunks(xs, n):
     xs = list(xs)
     return [xs[i:i + n] for i in range(0, len(xs), n)]
@@ -551,11 +594,12 @@ def scan_chain(chain, a, t0, t1, say):
         days = (min(t1, now) - t0) / 86400
         say(f"[{chain}] blocks {start:,} .. {end:,}  ({days:.2f} days)")
         say(f"[{chain}] PASS 1: swaps")
-        txs, counts, info = fetch_swaps(hs, start, end, say)
-        os.makedirs(cdir, exist_ok=True)
+        txs, counts, info = fetch_swaps_resumable(hs, start, end, say, cdir, chain)
         path = os.path.join(cdir, f"{chain}_pass1_{start}_{end}.pkl.gz")
         with gzip.open(path, "wb") as fh:
             pickle.dump(dict(start=start, end=end, days=days, txs=txs, counts=counts, info=info), fh)
+        for f in glob.glob(os.path.join(cdir, f"{chain}_part_*.pkl.gz")):
+            os.remove(f)  # the full PASS 1 file replaces the pieces
         say(f"   saved {path} (rerun with --reuse-last to skip PASS 1)")
     needed = {s[1] for t in txs.values() for s in t["swaps"] if needs_lookup(s[3])}
     say(f"[{chain}] PASS 2: pool tokens for {len(needed):,} pools")
