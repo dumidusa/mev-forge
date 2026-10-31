@@ -18,6 +18,7 @@
 #   make research-lanes    X4: closeness vs first-passage lane ranking on the newest detect run (offline)
 #   make research-ci       X7: 30-day $ with 80 / 95 % intervals per chain + market (offline, Stage 1 on disk)
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
+#   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -61,6 +62,7 @@ skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "══════�
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
 KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
 [ "$MODE" = "news" ] && KEYS=""
+[ "$MODE" = "sessions" ] && KEYS=""
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -178,6 +180,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "news" ]; then
   run "news days: liquidation \$ in the hours after FOMC / CPI / jobs report (Stage 1 on disk, offline)" "$PY" tools/news_days.py
   say ""
   say "Report:  results/36-news-days/report.txt · days.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "sessions" ]; then
+  run "sessions: liquidation \$ per UTC session (Asia / London / New York) + weekend (Stage 1 on disk, offline)" "$PY" tools/test_session_study.py
+  run "sessions: the study" "$PY" tools/session_study.py
+  say ""
+  say "Report:  results/45-sessions/report.txt · hours.csv"
   ok=0
 fi
 
