@@ -91,3 +91,9 @@ Results: next run below.
   OBSERVED) and compares it with our dry-run `our_tip_wei` → "our tip ≥ the winner's in N of M races"
 - new runs: `detect` writes `detect_<stamp>_winners.csv` (tx, block, gas, liqs, gas/liq, prio_wei) and a
   `bid audit (W6.1, G4)` report line
+
+**Bid audit result (2026-10-31, 8 h run 2026-10-29):** our dry-run tip ≥ the winner's in **18 of 226** PUBLIC in-time
+races (**8 %**, OBSERVED winners). Winners' priority fee per gas p10 / p50 / p90 = 0.23 / **1.38** / 28.3 gwei; ours
+0.02 / 0.08 / 1.39 gwei. The run's tips used 1.9M gas per tx (before PR #51) → ~3× too low, but even ×3 our p50
+(~0.24 gwei) is far below the winners' 1.38 → **the 3 % rule loses most validity races**. Corrects R6 (PUBLIC winners
+p50 0.24 gwei: that sample had no same-block validity wins). Fix = X1 (opt-ev-bid) → set bid_waiting_share_bps.

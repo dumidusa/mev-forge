@@ -417,3 +417,15 @@ Sources (verified while writing): [Angeris et al., Optimal Routing for CFMMs (ar
 [Qin, Zhou, Gamito, Jovanovic, Gervais, An Empirical Study of DeFi Liquidations, IMC'21 (arXiv:2106.06389)](https://arxiv.org/abs/2106.06389).
 Standard references (not re-fetched): Vickrey (1961) on auctions; Dean & Barroso, "The Tail at Scale", CACM 2013;
 EIP-2929 / EIP-2930 gas costs; Uniswap v3 whitepaper (tick maths).
+
+---
+
+## Results so far (2026-10-31)
+
+| Exp | Result | Decision |
+|---|---|---|
+| **X1** bid (opt-ev-bid) | 226 races: current 3 %/cap 6 = $35.4k (48 % wins) · **10 %/cap 20 = $46.1k (74 %)**, +23 % / +51 % out of sample | W6 profile: `bid_waiting_share_bps 1000`, `bid_cap_gwei 20`; raise `max_gas_day_usd` (it counts planned tips) |
+| **X7** CIs (opt-bootstrap-ci) | Base median month $240k vs point $317k; 80 % low end ~¼ of the point; one-event markets median ~$0 | decide on p10; prefer steady chains (HyperEVM, Avalanche) |
+| **O2** CEX lead | Binance first in 52 % of 2,357 updates, lead p50 23 s (vs Flashblocks 0.4 s) | O2 step 2 (lane ranking / re-pricing from CEX) moves up |
+| **X3** interest triggers | **Base 0 %** of sampled $ · HyperEVM 53 % ($77k sampled, 7 bots, leader 63 %, ⚠ 82 % one month) · ETH 5 % | ❌ on Base; build it with HyperEVM (S1): there the block is known ahead, send a pre-signed tx at that block |
+| bid audit | raw run tips (1.9M-gas bug) won 8 %; winners' p50 1.38 gwei (R6 said 0.24) | corrects R6; fixed by X1 |

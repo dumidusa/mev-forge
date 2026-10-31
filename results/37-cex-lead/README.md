@@ -18,4 +18,11 @@ make research-cex      # 1 h / 3-feed sample first, then the 8 h detect window o
 - USDT = USD (ASSUMED; the method uses moves, not levels, so the basis cancels)
 - the cloud session cannot reach Binance (proxy 403): tested offline only (unit tests + fake end-to-end)
 
-**RESULT:** not run yet.
+**RESULT (2026-10-31, 8 h window 2026-10-29 18:05–02:05 UTC, crash wave):** 5,438 AnswerUpdated, 45 `X / USD` feeds
+- 2,357 price-moving updates (≥ 0.10 %): **Binance moved first in 52 %**, lead **p10 5 s · p50 23 s · p90 53 s** (OBSERVED)
+- every big feed shows it: BTC (3 aggregators) p50 20–22 s, ETH (3) 22–23 s, AAVE 20–24 s, ZEC 30 s, OP 29 s
+- vs our Flashblocks lead p50 0.4 s → **~50× more warning** on half of the updates → O2 is real
+- caveats: 48 % of updates had no lead (Chainlink moved with or before Binance); BTC / ETH / XRP … are SVR feeds on
+  Base (the auction winner writes them first) → the lead helps the NON-SVR feeds' plans most; one crash window only;
+  lead = 1 s klines + 2 s blocks (±2 s)
+- next: O2 step 2 = lane ranking / re-pricing from the CEX price (and σ for X4 from CEX)
