@@ -51,7 +51,7 @@ Run **A** (baseline, as before) and **B** (new features ON) at the same time, on
 | does X10b work? | M1 `dropped` reasons: `size … above cap` | should be ~0 now |
 | is the X1 bid right? | `bid audit (W6.1, G4)` line, `make research-races` | tune `bid_waiting_share_bps` (docs/TUNING.md) |
 | X4 lanes: closeness or first-passage? | `make research-lanes` | set `-m1-lane-model` |
-| ready for W6? | QA_W5 §9 table filled, 7 days without a crash | yes → W6.1 tiny caps, one market |
+| ready for W6? | QA_W5 §9 table filled, 7 days without a crash | yes → **docs/W6_DAY1.md** (wallets, deploy, validity e2e, go live) |
 
 **Before W6:** raise `max_gas_day_usd` in `config/base_modules_w6.json`. It counts the planned tips, and
 X1's 10 % bid needs room. This is your decision: the code ceiling is $20 per day.

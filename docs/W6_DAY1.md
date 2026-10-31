@@ -1,0 +1,91 @@
+# W6 day 1: from dry-run to the first live tx (budget ~$50)
+
+Only after the W5.7 week passed (docs/W57_RUNBOOK.md §4). Every step is small, and you see its result before
+the next one. Keys live in `~/mev-keys/` (outside the repo, `chmod 700`); never paste a key or password in a chat.
+
+```text
+ 1 wallets ──► 2 fund ──► 3 deploy ──► 4 roles + approvals ──► 5 validity e2e ──► 6 alerts ──► 7 go live ──► 8 watch
+```
+
+## Budget (ESTIMATED, ETH ≈ $2.4k)
+
+| Wallet | Holds | Why |
+|---|---|---|
+| **OWNER** (your Mac only, never on the server) | ~$3 of ETH | deploy (~$1) + setBot + approvals; **all profit arrives here** (as tokens) |
+| **BOT** (server) | **0.005 ETH ≈ $12** | the live gate needs ≥ `-min-gas-eth 0.005`; pays gas + tip of landed txs |
+| **LANE 1** (server) | ~0.005 ETH ≈ $12 | the validity lane (parks the waiting tx) |
+| buffer | ~$20 | refills / a bad day |
+
+The tip is paid in ETH from BOT / LANE, and the profit arrives as USDC / WETH in OWNER. So refill BOT / LANE from
+the profit when the `LOW_GAS` alert fires.
+
+## 1. Three wallets (Mac)
+
+```bash
+mkdir -p ~/mev-keys && chmod 700 ~/mev-keys
+cast wallet new ~/mev-keys      # run 3x: owner, bot, lane1 (it asks a password, prints the address)
+```
+
+Write down the 3 addresses (addresses are public; the files + passwords are secret).
+
+## 2. Fund (Base mainnet)
+
+Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.005 ETH to BOT,
+0.005 ETH to LANE 1. Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
+
+## 3. Deploy the Liquidator (OWNER pays, ~$1)
+
+```bash
+cd contracts && forge test                     # all green first (cloud session: tools/forge_cloud.sh)
+forge create src/Liquidator.sol:Liquidator --rpc-url https://mainnet.base.org --keystore ~/mev-keys/<owner file> \
+  --broadcast --constructor-args 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb 0xA238Dd80C259a72e81d7e4664a9801593F98d1c5 \
+  <OWNER address> <BOT address>
+# constructor(morpho_blue, aave_v3_pool, owner, bot): addresses from config/base.json. Copy "Deployed to: 0x..."
+```
+
+Put that address into `config/base.json` → `contracts.liquidator.address` (with the tx hash as `source`).
+
+## 4. Roles + approvals (OWNER)
+
+```bash
+L=0x<Liquidator>; M=0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb; RPC=https://mainnet.base.org; K=~/mev-keys/<owner file>
+cast send $L "setBot(address,bool)" <LANE1 address> true --rpc-url $RPC --keystore $K
+# Morpho pulls the repaid loan token from the contract: allow it once per loan token (USDC, WETH)
+cast send $L "approveSpender(address,address,uint256)" 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 $M \
+  115792089237316195423570985008687907853269984665640564039457584007913129639935 --rpc-url $RPC --keystore $K
+cast send $L "approveSpender(address,address,uint256)" 0x4200000000000000000000000000000000000006 $M \
+  115792089237316195423570985008687907853269984665640564039457584007913129639935 --rpc-url $RPC --keystore $K
+cast call $L "isBot(address)(bool)" <LANE1 address> --rpc-url $RPC   # -> true
+```
+
+## 5. Validity e2e on mainnet (QA gap G1, ~cents)
+
+docs/VALIDITY_E2E.md **Option C** with BOT as wallet A and LANE 1 as wallet B. It must print PASS (park →
+trigger → promote → expire) before step 7 uses `-validity-live`.
+
+## 6. Alerts to your phone
+
+Make a Discord channel → Integrations → Webhook → copy the URL. On the server: `export ALERT_WEBHOOK=<url>`
+(env only). The bot then sends `NO_BLOCK`, `RPC_ERRORS`, `M1_KILLED`, `LOW_GAS` to Discord.
+
+## 7. Go live (server)
+
+```bash
+git pull && go build -o bin/liqbot ./cmd/liqbot
+export RPC2_URL=https://mainnet.base.org
+read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
+./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json -local-dex \
+  -live -confirm-live base -bot-key ~/mev-keys/<bot file> -bot-address <BOT address> \
+  -validity-live -lane-keys ~/mev-keys/<lane1 file>
+```
+
+It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
+size $2,000, gas $2/day, loss $5/day, 2 reverts. Without `-validity-live` the W6 config sends nothing (validity-only).
+
+## 8. Watch (daily, docs/TUNING.md)
+
+`./bin/liqbot pnl --days 7` · the `RESULT` lines · the Discord alerts. **One knob a day.** Scale only from profit
+(ROADMAP W6.5).
+
+**Stop at once:** Ctrl-C (nothing is left open: every tx has a deadline and the contract holds nothing).
+To take a lane's rights away: `cast send $L "setBot(address,bool)" <LANE1> false ...`.
