@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes
 
 test:
 	go test ./... -count=1
@@ -59,6 +59,10 @@ research-arb:
 # O2 step 1: how many seconds Binance leads Chainlink price updates on Base (public Binance data + Alchemy)
 research-cex:
 	./tools/research_all.sh cex
+
+# X4: closeness vs first-passage lane ranking on the newest detect run (offline)
+research-lanes:
+	./tools/research_all.sh lanes
 
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:

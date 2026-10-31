@@ -96,6 +96,12 @@ type Config struct {
 	// BidWaiting: the rule for waiting (validity) plans; the zero Rule = Bid. A lost validity tx costs $0, so
 	// a waiting plan can offer a bigger share than a normal tx (tune from the W6.1 bid audit)
 	BidWaiting bid.Rule
+
+	// LaneModel (X4): how waiting plans are ranked for the lanes. "" / "closeness" = LanePriority (NET x
+	// closeness, ASSUMED weights); "first-passage" = NET x P(the price reaches the trigger within LaneWindowSec)
+	// from the feed's own volatility (falls back to closeness while a feed has < 5 updates).
+	LaneModel     string
+	LaneWindowSec float64 // 0 = 20 s (the validity bound: 10 blocks)
 }
 
 type M1 struct {
@@ -111,6 +117,23 @@ type M1 struct {
 // SetCooling hands M1 the Runner's cooldown check (call before the first event): a borrower whose tx
 // reverted recently is left out of a batch, so one broken position does not stop the others.
 func (m *M1) SetCooling(f func(group string) bool) { m.cooling = f }
+
+// lanePriority ranks a waiting plan for the lanes (Cond.Priority) with the configured model. In first-passage
+// mode a plan whose feed has no volatility yet uses closeness ON THE SAME SCALE (x 1e6, closeness weight as its
+// probability), so the two kinds compare fairly in one queue.
+func (m *M1) lanePriority(net int64, w *Watch) int64 {
+	if m.cfg.LaneModel != "first-passage" {
+		return LanePriority(net, w.Gap)
+	}
+	if w.Sigma > 0 {
+		t := m.cfg.LaneWindowSec
+		if t <= 0 {
+			t = 20
+		}
+		return FirstPassagePriority(net, w.Gap, w.Sigma, t)
+	}
+	return LanePriority(net, w.Gap) * 1_000_000
+}
 
 // PosGroup is the cooldown unit of one position (Opportunity.Groups).
 func PosGroup(k morpho.PosKey) string { return k.Market.String() + ":" + k.User.String() }
@@ -414,7 +437,7 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
 		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
-			Priority: LanePriority(p.NetCents, w.Gap)}
+			Priority: m.lanePriority(p.NetCents, w)}
 	}
 	return tx, nil
 }

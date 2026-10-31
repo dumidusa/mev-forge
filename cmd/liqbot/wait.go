@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -207,14 +208,18 @@ func (d *detector) anticipate(tip chain.Header) {
 			w.skipped["virtual hit"]++
 			continue
 		}
+		sigma, _ := x.f.Vol.Sigma() // X4: 0 until the feed had 5 live updates
 		cs = append(cs, cand{hit: h, watch: liquidation.Watch{Aggregator: x.f.Aggregator.String(), TxSlotBase: x.base,
-			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.gap}})
+			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.gap, Sigma: sigma}})
 	}
 	if len(cs) == 0 {
 		return
 	}
 	ev := &liquidation.Anticipated{Block: tip}
 	for _, c := range cs {
+		// X4 offline check: every handed waiting plan with its gap + volatility (tools/lane_eval.py)
+		d.out.Row("waits", fmt.Sprint(tip.Number), fmt.Sprintf("v:%s:%s:r%d", c.hit.Key.Market.String(), c.hit.Key.User.String(), c.watch.NextRound),
+			strconv.FormatFloat(c.watch.Gap, 'g', 6, 64), strconv.FormatFloat(c.watch.Sigma, 'g', 6, 64))
 		ev.Hits = append(ev.Hits, c.hit)
 		ev.Watches = append(ev.Watches, c.watch)
 		w.sent[c.hit.Key] = waitSent{round: c.watch.NextRound, block: tip.Number}
