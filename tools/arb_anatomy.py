@@ -148,7 +148,7 @@ CHAINS = {
 UNCONTESTED_TIP = 0.05   # tip / GROSS below this on a pair = winners do not bid for it (nobody races)
 
 
-def v4_by_initialize(rpc, ids, pools, pool_manager, end, say, window=50_000, max_windows=40):
+def v4_by_initialize(rpc, ids, pools, pool_manager, end, say, window=50_000, max_windows=10):
     """V4 ids the PositionManager does not know -> currencies from PoolManager Initialize(id, c0, c1, ...) logs.
     Public nodes: address required (one address: fine), <= 50k blocks per call, no archive -> walk back from `end`
     window by window until the node refuses (= the NEW pools: the long tail we were missing)."""
