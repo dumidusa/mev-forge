@@ -266,7 +266,33 @@ func TestRepark(t *testing.T) {
 func ptx(key string, head uint64, prio int64) strategy.Tx {
 	tx := vtx(key, head)
 	tx.Cond.(*Cond).Priority = prio
+	tx.Plan.Opp.Block = head // priced at this block
 	return tx
+}
+
+// a re-priced plan (fresh quotes, priced later) beats a re-park of the same key's old calldata, even when
+// that re-park moved its Cond.Head past the fresh plan's block
+func TestRefillPrefersTheRepricedPlan(t *testing.T) {
+	f := &fake{nonces: map[string]uint64{a0: 3}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	ctx := context.Background()
+	old := ptx("v:m:u:r9", 100, 10) // priced at 100
+	old.Data = []byte{0x01}
+	if err := s.Send(ctx, "M1", old); err != nil {
+		t.Fatal(err)
+	}
+	rs, _ := s.Settle(ctx, 111)
+	s.Refill(ctx, chain.Header{Number: 111, BaseFee: 5_000_000}, rs) // re-parked: Cond.Head 111, calldata of block 100
+	fresh := ptx("v:m:u:r9", 108, 10)                                // re-priced at 108, decided while the re-park waits
+	fresh.Data = []byte{0x02}
+	s.mu.Lock()
+	s.queue["v:m:u:r9"] = queued{tx: fresh, module: "M1"}
+	s.mu.Unlock()
+	rs, _ = s.Settle(ctx, 122)
+	s.Refill(ctx, chain.Header{Number: 122, BaseFee: 5_000_000}, rs)
+	if got := f.sent[len(f.sent)-1].Data(); len(got) != 1 || got[0] != 0x02 {
+		t.Fatalf("the re-priced calldata (block 108) must be parked, not the re-park of block 100: %x", got)
+	}
 }
 
 func parkedKeys(s *Sender) []string {
