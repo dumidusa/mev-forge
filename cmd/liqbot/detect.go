@@ -94,6 +94,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	hedgeMs := fs.Int("hedge-ms", 0, "X8: a read with no answer from the main RPC after this many ms is also sent to RPC2, the first answer wins (needs -rpc2-env; 0 = off; try 300)")
 	rpc2Env := fs.String("rpc2-env", "RPC2_URL", "W5.5 env variable with a 2nd RPC URL (throttled / failed calls move there at once; unset = one RPC)")
 	botAddr := fs.String("bot-address", "", "W5.5 bot wallet to watch for LOW_GAS (0x..; empty = not watched)")
 	minGas := fs.Float64("min-gas-eth", 0.005, "W5.5 LOW_GAS alert below this balance (ETH, ASSUMED)")
@@ -172,6 +173,10 @@ func cmdDetect(args []string) int {
 	hot.BaseThrottleWait, hot.MaxThrottleWait = 100*time.Millisecond, time.Second
 	if rpc2 != "" { // W5.5: never printed (it may hold a key); only its host
 		rpc.Fallback, hot.Fallback = []string{rpc2}, []string{rpc2}
+		if *hedgeMs > 0 {
+			hot.HedgeAfter = time.Duration(*hedgeMs) * time.Millisecond // the hot path only: bulk reads can wait
+			fmt.Printf("hedge     X8: hot reads also go to RPC2 after %d ms without an answer\n", *hedgeMs)
+		}
 		host := rpc2
 		if i := strings.Index(host, "://"); i >= 0 {
 			host = host[i+3:]

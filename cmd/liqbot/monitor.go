@@ -63,7 +63,7 @@ func (m *mon) rpcStats(name string, c *eth.Client) {
 	for _, x := range []struct {
 		n string
 		v *atomic.Int64
-	}{{"requests", &c.Stats.Requests}, {"throttled", &c.Stats.Throttled}, {"retried", &c.Stats.Retried}, {"fallbacks", &c.Stats.Fallbacks}} {
+	}{{"requests", &c.Stats.Requests}, {"throttled", &c.Stats.Throttled}, {"retried", &c.Stats.Retried}, {"fallbacks", &c.Stats.Fallbacks}, {"hedged", &c.Stats.Hedged}, {"hedge_wins", &c.Stats.HedgeWins}} {
 		v := x.v
 		m.reg.GaugeFunc(fmt.Sprintf("liqbot_rpc_%s_total{client=%q}", x.n, name), "RPC calls (eth.Client stats)", func() float64 { return float64(v.Load()) })
 	}
