@@ -58,7 +58,8 @@ func (x *BookQuoter) async(f func()) {
 // QuoteRoute never calls the RPC itself: a route whose pools are not cached / loaded yet is a miss, and its pools
 // are looked up and loaded in the background (once), so the next quote of that route is local.
 func (x *BookQuoter) QuoteRoute(ctx context.Context, r Route, amount *uint256.Int, blockHash string) (*uint256.Int, bool) {
-	if r.Venue == nil || (r.Venue.Kind != V3 && r.Venue.Kind != CL) || len(r.Hops) == 0 || amount == nil || amount.IsZero() {
+	if r.Venue == nil || (r.Venue.Kind != V3 && r.Venue.Kind != CL && r.Venue.Kind != Solidly) || len(r.Hops) == 0 ||
+		amount == nil || amount.IsZero() {
 		x.NotCL.Add(1)
 		return x.miss()
 	}
@@ -72,6 +73,9 @@ func (x *BookQuoter) QuoteRoute(ctx context.Context, r Route, amount *uint256.In
 	if !ok {
 		x.Stale.Add(1)
 		return x.miss()
+	}
+	if r.Venue.Kind == Solidly { // Aerodrome V2: reserves from Sync logs, fee read every block
+		return x.quoteV2(r, pools, amount, head)
 	}
 	if ov := x.Pending.Load(); ov != nil && ov.Block() == head {
 		if out, ok := x.quoteOverlay(ov, r, pools, amount); ok {
@@ -129,7 +133,11 @@ func (x *BookQuoter) prepare(r Route) {
 			if _, busy := x.busy.LoadOrStore(p.String(), true); busy {
 				continue
 			}
-			if err := x.Book.AddPool(ctx, p.String(), r.Venue.Kind == CL); err != nil { // Slipstream fee: read every block
+			add := func() error { return x.Book.AddPool(ctx, p.String(), r.Venue.Kind == CL) } // Slipstream fee: every block
+			if r.Venue.Kind == Solidly {
+				add = func() error { return x.Book.AddV2(ctx, p.String()) }
+			}
+			if err := add(); err != nil {
 				x.busy.Delete(p.String())
 				x.busy.Delete(key)
 			}
@@ -146,5 +154,30 @@ func (x *BookQuoter) quoteOverlay(ov *clmm.Overlay, r Route, pools []Addr, amoun
 		}
 		in = q.Out
 	}
+	return in, true
+}
+
+func (x *BookQuoter) quoteV2(r Route, pools []Addr, amount *uint256.Int, head uint64) (*uint256.Int, bool) {
+	in := amount
+	for i, h := range r.Hops {
+		out, at, err := x.Book.QuoteV2(pools[i].String(), in, less(h.In, h.Out))
+		switch {
+		case errors.Is(err, clmm.ErrUnknownPool):
+			x.NoPool.Add(1)
+			x.prepare(r)
+			return x.miss()
+		case errors.Is(err, clmm.ErrStale):
+			x.Wait.Add(1)
+			return x.miss()
+		case err != nil || out == nil:
+			x.Range.Add(1) // the pool would revert (maths / empty side)
+			return x.miss()
+		case at != head:
+			x.Moved.Add(1)
+			return x.miss()
+		}
+		in = out
+	}
+	x.Local.Add(1)
 	return in, true
 }

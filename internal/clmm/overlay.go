@@ -37,6 +37,9 @@ func (b *Book) Speculate(pending []eth.Log) *Overlay {
 		if p == nil || l.Removed {
 			continue
 		}
+		if p.v2 != nil {
+			continue // V2 pools are not speculated (the sealed book answers them)
+		}
 		s, seen := o.spec[a]
 		if !seen {
 			if p.dirty {

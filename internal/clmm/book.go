@@ -32,6 +32,7 @@ var (
 
 type BookStats struct {
 	Blocks, Logs, Swaps, Mints, Burns, Gaps     int
+	Syncs                                       int // Aerodrome V2 Sync logs
 	Reloads, ReloadEdge, ReloadBad, ReloadDirty int
 	FeeReads, FeeChanges, ReloadFail, FeeFail   int
 }
@@ -45,6 +46,7 @@ type poolState struct {
 	// pips in 120 blocks, 2026-10-31). fee() is read every block; the pool quotes only when feeAt == the head.
 	liveFee bool
 	feeAt   uint64
+	v2      *V2Pool // an Aerodrome V2 pool instead of a CL snapshot (s == nil)
 }
 
 type Book struct {
@@ -138,7 +140,7 @@ func (b *Book) Snapshot(pool string) *Snapshot {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	p := b.pools[key(pool)]
-	if p == nil || p.dirty || (p.liveFee && p.feeAt != b.block) {
+	if p == nil || p.dirty || (p.liveFee && p.feeAt != b.block) || p.s == nil {
 		return nil
 	}
 	return p.s.Clone()
@@ -155,8 +157,69 @@ func (b *Book) Quote(pool string, amountIn *uint256.Int, zeroForOne bool) (Quote
 	if p.dirty || (p.liveFee && p.feeAt != b.block) {
 		return Quote{}, 0, ErrStale // reloading, or this block's fee is not read yet
 	}
+	if p.s == nil {
+		return Quote{}, 0, ErrNotV2CL
+	}
 	q, err := p.s.ExactIn(amountIn, zeroForOne)
 	return q, b.block, err
+}
+
+// ErrNotV2CL: the pool is of the other kind (Quote on a V2 pool / QuoteV2 on a CL pool).
+var ErrNotV2CL = errors.New("clmm: wrong pool kind for this quote")
+
+// QuoteV2 prices one exact-input swap on an Aerodrome V2 pool from the book (no RPC).
+func (b *Book) QuoteV2(pool string, amountIn *uint256.Int, zeroForOne bool) (*uint256.Int, uint64, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	p := b.pools[key(pool)]
+	if p == nil {
+		return nil, 0, ErrUnknownPool
+	}
+	if p.dirty || (p.liveFee && p.feeAt != b.block) {
+		return nil, 0, ErrStale
+	}
+	if p.v2 == nil {
+		return nil, 0, ErrNotV2CL
+	}
+	out, err := p.v2.AmountOut(amountIn, zeroForOne)
+	return out, b.block, err
+}
+
+// V2Snapshot is a copy of one V2 pool (nil if unknown, dirty or its fee is not read for this block).
+func (b *Book) V2Snapshot(pool string) *V2Pool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	p := b.pools[key(pool)]
+	if p == nil || p.dirty || p.v2 == nil || (p.liveFee && p.feeAt != b.block) {
+		return nil
+	}
+	c := *p.v2
+	return &c
+}
+
+// AddV2 loads an Aerodrome V2 pool at the book's head (its fee is read every block: governance can change it).
+func (b *Book) AddV2(ctx context.Context, pool string) error {
+	b.mu.RLock()
+	at, hash := b.block, b.hash
+	_, known := b.pools[key(pool)]
+	b.mu.RUnlock()
+	if known {
+		return nil
+	}
+	if hash == "" {
+		return errors.New("clmm: book has no head yet (Start or ApplyBlock first)")
+	}
+	v, err := LoadV2(ctx, b.RPC, b.Multicall, pool, map[string]any{"blockHash": hash})
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pools == nil {
+		b.pools = map[string]*poolState{}
+	}
+	b.pools[key(pool)] = &poolState{v2: v, dirty: b.block != at, liveFee: true, feeAt: at}
+	return nil
 }
 
 // Start sets the book's head before the first pool is added (h = the block the pools are loaded at).
@@ -284,7 +347,13 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 		if p == nil || p.dirty || l.Removed {
 			continue
 		}
-		changed, err := p.s.Apply(l)
+		var changed bool
+		var err error
+		if p.v2 != nil {
+			changed, err = p.v2.Apply(l)
+		} else {
+			changed, err = p.s.Apply(l)
+		}
 		if err != nil {
 			p.dirty = true
 			reload[a] = &b.Stats.ReloadBad
@@ -299,6 +368,8 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 			b.Stats.Swaps++
 		case TopicMint:
 			b.Stats.Mints++
+		case TopicSyncV2:
+			b.Stats.Syncs++
 		default:
 			b.Stats.Burns++
 		}
@@ -316,6 +387,9 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 				reload[a] = &b.Stats.ReloadDirty
 			}
 			continue
+		}
+		if p.s == nil {
+			continue // V2: the reserves are the whole state, nothing to re-centre
 		}
 		p.s.index()
 		if d := wordOf(p.s) - p.center; d >= b.span() || -d >= b.span() {
@@ -374,7 +448,17 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 // reload reads pool a at block h and swaps it in if the book is still at h (else it stays dirty: the next
 // block reloads it again).
 func (b *Book) reload(a string, h chain.Header, stat *int) {
-	s, err := Load(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash}, b.span())
+	b.mu.RLock()
+	isV2 := b.pools[a] != nil && b.pools[a].v2 != nil
+	b.mu.RUnlock()
+	var s *Snapshot
+	var v *V2Pool
+	var err error
+	if isV2 {
+		v, err = LoadV2(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash})
+	} else {
+		s, err = Load(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash}, b.span())
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.pools[a]
@@ -385,6 +469,10 @@ func (b *Book) reload(a string, h chain.Header, stat *int) {
 		b.Stats.ReloadFail++
 	case b.block != h.Number || b.hash != h.Hash:
 		p.dirty = true // the book moved on while this loaded
+	case isV2:
+		b.pools[a] = &poolState{v2: v, liveFee: true, feeAt: h.Number}
+		b.Stats.Reloads++
+		*stat++
 	default:
 		s.index()
 		b.pools[a] = &poolState{s: s, center: wordOf(s), liveFee: p.liveFee, feeAt: h.Number}
@@ -411,9 +499,16 @@ func sortedKeys(m map[string]*int) []string {
 
 func (b *Book) readFees(h chain.Header, addrs []string) {
 	calls := make([]multicall.Call, len(addrs))
+	isV2 := make([]bool, len(addrs))
+	b.mu.RLock()
 	for i, a := range addrs {
 		calls[i] = multicall.Call{Target: a, Data: selFee}
+		if p := b.pools[a]; p != nil && p.v2 != nil { // V2: PoolFactory.getFee(pool, stable), out of 10,000
+			calls[i] = multicall.Call{Target: p.v2.Factory, Data: p.v2.feeCall(a)}
+			isV2[i] = true
+		}
 	}
+	b.mu.RUnlock()
 	res, err := multicall.Do(context.Background(), b.RPC, b.Multicall, calls, map[string]any{"blockHash": h.Hash})
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -427,7 +522,7 @@ func (b *Book) readFees(h chain.Header, addrs []string) {
 		if ok32(r, 1) {
 			f, _ = smallInt(r.Data[:32])
 		}
-		if f < 0 || f >= 1_000_000 {
+		if f < 0 || f >= 1_000_000 || (isV2[i] && f >= 10_000) {
 			if p := b.pools[addrs[i]]; p != nil {
 				p.dirty = true
 			}
@@ -455,7 +550,13 @@ func (b *Book) setFees(m map[string]uint64, at uint64) { // under the write lock
 		if p == nil {
 			continue
 		}
-		if f != p.s.FeePips {
+		switch {
+		case p.v2 != nil:
+			if f != p.v2.FeeBps {
+				p.v2.FeeBps = f
+				b.Stats.FeeChanges++
+			}
+		case f != p.s.FeePips:
 			p.s.FeePips = f
 			b.Stats.FeeChanges++
 		}
@@ -487,13 +588,28 @@ func (b *Book) Drift(ctx context.Context) (map[string][]string, int, error) {
 	b.mu.RLock()
 	hash := b.hash
 	ours := map[string]*Snapshot{}
+	oursV2 := map[string]V2Pool{}
 	for a, p := range b.pools {
-		if !p.dirty {
+		switch {
+		case p.dirty:
+		case p.v2 != nil:
+			oursV2[a] = *p.v2
+		default:
 			ours[a] = p.s.Clone()
 		}
 	}
 	b.mu.RUnlock()
 	out := map[string][]string{}
+	for a, v := range oursV2 {
+		want, err := LoadV2(ctx, b.RPC, b.Multicall, a, map[string]any{"blockHash": hash})
+		if err != nil {
+			return out, len(ours) + len(oursV2), err
+		}
+		if !v.R0.Eq(&want.R0) || !v.R1.Eq(&want.R1) || v.FeeBps != want.FeeBps {
+			out[a] = []string{fmt.Sprintf("v2 reserves %s/%s fee %d vs %s/%s fee %d", v.R0.Dec(), v.R1.Dec(), v.FeeBps,
+				want.R0.Dec(), want.R1.Dec(), want.FeeBps)}
+		}
+	}
 	for a, s := range ours {
 		want, err := Load(ctx, b.RPC, b.Multicall, a, map[string]any{"blockHash": hash}, b.span())
 		if err != nil {
@@ -503,5 +619,5 @@ func (b *Book) Drift(ctx context.Context) (map[string][]string, int, error) {
 			out[a] = d
 		}
 	}
-	return out, len(ours), nil
+	return out, len(ours) + len(oursV2), nil
 }

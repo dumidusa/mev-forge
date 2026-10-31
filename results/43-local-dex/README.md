@@ -81,12 +81,28 @@ liquidity, and the active liquidity when `lower ≤ tick < upper`.
   route + 12 two-hop routes: run 1: 146 same · 2 DIFF (the dynamic-fee pool, before the fix) · run 2: **148 same · 0 DIFF**,
   119 of them answered by the book (the rest: first use of a route, while its pools were looked up).
 
+## Aerodrome V2 (✅ 2026-10-31)
+
+The Mac run showed 755 of 1,413 RPC quotes were Aerodrome V2 routes. `clmm.V2Pool` is a 1:1 port of
+`aerodrome-finance/contracts` Pool.sol (main): volatile `x·y = k`, stable `x³y + y³x = k` with the pool's own
+Newton loop `_get_y`, every rounding and quirk kept. State = (reserve0, reserve1) from `Sync` logs; the fee comes
+from `PoolFactory.getFee(pool, stable)`, read every block (governance can change it with no pool event).
+
+| Proof | Result |
+|---|---|
+| hand + independent Python port vectors (volatile, stable 6/6 and 18/6 decimals) | ✅ |
+| book: Sync logs, per-block fee gate, bad log → reload, drift vs a fresh load | ✅ (race detector on) |
+| **live** `clmm-check --v2`: 31 Base pools (volatile + stable: WETH/USDC, USDC/USDbC, DAI/USDC, EURC/USDC …), both directions, sizes 0.01 % → 20 % of the reserve, local vs `pool.getAmountOut` at the same block | **284 / 284 wei-exact** twice (blocks 0x32dd65f, 0x32dd6de), OBSERVED |
+
+`detect -local-dex` now quotes these routes from the book too.
+
 ## How to re-run
 
 ```bash
 go build -o bin/liqbot ./cmd/liqbot
 ./bin/liqbot clmm-check                     # public RPC, no key; exit 1 if any quote differs
 ./bin/liqbot clmm-check --span 12 --moves 0.0001,0.01,0.1
+./bin/liqbot clmm-check --v2                # + Aerodrome V2 (volatile + stable) vs pool.getAmountOut
 # step 2 + 3: follow live blocks (mainnet.base.org refuses eth_getLogs: "request limit reached")
 ./bin/liqbot clmm-check --follow 10m --max-pools 25 --logs-rpc https://base-rpc.publicnode.com
 ```
@@ -98,5 +114,5 @@ Output: a per-pool table and `results/43-local-dex/clmm_check_<block>.csv`, one 
 | Step | What | Proof |
 |---|---|---|
 | Mac / server | `liqbot clmm-check --follow 10m` on your RPC, then `detect -modules m1 -local-dex` next to a run without it | report: `local dex (X5)` local ≫ RPC; NET worker / M1 plans the same; fewer 429s and quote timeouts |
-| later | Aerodrome V2 volatile / stable pools (x·y = k and x³y + y³x) | same differential vs `getAmountsOut` |
+| ✅ 2026-10-31 | Aerodrome V2 volatile + stable pools in the book | see below |
 | later | X10 split sale + exact size: now cheap (µs per quote, no RPC) | NET per liquidation vs the 5-size grid |

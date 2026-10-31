@@ -79,6 +79,11 @@ func (f *bookRPC) Call(_ context.Context, _ string, params []any, out any) error
 				net = -1e18
 			}
 			a = append(append(wInt(1e18), wInt(net)...), make([]byte, 6*32)...)
+		case bytes.Equal(s4, sel("metadata()")): // a V2 pool: (dec0 1e18, dec1 1e6, r0 1,000e18, r1 2,000,000e6, volatile, t0, t1)
+			a = append(append(w256(uint256.NewInt(1e18)), wInt(1e6)...), w256(new(uint256.Int).Mul(uint256.NewInt(1000), uint256.NewInt(1e18)))...)
+			a = append(append(append(a, wInt(2_000_000_000_000)...), wInt(0)...), make([]byte, 64)...)
+		case bytes.Equal(s4, sel("getFee(address,bool)")):
+			a = wInt(30)
 		case bytes.Equal(s4, selV3Single), bytes.Equal(s4, selPath):
 			a = append(wInt(777), make([]byte, 96)...)
 		default:
@@ -161,16 +166,43 @@ func TestBookQuoterLocalFirst(t *testing.T) {
 	if _, ok := bq.QuoteRoute(ctx, direct, uint256.NewInt(5e16), "0xh5"); ok {
 		t.Fatal("a swap leaving the loaded ticks must go to RPC")
 	}
-	// Solidly is not a CL pool -> RPC
+	// Aerodrome V2 (Solidly): its pool is not in the book yet -> RPC this time (the book loads it)
 	aero := Route{&Venue{Name: "aero-v2", Kind: Solidly, Quoter: "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43"}, []Hop{{c, w, 0}}}
 	if _, ok := bq.QuoteRoute(ctx, aero, amts[0], "0xh5"); ok {
-		t.Fatal("solidly must not be quoted locally")
+		t.Fatal("an unloaded V2 pool must go to RPC")
 	}
 	// every RPC miss has its reason (the report line splits "to RPC" by these)
-	if bq.NotCL.Load() != 1 || bq.Range.Load() != 1 || bq.Stale.Load() != 1 || bq.NoPool.Load() != 2 {
+	// (the Aerodrome V2 route is quoted by the book too now: in this fake its pool is not loaded -> noPool)
+	if bq.NotCL.Load() != 0 || bq.Range.Load() != 1 || bq.Stale.Load() != 1 || bq.NoPool.Load() != 3 {
 		t.Fatalf("reasons: notCL %d range %d stale %d noPool %d", bq.NotCL.Load(), bq.Range.Load(), bq.Stale.Load(), bq.NoPool.Load())
 	}
 	if sum := bq.NotCL.Load() + bq.Range.Load() + bq.Wait.Load() + bq.NoPool.Load() + bq.Stale.Load() + bq.Moved.Load(); sum != bq.Miss.Load() {
 		t.Fatalf("reasons %d must add up to the misses %d", sum, bq.Miss.Load())
+	}
+}
+
+// The V2 path end to end: a cached Aerodrome V2 route, its pool in the book (loaded from metadata + getFee), the
+// quote = clmm.V2Pool.AmountOut by hand: 1 WETH in, 30 bps fee -> 0.997e18 x 2e12 / (1000e18 + 0.997e18) = 1,992,013,962.
+func TestBookQuoterV2(t *testing.T) {
+	ctx := context.Background()
+	w := mustAddr("0x4200000000000000000000000000000000000006")
+	u := mustAddr("0x833589fcd6edb6e08f4c7c32d4f71b54bda02913")
+	pool := mustAddr("0x00000000000000000000000000000000000000d2")
+	f := &bookRPC{fac: mustAddr("0x420dd381b31aef6683db6b902084cb0ffece40da")}
+	mc := "0xca11bde05977b3631167028862be2a173976ca11"
+	book := &clmm.Book{RPC: f, Multicall: mc}
+	book.Start(chain.Header{Number: 5, Hash: "0xh5"})
+	aero := &Venue{Name: "aero-v2", Kind: Solidly, Quoter: "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43"}
+	pr := &PoolRouter{RPC: f, Multicall: mc}
+	a, b := sorted(w, u)
+	pr.pools = map[poolKey]Addr{{aero.Name, a, b, 0}: pool}
+	if err := book.AddV2(ctx, pool.String()); err != nil {
+		t.Fatal(err)
+	}
+	bq := &BookQuoter{Book: book, Pools: pr, Async: func(g func()) { g() }}
+	r := Route{aero, []Hop{{w, u, 0}}} // WETH (token0: 0x42.. < 0x83..) -> USDC
+	out, ok := bq.QuoteRoute(ctx, r, uint256.NewInt(1e18), "0xh5")
+	if !ok || out.Uint64() != 1_992_013_962 || bq.Local.Load() != 1 {
+		t.Fatalf("v2 quote %v %v (local %d, notCL %d, wait %d)", out, ok, bq.Local.Load(), bq.NotCL.Load(), bq.Wait.Load())
 	}
 }
