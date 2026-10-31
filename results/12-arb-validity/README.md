@@ -28,3 +28,24 @@ Limit: a validity predicate is ONE storage threshold → only arbs created by on
 - ⚠ top long-tail tokens with no symbol (0xe904… $111k / 30 d from 70 arbs): DefiLlama price "now", unverified
 - needs: the arb contract must size ON-CHAIN (the trigger swap size is unknown when the tx is signed)
 - next: `ARB_END=2026-10-27 make research-arb` (Mon Oct 26, calm) → the month = between the two days
+
+| 2026-10-26 (1 day, **calm**) | $185k (×30, ESTIMATED) | 77.2 % (346 of top 400 = 42 % of GROSS) | NEXT **8.55 gwei · tip = 55.6 %** of profit (p50) · LATER 1.14 gwei, 18.2 % | NEXT 28 % of 32 · LATER 26 % of 25 | ✅ R9 done: M3 = real candidate, fee war |
+
+**2026-10-26 read (calm day):**
+- whole day: GROSS $14,782 − gas $6,193 = NET $8,589 → $258k / 30 d all bots (Oct 12: $123k · Oct 29 crash: $1.08M)
+- 98.5 % of the big arbs are backruns of ONE trigger swap (NEXT 77 % + LATER 21 %) → the validity-tx shape fits
+- the race is a hot fee auction: BACKRUN-NEXT winners pay **56 % of profit** as priority fee (p50, OBSERVED),
+  vs ~0.3 % of GROSS for PUBLIC liquidation winners (R6) → arbs are far more contested than liquidations
+- what a NEW validity bot keeps, paying the winners' p50 tip (ESTIMATED; share ASSUMED):
+
+  | share | calm day ×30 | crash day ×30 |
+  |---|---|---|
+  | 2 % | $1.9k | $15.1k |
+  | 5 % | **$4.9k** | $37.8k |
+  | 10 % | $9.7k | $75.6k |
+
+  → a normal month ≈ mostly calm days + a few volatile ones: ~$5–10k at a 5 % share (ESTIMATED)
+- spam: top 25 bots lose $67k / 30 d to failed / empty txs ($149k P&L vs $216k with $0 losses) = the validity edge
+- ⚠ top 400 = only 42 % of the day's GROSS (small arbs not classified) · DefiLlama prices "now" · one calm day
+- decision (CLAUDE.md §6): ≥ $2k / month at a 2–5 % share → **M3 stays strategy #2** (after M1 is live in W6);
+  its edge must be low gas per arb (tip per gas) + on-chain sizing, not a higher tip share
