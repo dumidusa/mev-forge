@@ -23,6 +23,11 @@
 # Stage 1 is skipped when its liqs.csv is younger than 24 h (FORCE=1 to rerun it).
 # Keys come from the environment only (ALCHEMY_KEY, ENVIO_API_TOKEN); they are never printed.
 set -u
+# macOS: keep the Mac awake for the whole run (2026-10-30: the calm-day R9 run died at 10 % with no error).
+# caffeinate -i stops idle sleep; closing the lid still sleeps the Mac.
+if [ -z "${MEVFORGE_AWAKE:-}" ] && command -v caffeinate >/dev/null 2>&1; then
+  MEVFORGE_AWAKE=1 exec caffeinate -i bash "$0" "$@"
+fi
 cd "$(dirname "$0")/.."
 
 MODE="${1:-full}"
