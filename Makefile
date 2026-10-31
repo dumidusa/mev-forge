@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy
 
 test:
 	go test ./... -count=1
@@ -77,6 +77,10 @@ research-news:
 # liquidation $ per UTC session (Asia / London / New York) + weekends (offline)
 research-sessions:
 	./tools/research_all.sh sessions
+
+# M3.1d: where Base's arb money is (shape, DEX kinds, trigger) from public receipts, no keys
+research-anatomy:
+	./tools/research_all.sh anatomy
 
 # W6.1: which in-time races of the newest detect run were PUBLIC (winnable) vs SVR (never ours)
 research-races:

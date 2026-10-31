@@ -1,0 +1,65 @@
+ARB ANATOMY · Base blocks 53,339,145-53,339,444 (300 blocks ≈ 10 min) · OBSERVED unless marked
+arbs 131 priced (+15 with no DefiLlama price, left out) · GROSS $10.74 · cost $2.62 (tip $2.12) · NET $8.12
+per day (ESTIMATED, x144): GROSS $1,546 · NET $1,169
+GROSS per arb p50 $0.012 · p90 $0.24 · max $1.48 · top 10 = 65 % of GROSS
+tip / GROSS (arbs > $0.05): p50 18 %
+
+by SHAPE
+  triangle                               40 arbs  GROSS $      5.36 ( 49.9 %)  NET $      4.75
+  2-pool                                 63 arbs  GROSS $      4.36 ( 40.6 %)  NET $      2.72
+  multi                                  28 arbs  GROSS $      1.02 (  9.5 %)  NET $      0.65
+
+by m3-detect can see it (2-pool, v3/aero only)
+  False                                 125 arbs  GROSS $     10.60 ( 98.7 %)  NET $      8.06
+  True                                    6 arbs  GROSS $      0.14 (  1.3 %)  NET $      0.06
+
+by DEX kinds in the arb
+  v3                                     34 arbs  GROSS $      3.10 ( 28.9 %)  NET $      1.99
+  v4                                      6 arbs  GROSS $      2.82 ( 26.2 %)  NET $      2.79
+  v2+v3+v4                                4 arbs  GROSS $      1.51 ( 14.1 %)  NET $      1.40
+  v3+v4                                  31 arbs  GROSS $      1.11 ( 10.3 %)  NET $      0.67
+  v2+v3                                  13 arbs  GROSS $      0.70 (  6.5 %)  NET $      0.53
+  aero+v3                                 6 arbs  GROSS $      0.44 (  4.1 %)  NET $      0.30
+  mav+v3                                  4 arbs  GROSS $      0.27 (  2.6 %)  NET $      0.07
+  v2+v4                                   1 arbs  GROSS $      0.24 (  2.2 %)  NET $      0.11
+  aero+pcs+v4                             1 arbs  GROSS $      0.14 (  1.3 %)  NET $      0.11
+  pcs+v3                                 13 arbs  GROSS $      0.14 (  1.3 %)  NET $      0.03
+
+by TRIGGER
+  LATER                                  87 arbs  GROSS $      7.36 ( 68.5 %)  NET $      5.94
+  NEXT                                   32 arbs  GROSS $      3.28 ( 30.6 %)  NET $      2.15
+  NONE                                   12 arbs  GROSS $      0.10 (  0.9 %)  NET $      0.02
+
+by hops (swaps in the tx)
+  3                                      40 arbs  GROSS $      5.36 ( 49.9 %)  NET $      4.75
+  2                                      80 arbs  GROSS $      5.12 ( 47.7 %)  NET $      3.26
+  4                                      11 arbs  GROSS $      0.26 (  2.4 %)  NET $      0.11
+
+by BOT (tx to)
+  0x31e993f6574674c4fa413d382416e517e7308947      3 arbs  GROSS $      2.77 ( 25.8 %)  NET $      2.77
+  0x0380aca06cd4133cdd4b8723aebf1c1835605246      6 arbs  GROSS $      2.35 ( 21.9 %)  NET $      1.99
+  0x913b87c7f2fc4fc76edaab8a7c5f5a4d4a1a35ed      5 arbs  GROSS $      1.73 ( 16.1 %)  NET $      1.54
+  0x341c9f8231aebf9208c173b1a9c694f88450b7f7      2 arbs  GROSS $      0.48 (  4.5 %)  NET $      0.14
+  0x4d4454cfaaa011cc3a8c3527a4d59430860c70e6     23 arbs  GROSS $      0.46 (  4.3 %)  NET $      0.34
+  0x239eef96928deac82769c9a769ec8c0b13567b30      2 arbs  GROSS $      0.42 (  3.9 %)  NET $      0.05
+  0x62b073265203e0aec00977cada22d8bae5ccc8b7     14 arbs  GROSS $      0.41 (  3.8 %)  NET $      0.12
+  0x1215a697d8d59aa1b2cf981652fd958ebd0c6fbd      1 arbs  GROSS $      0.28 (  2.6 %)  NET $      0.18
+  0x49174e18377c3ef17a051c9ed54e9c41e51a54f9      7 arbs  GROSS $      0.26 (  2.4 %)  NET $      0.17
+  0xd8413bf7e7782b536abdeebbcb9e7c4fc481e2e7      2 arbs  GROSS $      0.17 (  1.6 %)  NET $      0.13
+
+top 15 arbs
+  $    1.48 tip $  0.09  triangle 3 hops v2+v3+v4         LATER TOSHI/VIRTUAL/WETH                       0x66526765f0e89826098f4c17e9acb724174849458ab3275211b24110f647e181
+  $    1.03 tip $  0.00  triangle 3 hops v4               LATER 0x40aaf7/0x95669a/GULD                   0x81bd68c3bf5234c323f3e42ef700c1babdd95a6dc1c6899e4ff907f8143e1a0d
+  $    1.03 tip $  0.06  2-pool   2 hops v3               LATER DEUS/USDC                                0x61f75055d89fdec264a9f4e9598eeb170b81dbb17b06f656af1886322996e6cf
+  $    0.92 tip $  0.00  triangle 3 hops v4               LATER 0x40aaf7/0x95669a/GULD                   0x9cde61ac33800f6d72129ca37712b4a4146ca227285b6b35ff471cfe6caae147
+  $    0.82 tip $  0.00  triangle 3 hops v4               LATER 0x40aaf7/0x95669a/GULD                   0xf687f796078afd4a1bfcca904896eee7a246698710222d928732a6d0fde68dfe
+  $    0.39 tip $  0.35  2-pool   2 hops v3               LATER TOSHI/WETH                               0xb85561d5d9507edc870bf327ae7a50c02f92ee7b650761b93138bb9b3c7b1aaa
+  $    0.38 tip $  0.06  2-pool   2 hops v3               NEXT  DEUS/USDC                                0xf45c3fd3b13124116bad8dd4c0a52401625d134de06a8a03c722beb2a240e8b5
+  $    0.35 tip $  0.03  multi    2 hops v3+v4            NEXT  TOSHI/WETH                               0x47999e279256d923747e41ba4b541fd080855597b62e6161baa0f464bfb0c904
+  $    0.30 tip $  0.04  2-pool   2 hops v2+v3            NEXT  TOSHI/WETH                               0xfe9a6b2ffd6e764e9ac6645fa627053fa6cf194c3e01846ee37faa48fce4b127
+  $    0.30 tip $  0.08  2-pool   2 hops v3               NEXT  WETH/cbLTC                               0x409cf3a66a242831e913f79a49b745837623639ec739b20aafa7ec48e7b57e0f
+  $    0.28 tip $  0.09  2-pool   2 hops aero+v3          NEXT  AERO/USDC                                0x53050125c8cb463c79b4616febd26df5911a0f8f273b31f3b7f4ea8a834a2e93
+  $    0.26 tip $  0.19  2-pool   2 hops mav+v3           LATER WETH/ZRO                                 0x747ca7dd2f09389cb4991a2beff5b6ced5306b8f73a6b0b1256e28ef0b874187
+  $    0.24 tip $  0.21  2-pool   2 hops v3               NEXT  B3/WETH                                  0x2d57ffa1f6b4849451846a0adbcbf52cf73c19cc8413930d60d1d1892330feea
+  $    0.24 tip $  0.13  triangle 3 hops v2+v4            NEXT  USDC/VELVET/WETH                         0x6d3712b65065971bc811e63b4739fc4ace10886987ced8af2806558317d6fead
+  $    0.22 tip $  0.04  2-pool   2 hops v2+v3            NEXT  B3/WETH                                  0xc8ca45e6535ed890a35c85323b73846875768668d14dec4414fe23e31f0ef766

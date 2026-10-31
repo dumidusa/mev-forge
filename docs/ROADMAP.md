@@ -144,6 +144,9 @@ M4  ─────────────────────────�
   nothing) replays each block tx by tx on exact local pools (X5 book) → every two-pool gap a swap opens, its best
   size + GROSS, who closed it (next tx / later / still open) → `results/46-m3-backrun/`. ⏳ next: 24 h run incl. NY hours,
   then long-tail pools (R9's top arbs are not blue chips) and 3-pool cycles
+- [ ] M3.1d **arb anatomy** — 🟡 ✅ 2026-10-31 (results/47): 2-pool same-pair gaps = 1.3 % of the arb $; triangles 50 %,
+  Uniswap V4 in 53 %. ⏳ `ANATOMY_BLOCKS=1800 make research-anatomy` on a weekday → if ≥ $2k/month at 5 %: M3.2 = V4 pools
+  + 3-pool cycles in the book; else park M3 (RULE 3)
 
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market (🟡 2026-10-29 live wiring ✅: `detect -live` behind 6 gates, `config/base_modules_w6.json`, router normal / validity, receipt watcher → Runner; docs/DEPLOY.md §5); every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6

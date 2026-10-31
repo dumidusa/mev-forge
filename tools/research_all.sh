@@ -19,6 +19,7 @@
 #   make research-ci       X7: 30-day $ with 80 / 95 % intervals per chain + market (offline, Stage 1 on disk)
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
+#   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger) from public receipts (no keys; ANATOMY_BLOCKS=1800 = 1 h)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -63,6 +64,7 @@ say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(
 KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
 [ "$MODE" = "news" ] && KEYS=""
 [ "$MODE" = "sessions" ] && KEYS=""
+[ "$MODE" = "anatomy" ] && KEYS=""   # public receipts + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -188,6 +190,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "sessions" ]; then
   run "sessions: the study" "$PY" tools/session_study.py
   say ""
   say "Report:  results/45-sessions/report.txt · hours.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "anatomy" ]; then
+  run "M3.1d arb anatomy: tests (offline)" "$PY" tools/test_arb_anatomy.py
+  run "M3.1d arb anatomy: last ${ANATOMY_BLOCKS:-1800} Base blocks via public receipts" "$PY" tools/arb_anatomy.py --blocks "${ANATOMY_BLOCKS:-1800}"
+  say ""
+  say "Report:  results/47-arb-anatomy/report_<block>.txt · arbs_<block>.csv"
   ok=0
 fi
 
