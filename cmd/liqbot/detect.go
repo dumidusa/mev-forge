@@ -869,6 +869,10 @@ loop:
 	if d.wait != nil {
 		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
 	}
+	if d.cex != nil {
+		fmt.Fprintf(w, "%-34s %d symbols · %d prices received · %d bad messages · %d reconnects (OBSERVED; 0 prices = Binance blocked here)\n",
+			"cex lead (O2, Binance)", len(d.cex.Symbols), d.cex.Msgs.Load(), d.cex.BadMsgs.Load(), d.cex.Reconnects.Load())
+	}
 	if mod != nil {
 		st := mod.r.Stats()[liquidation.Name]
 		fmt.Fprintf(w, "%-34s M1: %d opportunities, %d simulated, %d would be sent (dry-run), %d dropped %v, %d events dropped (busy)\n",
