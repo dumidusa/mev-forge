@@ -429,3 +429,4 @@ EIP-2929 / EIP-2930 gas costs; Uniswap v3 whitepaper (tick maths).
 | **O2** CEX lead | Binance first in 52 % of 2,357 updates, lead p50 23 s (vs Flashblocks 0.4 s) | O2 step 2 (lane ranking / re-pricing from CEX) moves up |
 | **X3** interest triggers | **Base 0 %** of sampled $ · HyperEVM 53 % ($77k sampled, 7 bots, leader 63 %, ⚠ 82 % one month) · ETH 5 % | ❌ on Base; build it with HyperEVM (S1): there the block is known ahead, send a pre-signed tx at that block |
 | bid audit | raw run tips (1.9M-gas bug) won 8 %; winners' p50 1.38 gwei (R6 said 0.24) | corrects R6; fixed by X1 |
+| **X5** local DEX (opt-local-dex) | step 1: exact UniV3 + Slipstream maths, **366 / 366 quotes wei-exact** vs QuoterV2 on 40 live Base pools; local quote ~10 µs vs ~150 ms per eth_call | step 2 (state from logs), step 3 (M1 local-first, RPC fallback) — results/43-local-dex |

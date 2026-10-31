@@ -180,3 +180,17 @@ func EncodeHops(r Route, pools []Addr) []byte {
 	}
 	return out
 }
+
+// PoolCall is the factory call that returns the pool of one hop (zero address = no pool); for batch discovery.
+func PoolCall(kind Kind, factory Addr, h Hop) multicall.Call { return getPoolCall(kind, factory, h) }
+
+// PoolAt decodes a PoolCall answer (false = no pool).
+func PoolAt(r multicall.Result) (Addr, bool) {
+	if !r.OK {
+		return Addr{}, false
+	}
+	return word20(r.Data)
+}
+
+// Factory is the factory behind a V3 / CL quoter (read once, cached); the venue's own factory for Solidly.
+func (p *PoolRouter) Factory(ctx context.Context, v *Venue) (Addr, error) { return p.factoryOf(ctx, v) }
