@@ -208,7 +208,7 @@ func (d *detector) anticipate(tip chain.Header) {
 			continue
 		}
 		cs = append(cs, cand{hit: h, watch: liquidation.Watch{Aggregator: x.f.Aggregator.String(), TxSlotBase: x.base,
-			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr}})
+			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.gap}})
 	}
 	if len(cs) == 0 {
 		return

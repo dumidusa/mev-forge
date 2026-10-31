@@ -203,15 +203,18 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 				if err != nil {
 					logf("validity settle: %v", err)
 				}
+				var expired []validity.Result
 				for _, r := range rs {
 					if r.Included {
 						w.Add(sender.Pending{Hash: r.Hash, Nonce: r.Nonce, Module: r.Plan.Opp.Module, SentAt: r.SentAt, Plan: r.Plan})
 						continue
 					}
-					// expired unused: keep waiting with the same calldata while it can still fire (no new quotes)
-					if ok, why := vs.Repark(ctx, h, r); !ok && why != "contract deadline" {
-						logf("validity: %s not re-parked: %s", r.Key, why)
-					}
+					expired = append(expired, r)
+				}
+				// free lanes -> the most valuable plans: expired ones (same calldata, no new quotes) compete with
+				// the plans queued while every lane was busy
+				for _, n := range vs.Refill(ctx, h, expired) {
+					logf("validity: %s", n)
 				}
 			}
 		}

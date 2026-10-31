@@ -118,3 +118,17 @@ func TestPlanInfo(t *testing.T) {
 		t.Fatal("not an M1 plan")
 	}
 }
+
+// lane priority: NET x closeness; 0.5 % away = half, 2 % away = a fifth (hand-computed)
+func TestLanePriority(t *testing.T) {
+	for _, c := range []struct {
+		net  int64
+		gap  float64
+		want int64
+	}{{10_000, 0, 10_000}, {10_000, 0.005, 5_000}, {10_000, 0.02, 2_000}, {10_000, -0.01, 10_000}, {0, 0, 0}, {-5, 0, 0},
+		{30_000, 0.01, 10_000}} { // $300 one step further away = $100 next to its trigger
+		if got := LanePriority(c.net, c.gap); got != c.want {
+			t.Errorf("LanePriority(%d, %v) = %d, want %d", c.net, c.gap, got, c.want)
+		}
+	}
+}
