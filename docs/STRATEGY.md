@@ -88,5 +88,6 @@ Honest target until data says more: year 1 ≈ $30–50k/month for ALL modules t
 | 2 | **M3** Base arb with validity txs | $5–20k | 94 % same-block backruns = validity-tx game; spam cost removed |
 | 3 | **M4** ETH rate arb | $1–5k | thin margins (leader's gas ≈ its profit) → last, maybe |
 Parked (need capital / CEX): C1 hold-and-redeem gaps, I1 Across relaying, M5 CEX–DEX, M2 ETH backrun arb.
+Not measured yet: I9 keeper bounties · I10 fee auctions · I11 other OEV markets · I12 hidden-door scan (docs/IDEAS.md, ideas of 2026-10-25, score 6–7, no capital) → cheap research AFTER W5.7, then RULE 4.
 Dropped: SVR auction (bid ≈ 99 %), UniswapX, perps, L2 rate arb, small chains, Silo / Dolomite / Euler / Fluid.
 Total ≈ $14–35k/month after tuning; $100k needs capital modules + top share on Base.

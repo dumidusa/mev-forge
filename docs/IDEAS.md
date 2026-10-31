@@ -71,6 +71,11 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | O4 | market whitelist from curated MetaMorpho vaults | – | safety | cheap add-on next to the DefiLlama check |
 | O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | cooldown ✅ code 2026-10-31 (ROADMAP W6.1b); seize buffer: not needed for waiting plans (price pinned by the predicate), normal plans keep minProfit + 100/75/50/25/10 % sizes |
 | O6 | reorg-safe AMM state cache (amms-rs pattern) | – | engineering | M3 Rust sidecar |
+| I8 | Sui (liquidations Suilend / Navi / AlphaLend, Pyth push in one PTB; arb) | 4 | 🅿️ parked | arb ≈ $0 (sui-arb-scanner, OBSERVED) · liqs ≈ $1k/month base case (ESTIMATED) · new Move stack |
+| I9 | keeper bounties (public functions that pay the caller: harvest, earmarkRewards, rollover) | 7 | 2 scored | found by I12 · no capital |
+| I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 |
+| I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | test together with I4 (same oracle read) |
+| I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | 2 scored | after I4 (sprint 2) |
 
 ## Cards: flash-loan ideas (2026-10-21)
 
@@ -118,6 +123,10 @@ Why others miss: big teams wait for volume; first months have few bots
 Money source:    bonus + arb · flash loan yes where a flash lender exists
 Cheapest test:   R11 data per new chain: pie, number of distinct winners
 Est. us:         $1–8k/month for a few months (edge dies as bots arrive)
+
+F6 note (2026-10-25): "fewer bots" alone is not an edge. On small chains ONE fast bot takes ~all (BSC 99 %,
+Sui gaps < 0.25 s). The edge is being EARLY (weeks 0–8 of a new chain / market) with adapters we already have
+→ W2.5 new-market watcher + R11 data decide when a window is open. EVM first; non-EVM only if the pie is big.
 
 F7 deleverage-as-a-service                               score 1·1·1·0·1 = 4
 What:            users pay a fee; our flash loan unwinds their position before they get liquidated
@@ -225,9 +234,76 @@ Why others miss: on-chain bots watch only the chain; CEX cascades start first (A
 Money source:    readiness (caps, lanes, uptime) on the few days that hold most of the $ (top 2 days = 48 %)
 Cheapest test:   DVOL history (public) vs our Stage 1 days, same method as tools/news_days.py
 Score:           size 1 · competition 1 · reuse 2 · test 1 (forceOrder has no history) · risk 2 = 7
+
+## Cards: hidden doors (talk 2026-10-25)
+
+MEV = value left on the table at a moment you can predict. Who pays, and why?
+```text
+A price gap between venues ........ swap arb        ✅ scanned (25+ studies)
+B protocol pays a bonus ........... liquidations    ✅ scanned
+G user posted an order ............ intents, limit  🟡 I1 (UniswapX ❌)
+C protocol PAYS for housework ..... keeper bounty   ⬜ I9
+D protocol SELLS at falling price . fee auctions    ⬜ I10 (+ R16)
+E rate jumps on a known schedule .. LST reports     🟡 = F1 / F4
+F someone sells priority .......... OEV markets     🟡 I11 (Chainlink SVR on Base ❌ R20)
+Never: sandwich, JIT front-run, donation / first-depositor, oracle manipulation, flash governance votes
+```
+
+```text
+I9 keeper bounties                                        score 1·1·2·1·2 = 7
+What:            public functions that pay msg.sender a cut for doing protocol work
+                 (Convex / Aura earmarkRewards, vault harvest / compound, epoch rollover, rebalance) — ASSUMED, verify each
+Why others miss: many small contracts on many chains, each one small
+Money source:    bounty · no capital (sometimes a flash loan for the sale)
+Base ordering:   a STATE condition, not a price update → validity tx waits on the storage predicate (R5) → fee auction
+Cheapest test:   I12 output: selector clusters where the caller receives a token from the protocol itself
+
+I10 protocol fee auctions                                 score 1·1·2·1·2 = 7
+What:            protocols sell collected fees at a falling price / for a fixed burn
+                 (Uniswap fee switch TokenJar + Firepit: burn UNI → take the jar; Euler FeeFlow; Sky clipper take) — ASSUMED
+Why others miss: one auction per protocol, per-protocol code, slow
+Money source:    jar value − price paid − DEX sale − gas · flash loan yes (like a liquidation without a borrower)
+Cheapest test:   per protocol: past auction txs → value taken vs paid, # winners, leader share
+
+I11 other OEV markets                                     score 1·1·1·2·1 = 6
+What:            API3 OEV / RedStone Atom: bid for the first liquidation after a price update, on smaller chains
+Why others miss: new, small chains, few bidders (ASSUMED)
+Money source:    liquidation bonus − bid · flash loan yes
+Cheapest test:   same run as I4: oracle type per market in the Stage 1 files → $ share on API3 / RedStone OEV
+Warning:         Chainlink SVR on Base = winners pay ≈ 99 % of the bonus (R20) → check bid share first
+
+I12 hidden-door scan                                      score 1·2·2·1·2 = 7
+What:            start from PROFIT, not from a strategy we already know
+Steps:           1 find bot contracts (EOAs calling the same contract often, ending with + balance)
+                 2 group their txs by the function selector they call on the target protocol
+                 3 label known selectors (swap, liquidationCall, …) → what is LEFT = doors we never heard of
+                 4 per door: $/month, # bots, leader share, median + p10/p90 → normal gate
+Why:             R22 tore down KNOWN bots in KNOWN games; this is the reverse
+Cheapest test:   HyperSync, 30 days, Base + Ethereum first (a few days, ESTIMATED)
+Order:           after I4 (rule: finish open proofs first)
+```
+
+## Card: I8 Sui (talk 2026-10-25)
+
+```text
+I8 Sui                                                    score 0·1·0·1·2 = 4 -> park
+What:            Sui HFT / flash-loan strategies (PTB = atomic; flash loans from DeepBook / Navi / Scallop / Cetus)
+Measured:        github.com/dumidusa/sui-arb-scanner v0.3, 14 days mainnet (OBSERVED):
+                 DEX<->DEX arb all bots ≈ $0/day · 90 % of gaps closed in the same checkpoint (< 0.25 s)
+                 · Sui DEX lags Binance only ~0.3 s → arb / CEX-DEX / backrun / launch arb ❌
+                 (scanner only labels swap arbs: liquidity / liquidations / oracles were NOT measured)
+Not measured:    liquidations (Suilend, Navi, Scallop, AlphaLend, Bucket) + Pyth push inside the liquidator's PTB
+Estimate:        NET = borrowed $ × $20–40k bonus per $1B borrowed (Stage 1 ruler: Arbitrum, HyperEVM, Avalanche)
+                 × our share 5–20 % × 80 % kept after sale − infra ~$0.3k
+                 bear ≈ $0 · base ≈ $1k · bull ≈ $5k per month (ESTIMATED; borrowed $0.3–0.8B = ASSUMED, not checked;
+                 Scallop TVL ≈ $10M OBSERVED on DefiLlama 2026-10-20)
+Why parked:      base case < $2k and needs a new non-EVM stack (Move + Sui SDK), 0 reuse of our Go adapters
+Cheapest test:   DefiLlama "Borrowed" for Sui lending (2 min) → then 30 d of liquidation events (bots, leader share)
 ```
 
 ## Parked
+
+Re-check this table **every month together with R8**: for each row, did its "re-check when" happen? If yes, move it back to RESEARCH.
 
 | Idea | Why | Re-check when |
 |---|---|---|
@@ -236,3 +312,6 @@ Score:           size 1 · competition 1 · reuse 2 · test 1 (forceOrder has no
 | L2 DEX arb (classic) | small pie, crowded, many bots lose after spam | R9 (validity txs) is positive |
 | JIT liquidity around a user swap | front-runs the user (never front-run, CLAUDE.md §9) | never |
 | flash-loan oracle manipulation / governance vote borrowing | an exploit / attack, not MEV | never |
+| I8 Sui arb / CEX-DEX / backrun (2026-10-25) | ≈ $0/day, gaps close < 0.25 s (sui-arb-scanner, OBSERVED) | a big new Sui DEX or launchpad appears, or a scanner re-run shows arb > $100/day |
+| I8 Sui liquidations (2026-10-25) | ≈ $1k/month base case (ESTIMATED), new Move stack | Sui lending borrowed > $1.5B (DefiLlama), or a crash month shows Sui liqs > $50k all bots |
+| I6 Solana (2026-10-22) | crowded (Jito bundles), new stack | the gate: core earns a few $k/month for 2–3 months |
