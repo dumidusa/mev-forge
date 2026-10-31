@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -81,6 +82,10 @@ type Config struct {
 	SlipBps     uint64      // minProfit = expected profit - this share of the sale (price may move before inclusion)
 	DeadlineSec uint64      // tx deadline = block timestamp + this
 	FlashBufBps uint64      // batch: flash-borrow the repays + this share (rounding between liquidations)
+	// MaxSizeCents = the Runner's size cap (X10b). The Runner REFUSES a plan above it, so Simulate never picks a
+	// size above it and adds the largest share that fits (a $10k position under a $2k cap: 20 %, not dropped).
+	// 0 = no cap known (old behaviour: the best grid size, the Runner may refuse it).
+	MaxSizeCents int64
 
 	// tx gas limit = (GasFirst + GasPerExtra x (n-1)) x 1.5 headroom. A limit only caps the gas: we pay
 	// the gas USED, and a too-low limit reverts the whole tx (the worst case: gas paid, nothing won)
@@ -299,7 +304,10 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		seized, repaid uint256.Int
 	}
 	var sizes []size
-	for _, b := range Sizes {
+	usdCents := func(r *uint256.Int) int64 { return cents(amount(r, loanDec) * loanUSD) } // = Plan.SizeCents
+	grid := Sizes
+	for gi := 0; gi < len(grid); gi++ {
+		b := grid[gi]
 		sz := size{bps: b}
 		for i := range c.hits {
 			h := &c.hits[i]
@@ -312,9 +320,21 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 			sz.seized.Add(&sz.seized, &l.SeizedAssets)
 			sz.repaid.Add(&sz.repaid, &l.RepaidAssets)
 		}
-		if len(sz.liqs) == len(c.hits) {
-			sizes = append(sizes, sz)
+		if len(sz.liqs) != len(c.hits) {
+			continue
 		}
+		capC := m.cfg.MaxSizeCents
+		if capC > 0 && b == 10000 { // the largest share under the cap, once (floored: never above it)
+			if full := usdCents(&sz.repaid); full > capC {
+				if cb := uint64(capC * 10000 / full); cb > 0 && cb < 10000 && !slices.Contains(grid, cb) {
+					grid = append(slices.Clone(grid), cb)
+				}
+			}
+		}
+		if capC > 0 && usdCents(&sz.repaid) > capC {
+			continue // the Runner would refuse it
+		}
+		sizes = append(sizes, sz)
 	}
 	if len(sizes) == 0 {
 		return strategy.Plan{}, errors.New("no size can be liquidated")

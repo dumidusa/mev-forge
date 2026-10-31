@@ -431,7 +431,8 @@ func cmdDetect(args []string) int {
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
-			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, LaneModel: *laneModel},
+			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, LaneModel: *laneModel,
+			MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
 			g, pools) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender

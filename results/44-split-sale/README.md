@@ -46,3 +46,21 @@ size (outside its loaded ticks), which is not a fair baseline.
 ```bash
 ./bin/liqbot clmm-check --split --span 8 --moves 0.0002,0.001,0.005,0.01,0.03
 ```
+
+## X10b: exact size — found a real bug instead (✅ fixed 2026-10-31)
+
+The size grid (100 / 75 / 50 / 25 / 10 %) is not the problem: with a ~5–15 % bonus and < 1 % price impact at
+≤ $5k, profit rises with size, so the best size is "as big as allowed". The problem was **what is allowed**:
+
+```text
+ before:  M1 picks the best grid size without knowing the cap ─► $10k plan ─► Runner: "size above cap" ─► DROPPED
+ after:   M1 knows the cap: sizes above it are skipped + the exact cap share is added
+          ($10k position, $2k cap ─► 20 % = $2k ─► sent)
+```
+
+- Under the W6 cap (`max_size_usd: 2000`), **every position whose best size was above $2k was lost whole**, even though
+  a $2k slice of it was profitable. The X10b fix turns those into $2k plans.
+- `liquidation.Config.MaxSizeCents` comes from the module limits in detect; 0 = the old behaviour.
+- Test `TestSizeToTheCap`: 18,000 USDC under a $10k cap → 5,555 bps = $9,999, which passes the Runner (it was refused).
+- To measure (W5.7 / W6): the report's M1 `dropped` reasons. `size … above cap` should go to ~0, and the count of
+  plans should grow by the same amount.
