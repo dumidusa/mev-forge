@@ -40,6 +40,9 @@ type ModuleConfig struct {
 	// waiting (validity) plans: their own share (same floor / cap); 0 = bid_share_bps. A lost validity tx
 	// costs $0, so this may be higher than the normal share (tune from the W6.1 bid audit)
 	BidWaitingShareBps uint64 `json:"bid_waiting_share_bps,omitempty"`
+	// X2 experiment: waiting plans bid one of these shares, fixed per borrower (hash); 2..8 levels, [] = off.
+	// Do not change the list during an experiment: the analysis maps borrowers to levels by position in it
+	BidWaitingLevelsBps []uint64 `json:"bid_waiting_levels_bps,omitempty"`
 }
 
 // hard ceilings: a config above these is a typo, not a decision (ASSUMED, raise them on purpose in code)
@@ -95,6 +98,17 @@ func (c ModuleConfig) Validate(name string) error {
 		bad("a bid needs bid_cap_gwei > 0 (no cap = no limit on the tip)")
 	case c.BidFloorGwei > c.BidCapGwei && c.BidCapGwei > 0:
 		bad("bid_floor_gwei above bid_cap_gwei")
+	}
+	if n := len(c.BidWaitingLevelsBps); n == 1 || n > 8 {
+		bad("bid_waiting_levels_bps needs 2..8 levels (or none), got %d", n)
+	}
+	for _, l := range c.BidWaitingLevelsBps {
+		if l > ceilBidBps {
+			bad("bid_waiting_levels_bps level %d above %d", l, ceilBidBps)
+		}
+	}
+	if len(c.BidWaitingLevelsBps) > 0 && c.BidCapGwei <= 0 {
+		bad("bid_waiting_levels_bps needs bid_cap_gwei > 0")
 	}
 	if c.Live && !c.Enabled {
 		bad("live but not enabled")

@@ -17,6 +17,7 @@
 #   make research-cex      O2 step 1: seconds Binance leads Chainlink on Base (sample 1 h first, then the 8 h window)
 #   make research-lanes    X4: closeness vs first-passage lane ranking on the newest detect run (offline)
 #   make research-ci       X7: 30-day $ with 80 / 95 % intervals per chain + market (offline, Stage 1 on disk)
+#   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -62,6 +63,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "news" ] && KEYS=""
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
+[ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
@@ -164,6 +166,11 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "ci" ]; then
   run "X7 bootstrap: 30-day GROSS with 80 / 95 % intervals (Stage 1 on disk, offline)" "$PY" tools/bootstrap_ci.py
   say ""
   say "Report:  results/39-bootstrap-ci/report.txt · ci.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "bidx" ]; then
+  run "X2 bid experiment: win rate per bid level (offline)" "$PY" tools/bid_experiment.py
   ok=0
 fi
 

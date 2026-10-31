@@ -122,3 +122,21 @@ func TestBidWaitingShareBounds(t *testing.T) {
 		t.Fatal("a waiting bid without a cap must be refused")
 	}
 }
+
+func TestBidLevelsBounds(t *testing.T) {
+	c := ModuleConfig{Enabled: true, MinNetUSD: 1, MaxSizeUSD: 1, MaxGasDayUSD: 1, BidShareBps: 300, BidCapGwei: 6,
+		BidWaitingLevelsBps: []uint64{100, 300, 600, 1000}}
+	if err := c.Validate("m1"); err != nil {
+		t.Fatalf("4 levels: %v", err)
+	}
+	for _, bad := range [][]uint64{{300}, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {100, 5_001}} {
+		c.BidWaitingLevelsBps = bad
+		if c.Validate("m1") == nil {
+			t.Errorf("%v must be refused", bad)
+		}
+	}
+	c.BidWaitingLevelsBps, c.BidCapGwei, c.BidShareBps = []uint64{100, 200}, 0, 0
+	if c.Validate("m1") == nil {
+		t.Fatal("levels without a cap must be refused")
+	}
+}

@@ -2,6 +2,7 @@ package liquidation
 
 import (
 	"context"
+	"encoding/hex"
 	"github.com/dumidu/mev-sim/internal/bid"
 	"math"
 	"strings"
@@ -309,5 +310,51 @@ func TestWaitBatchGuaranteesTheFirst(t *testing.T) {
 	p2, err := m2.Simulate(context.Background(), m2.Detect(context.Background(), strategy.Event{Payload: batchEvent(t)})[0])
 	if err != nil || len(p2.Payload.(*plan).liqs) != 1 || len(p2.Opp.Groups) != 1 {
 		t.Fatalf("fallback to the first alone: %v", err)
+	}
+}
+
+// X2: the experiment arm is FNV-1a(lowercase 0x address) mod n, the SAME numbers tools/test_bid_experiment.py checks
+// (cross-language parity: 0x..aa -> 4147608831 -> arm 3 of 4; Anvil #0 -> 2760290792 -> arm 0 of 4).
+func TestArmOfMatchesPython(t *testing.T) {
+	var aa morpho.Addr
+	aa[19] = 0xaa
+	var anvil morpho.Addr
+	b, _ := hex.DecodeString("f39fd6e51aad88f6f4ce6ab8827279cfffb92266")
+	copy(anvil[:], b)
+	if ArmOf(aa, 4) != 3 || ArmOf(anvil, 4) != 0 || ArmOf(aa, 1) != 0 || ArmOf(aa, 0) != 0 {
+		t.Fatalf("arms %d %d", ArmOf(aa, 4), ArmOf(anvil, 4))
+	}
+}
+
+// X2: with levels, a waiting plan bids its borrower's level; normal hits keep Bid.
+func TestBidLevelsPickTheArm(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr}
+	normal := bid.Rule{ShareBps: 100, FloorWei: 1, CapWei: 1e15}
+	tipOf := func(cfg Config) uint64 {
+		m := New(cfg, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+		ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+		p, err := m.Simulate(context.Background(), ops[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Payload.(*plan).tipWei
+	}
+	arm := ArmOf(v.Key.User, 3)
+	levels := []uint64{100, 100, 100}
+	levels[arm] = 1_000 // only this borrower's arm bids 10x
+	base := tipOf(Config{MinGrossUSD: 1, Bid: normal})
+	got := tipOf(Config{MinGrossUSD: 1, Bid: normal, BidLevels: levels})
+	if got < 10*base || got > 10*base+10 {
+		t.Fatalf("arm %d: tip %d should be ~10 x %d", arm, got, base)
+	}
+	levels[arm] = 100
+	if tipOf(Config{MinGrossUSD: 1, Bid: normal, BidLevels: levels}) != base {
+		t.Fatal("same level = same tip")
 	}
 }

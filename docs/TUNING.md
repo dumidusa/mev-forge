@@ -30,6 +30,7 @@ write it in the log below, compare the next day. Never two knobs at once: you wo
 | Knob | Where | W6 value | Turn it when | Step · safe range | Effect |
 |---|---|---|---|---|---|
 | **waiting-plan bid** | `bid_waiting_share_bps` | 0 (= 300) | bid audit < 50 % beat, NET still positive | +200 bps · ≤ 3,000 | more validity races won; each win keeps a bit less |
+| **bid experiment (X2)** | `bid_waiting_levels_bps` | off | from W6 day 1, to MEASURE the win curve instead of guessing | e.g. `[100, 300, 600, 1000]`, keep fixed until each level has ≥ 30 races | each borrower gets one level (hash); `make research-bidx` = win rate + NET per level |
 | normal-tx bid | `bid_share_bps` | 300 | normal txs land late / not included | +100 bps · ≤ 1,000 | same, for normal txs (a lost normal tx can still pay gas) |
 | bid cap | `bid_cap_gwei` | 6 | the audit shows winners above 6 gwei | +2 · ≤ 20 | protects against one huge tip |
 | slippage buffer | `slip_bps` | 50 | reverts with `LowProfit` (sale worse than the quote) | +25 · ≤ 200 | fewer reverts, a few marginal plans skipped |

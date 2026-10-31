@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx
 
 test:
 	go test ./... -count=1
@@ -66,6 +66,9 @@ research-lanes:
 # X7: 30-day $ with confidence intervals (day-block bootstrap, offline, Stage 1 files on disk)
 research-ci:
 	./tools/research_all.sh ci
+# X2: win rate per bid level of the randomized bid experiment (offline)
+research-bidx:
+	./tools/research_all.sh bidx
 
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:
