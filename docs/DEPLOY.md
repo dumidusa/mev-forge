@@ -99,5 +99,6 @@ offline, also while the bot runs:
 ./bin/liqbot pnl            # NET per UTC day x market: profit - gas (tip + L1 fee), won / reverted / lost
 ./bin/liqbot pnl --days 7   # last week only
 ```
+How to tune from these numbers (one knob a day, safe ranges, the log): [`docs/TUNING.md`](TUNING.md).
 The last line counts **clean days** (a landed or reverted tx and NET ≥ 0). W6.4: raise the caps one step only after
 14 clean days in a row; a person decides, the bot never raises its own caps.

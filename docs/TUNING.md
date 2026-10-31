@@ -1,0 +1,56 @@
+# TUNING — how to tune the bot in W6 (one knob a day)
+
+The bot is live with tiny caps (`config/base_modules_w6.json`). Tuning = read what happened, change **one** knob,
+write it in the log below, compare the next day. Never two knobs at once: you would not know which one helped.
+
+```text
+  every day (~10 min)
+  ┌────────────────────┐   ┌────────────────────────────┐   ┌──────────────────┐   ┌─────────────┐
+  │ 1 READ             │ → │ 2 FIND the weakest number  │ → │ 3 CHANGE 1 knob  │ → │ 4 LOG it    │
+  │ pnl · report ·     │   │ (table below: "when")      │   │ (safe range)     │   │ (this file) │
+  │ alerts · races     │   │                            │   │ restart detect   │   │             │
+  └────────────────────┘   └────────────────────────────┘   └──────────────────┘   └─────────────┘
+         ▲                                                                                │
+         └──────────────────────────── next day: better? keep · worse? undo ◄─────────────┘
+```
+
+## 1. What to read
+
+| Output | Command / file | The question it answers |
+|---|---|---|
+| money per day × market | `./bin/liqbot pnl --days 7` | did we make money? which market? clean-day streak (W6.4) |
+| live results | detect report: `live results (W6, OBSERVED)` | sent / landed / reverted / not included, NET today, positions cooling |
+| bid audit | detect report: `bid audit (W6.1, G4)` · `make research-races` | in the races we were in time for, was our tip ≥ the winner's? |
+| shadow races | `results/10-detect-live/detect_*_races.csv` | in time / late / dropped / no-plan per real liquidation |
+| alerts | webhook + `*_alerts.csv` | NO_BLOCK, RPC_ERRORS, M1_KILLED, LOW_GAS, DRIFT, RULE |
+| lanes | `validity: … parked / not parked` log lines | are good plans waiting for a lane (queue full)? |
+
+## 2. The knobs
+
+| Knob | Where | W6 value | Turn it when | Step · safe range | Effect |
+|---|---|---|---|---|---|
+| **waiting-plan bid** | `bid_waiting_share_bps` | 0 (= 300) | bid audit < 50 % beat, NET still positive | +200 bps · ≤ 3,000 | more validity races won; each win keeps a bit less |
+| normal-tx bid | `bid_share_bps` | 300 | normal txs land late / not included | +100 bps · ≤ 1,000 | same, for normal txs (a lost normal tx can still pay gas) |
+| bid cap | `bid_cap_gwei` | 6 | the audit shows winners above 6 gwei | +2 · ≤ 20 | protects against one huge tip |
+| slippage buffer | `slip_bps` | 50 | reverts with `LowProfit` (sale worse than the quote) | +25 · ≤ 200 | fewer reverts, a few marginal plans skipped |
+| revert cooldown | `cooldown_after_revert_sec` | 600 | the same position reverts again after 10 min | ×2 · ≤ 3,600 | less gas wasted on a broken position |
+| waiting window | `-m1-wait-near` | 0.02 | in-time-waiting is rare but real wins come from 2–4 % away | +0.01 · ≤ 0.05 | more waiting plans (more RPC) |
+| re-price cycle | `-m1-wait-every` | 150 | `RPC_ERRORS` alerts / many 429 | +50 · ≤ 300 | fewer calls, older waiting quotes |
+| lanes | `-lane-keys` (+ `setBot` by the owner) | 1 | lane log shows good plans queued while a lane is busy, and the audit is fine | +1 wallet · ≤ 16 | more plans waiting at once (each wallet needs ~$5 gas) |
+| size cap | `max_size_usd` | 2,000 | **only W6.4:** 14 clean days in a row (`liqbot pnl` says so) | ×2.5 · ≤ 5,000 (code ceiling) | bigger wins, bigger possible loss |
+| gas / loss per day | `max_gas_day_usd` / `max_loss_day_usd` | 2 / 5 | only with the size cap (W6.4) | ×2 · ≤ 20 / 50 | room for more txs |
+
+## 3. Rules
+
+1. **One knob per day**, written in the log. A change counts after ≥ 1 day with ≥ 5 real liquidation races.
+2. **Undo** a change that made NET or the bid audit worse; do not stack a second change on top.
+3. Caps (size, gas, loss) only go up through W6.4 (14 clean days) and never above the code ceilings
+   (`liveMaxSizeUSD` $5k, `liveMaxGasDayUSD` $20, `liveMaxLossDayUSD` $50, `cmd/liqbot/live.go`).
+4. A **killed** M1 stays off until you read why (`M1_KILLED` alert, report line) — fix the cause, then reset.
+5. A calm week can mean $0 with a perfect bot: judge the bot on races it was in time for, not only on dollars.
+
+## 4. Tuning log
+
+| Date | Knob | From → to | Why (numbers) | Next day result | Keep? |
+|---|---|---|---|---|---|
+| | | | | | |

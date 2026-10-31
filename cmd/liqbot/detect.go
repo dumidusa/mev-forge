@@ -403,9 +403,14 @@ func cmdDetect(args []string) int {
 		if a := cfg.Addr("liquidator"); a != "" {
 			liquidator = mustAddr(a)
 		}
+		normalBid := bid.Rule{ShareBps: mc1.BidShareBps, FloorWei: uint64(math.Round(mc1.BidFloorGwei * 1e9)), CapWei: uint64(math.Round(mc1.BidCapGwei * 1e9))}
+		waitBid := bid.Rule{}
+		if mc1.BidWaitingShareBps > 0 { // same floor / cap, its own share
+			waitBid = normalBid
+			waitBid.ShareBps = mc1.BidWaitingShareBps
+		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
-			GasPerExtra: mc1.GasPerExtraLiq, Bid: bid.Rule{ShareBps: mc1.BidShareBps,
-				FloorWei: uint64(math.Round(mc1.BidFloorGwei * 1e9)), CapWei: uint64(math.Round(mc1.BidCapGwei * 1e9))}},
+			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender
@@ -436,12 +441,17 @@ func cmdDetect(args []string) int {
 		}
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag}
 		go mod.run(wctx)
+		waitShare := normalBid.ShareBps
+		if waitBid.ShareBps > 0 {
+			waitShare = waitBid.ShareBps
+		}
 		mode := "DRY-RUN (nothing is ever sent)"
 		if *liveFlag {
 			mode = "⚠ LIVE: real transactions"
 		}
-		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, cooldown %s after a revert, slip %d bps, +%d gas per extra borrower [limits from %s]\n", mode,
-			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.Limits().CooldownAfterRevert, mc1.SlipBps, mc1.GasPerExtraLiq, src)
+		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, cooldown %s after a revert, slip %d bps, +%d gas per extra borrower, bid %d bps of NET (waiting plans %d bps) [limits from %s]\n", mode,
+			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.Limits().CooldownAfterRevert, mc1.SlipBps, mc1.GasPerExtraLiq,
+			normalBid.ShareBps, waitShare, src)
 	}
 
 	d := &detector{livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
