@@ -1,5 +1,6 @@
 .PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes
 .PHONY: fuzz test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-ci
 
 test:
 	go test ./... -count=1
@@ -64,6 +65,9 @@ research-cex:
 # X4: closeness vs first-passage lane ranking on the newest detect run (offline)
 research-lanes:
 	./tools/research_all.sh lanes
+# X7: 30-day $ with confidence intervals (day-block bootstrap, offline, Stage 1 files on disk)
+research-ci:
+	./tools/research_all.sh ci
 
 # news days: liquidation $ after FOMC / CPI / jobs report (offline, Stage 1 files on disk)
 research-news:
