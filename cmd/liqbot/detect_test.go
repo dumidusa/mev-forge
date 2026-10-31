@@ -297,3 +297,27 @@ func TestApplyBlocksNetworkDown(t *testing.T) {
 		t.Fatalf("nothing of the failed block may be applied")
 	}
 }
+
+// W6.1 bid audit: winner's priority fee per gas = effectiveGasPrice - base fee; our tip "wins" when >= it.
+func TestPriorityPerGasAndBidAudit(t *testing.T) {
+	// 0.012 gwei paid, 0.004 gwei base -> 0.008 gwei = 8,000,000 wei per gas
+	if p, ok := priorityPerGas("0xb71b00", "0x3d0900"); !ok || p != 8_000_000 {
+		t.Fatalf("prio %d %v", p, ok)
+	}
+	for _, c := range [][2]string{{"", "0x1"}, {"0x1", ""}, {"0x1", "0x2"}, {"zz", "0x1"}} {
+		if _, ok := priorityPerGas(c[0], c[1]); ok {
+			t.Errorf("%v must be unknown", c)
+		}
+	}
+	bids := []raceBid{{tx: "0xa", ourTip: 20_000_000}, {tx: "0xb", ourTip: 5_000_000}, {tx: "0xc", ourTip: 8_000_000},
+		{tx: "0xd", ourTip: 1}} // 0xd: winner fee unknown -> not counted
+	prio := map[string]uint64{"0xa": 10_000_000, "0xb": 6_000_000, "0xc": 8_000_000}
+	known, beat, w50, w90, o50 := bidAudit(bids, prio)
+	// beat: a (20 > 10) and c (8 = 8, a tie counts as at least the winner's); b loses (5 < 6)
+	if known != 3 || beat != 2 || w50 != 8_000_000 || w90 != 10_000_000 || o50 != 8_000_000 {
+		t.Fatalf("audit known %d beat %d w50 %d w90 %d o50 %d", known, beat, w50, w90, o50)
+	}
+	if k, _, _, _, _ := bidAudit(bids, nil); k != 0 {
+		t.Fatal("no winner fees: nothing known")
+	}
+}
