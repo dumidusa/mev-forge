@@ -15,7 +15,7 @@ CLAUDE.md
 │     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
-│     docs/SYSTEM.md           how the bot works (architecture; QA part after W5.7)
+│     docs/SYSTEM.md           how the bot works (architecture) · docs/QA_W5.md what is tested, gaps, ASSUMED numbers
 │     docs/ROADMAP.md          THE PLAN: phases, weeks, research steps, checkboxes (shortcuts: section 8)
 │     docs/OSS_SCAN.md         ideas from open-source bots (read only, nothing copied) → cards O1–O6 in docs/IDEAS.md
 │     docs/                    design notes (docs/old/ = early plans)

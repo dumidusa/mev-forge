@@ -1,7 +1,7 @@
 # SYSTEM — how the liquidation bot works (W5.8 part 1: architecture)
 
-For Dumidu and for anyone who joins later. Part 2 (QA analysis + the real server numbers) comes after the
-W5.7 one-week dry-run. Numbers are labelled OBSERVED / EXACT / ESTIMATED / ASSUMED like everywhere in this repo.
+For Dumidu and for anyone who joins later. Part 2 = [`docs/QA_W5.md`](QA_W5.md): what is tested and how, the
+gaps, the ASSUMED numbers (the real server numbers are added after the W5.7 one-week dry-run). Numbers are labelled OBSERVED / EXACT / ESTIMATED / ASSUMED like everywhere in this repo.
 `docs/ARCHITECTURE.md` is the older arbitrage **simulator** (`cmd/mevsim`); this file is the **bot** (`cmd/liqbot`).
 
 ---
