@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/liq"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
@@ -203,5 +204,110 @@ func TestFirstPassage(t *testing.T) {
 	}
 	if New(Config{}, env{}, quoter{}, gas{}, nil).lanePriority(10_000, &Watch{Gap: 0.005, Sigma: 1}) != 5_000 {
 		t.Fatal("default model = closeness")
+	}
+}
+
+// rquoter: the test quoter that can also quote on ONE route (X6); the formula ignores the route.
+type rquoter struct{ quoter }
+
+func (q rquoter) SellOn(ctx context.Context, _ dexquote.Route, amounts []*uint256.Int, h string) ([]*uint256.Int, error) {
+	s, err := q.quoter.Sell(ctx, morpho.Addr{}, morpho.Addr{}, amounts, h)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*uint256.Int, len(s))
+	for i := range s {
+		out[i] = s[i].Out
+	}
+	return out, nil
+}
+
+// X6 fixture: 3 waiting positions of one market on the same feed round (the same hand-made position, 3 users),
+// on-chain gaps 0.1 %, 0.3 % and 1.2 %.
+func batchEvent(t *testing.T) *Anticipated {
+	o, h, tr := waiting(t)
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000, Hash: "0xb"}
+	ev := &Anticipated{Block: blk}
+	for i, gap := range []float64{0.003, 0.001, 0.012} { // not sorted on purpose
+		k := h.Key
+		k.User = morpho.Addr{byte(0xa0 + i)}
+		v, err := VirtualHit(o, tr, k, &h.Pos, &h.Market)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev.Hits = append(ev.Hits, v)
+		ev.Watches = append(ev.Watches, Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho",
+			Trigger: tr, Gap: gap, ChainGap: gap})
+	}
+	return ev
+}
+
+func TestWaitBatchGrouping(t *testing.T) {
+	ev := batchEvent(t)
+	off := New(Config{MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	if ops := off.Detect(context.Background(), strategy.Event{Payload: ev}); len(ops) != 3 {
+		t.Fatalf("batching off: one plan per position, got %d", len(ops))
+	}
+	on := New(Config{MinGrossUSD: 1, WaitBatch: true}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	ops := on.Detect(context.Background(), strategy.Event{Payload: ev})
+	// step 0.5 %: the 0.1 % and 0.3 % positions fire together; the 1.2 % one is alone
+	if len(ops) != 2 || len(ops[0].Payload.(*cand).hits) != 2 || len(ops[1].Payload.(*cand).hits) != 1 {
+		t.Fatalf("groups: %d ops", len(ops))
+	}
+	first := ops[0].Payload.(*cand)
+	if first.hits[0].Key.User != (morpho.Addr{0xa1}) || first.watch.ChainGap != 0.001 || len(ops[0].Groups) != 2 ||
+		!strings.Contains(ops[0].Key, morpho.Addr{0xa1}.String()) {
+		t.Fatalf("the closest position leads the batch and names it: %s", ops[0].Key)
+	}
+	// far leaders: a 1.2 % leader only takes positions <= max(1.2 %, 0.5 %) away -> 1.2 % / 1.25 % / 3 % = 3 singles
+	ev.Watches[0].ChainGap, ev.Watches[1].ChainGap, ev.Watches[2].ChainGap = 0.012, 0.0125, 0.03
+	if ops := on.Detect(context.Background(), strategy.Event{Payload: ev}); len(ops) != 3 {
+		t.Fatalf("far leaders: 3 singles, got %d ops", len(ops))
+	}
+	ev.Watches[1].ChainGap = 0.012 // the same trigger distance as the leader -> they fire together
+	if ops := on.Detect(context.Background(), strategy.Event{Payload: ev}); len(ops) != 2 || len(ops[0].Payload.(*cand).hits) != 2 {
+		t.Fatalf("equal gaps batch together, got %d ops", len(ops))
+	}
+}
+
+// The batch's minProfit is what the FIRST borrower alone earns on the batch route (minus the slippage buffer):
+// a fire where the others are skipped can never revert on LowProfit. Without a RouteQuoter: the first alone.
+func TestWaitBatchGuaranteesTheFirst(t *testing.T) {
+	ev := batchEvent(t)
+	cfg := Config{MinGrossUSD: 1, WaitBatch: true, SlipBps: 100, Liquidator: morpho.Addr{0x77}}
+	m := New(cfg, env{}, rquoter{quoter{px: 2090}}, gas{wei: 1e14}, router{})
+	ops := m.Detect(context.Background(), strategy.Event{Payload: ev})
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := p.Payload.(*plan)
+	if len(pl.liqs) != 2 {
+		t.Fatalf("a batch of 2, got %d", len(pl.liqs))
+	}
+	// hand: first-only out at the same quote formula, minus its repay, minus 1 % of the out
+	l0 := pl.liqs[0]
+	out0, _ := rquoter{quoter{px: 2090}}.SellOn(context.Background(), dexquote.Route{}, []*uint256.Int{&l0.SeizedAssets}, "")
+	want := new(uint256.Int).Sub(out0[0], &l0.RepaidAssets)
+	want.Sub(want, new(uint256.Int).Div(new(uint256.Int).Mul(out0[0], uint256.NewInt(100)), uint256.NewInt(10_000)))
+	if !pl.minProfit.Eq(want) {
+		t.Fatalf("minProfit %s, want the first alone %s", pl.minProfit.Dec(), want.Dec())
+	}
+	all := new(uint256.Int).Sub(pl.sale.Out, &pl.repaid)
+	if !pl.minProfit.Lt(all) {
+		t.Fatal("the guarantee must be below what the whole batch earns")
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := tx.Cond.(*validity.Cond); !ok || len(c.Preds) != 3 || tx.GasLimit != m.GasLimit(2) {
+		t.Fatalf("one waiting tx: the first's 3 predicates, batch gas limit; got %+v %d", tx.Cond, tx.GasLimit)
+	}
+	// no RouteQuoter -> no batch: the first alone
+	m2 := New(cfg, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	p2, err := m2.Simulate(context.Background(), m2.Detect(context.Background(), strategy.Event{Payload: batchEvent(t)})[0])
+	if err != nil || len(p2.Payload.(*plan).liqs) != 1 || len(p2.Opp.Groups) != 1 {
+		t.Fatalf("fallback to the first alone: %v", err)
 	}
 }

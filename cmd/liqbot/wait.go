@@ -222,7 +222,7 @@ func (d *detector) anticipate(tip chain.Header) {
 		}
 		sigma, _ := x.f.Vol.Sigma() // X4: 0 until the feed had 5 live updates
 		cs = append(cs, cand{hit: h, watch: liquidation.Watch{Aggregator: x.f.Aggregator.String(), TxSlotBase: x.base,
-			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.eff, Sigma: sigma}, move: x.move, gap: x.gap})
+			NextRound: x.f.Round + 1, Morpho: d.morphoAddr, Trigger: tr, Gap: x.eff, Sigma: sigma, ChainGap: x.gap}, move: x.move, gap: x.gap})
 	}
 	if len(cs) == 0 {
 		return

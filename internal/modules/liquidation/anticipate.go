@@ -31,6 +31,7 @@ type Watch struct {
 	Trigger    validity.Trigger
 	Gap        float64 // share the price must still move to reach the trigger (float pre-pass, ESTIMATED)
 	Sigma      float64 // X4: the feed's volatility per sqrt(second) (0 = unknown -> closeness priority)
+	ChainGap   float64 // X6: the ON-CHAIN gap (Gap may be CEX-corrected, O2); batches group on this one
 }
 
 // FirstPassageProb (X4): chance a driftless random-walk log-price with volatility sigma (per sqrt second)
