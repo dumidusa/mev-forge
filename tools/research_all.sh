@@ -157,6 +157,9 @@ fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "lanes" ]; then
   run "X4 lane check: closeness vs first-passage ranking (newest *_waits.csv, offline)" "$PY" tools/lane_eval.py
+  ok=0
+fi
+
 if [ "$ok" -eq 1 ] && [ "$MODE" = "ci" ]; then
   run "X7 bootstrap: 30-day GROSS with 80 / 95 % intervals (Stage 1 on disk, offline)" "$PY" tools/bootstrap_ci.py
   say ""
