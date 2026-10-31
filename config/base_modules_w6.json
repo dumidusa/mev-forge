@@ -12,6 +12,7 @@
     "gas_per_extra_liq": 150000,
     "bid_share_bps": 300,
     "bid_floor_gwei": 0.02,
-    "bid_cap_gwei": 6
+    "bid_waiting_share_bps": 1000,
+    "bid_cap_gwei": 20
   }
 }
