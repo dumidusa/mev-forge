@@ -60,7 +60,7 @@ func cmdM3Detect(args []string) int {
 	fs := flag.NewFlagSet("m3-detect", flag.ExitOnError)
 	cfgPath := fs.String("config", "config/base.json", "chain config (venues, multicall3, weth, usdc)")
 	rpcURL := fs.String("rpc", "https://mainnet.base.org", "RPC for headers + eth_call (public, no key)")
-	logsURL := fs.String("logs-rpc", "https://base-rpc.publicnode.com", "RPC for eth_getLogs (mainnet.base.org limits it)")
+	logsURL := fs.String("logs-rpc", "https://base-rpc.publicnode.com", "RPC for eth_getBlockReceipts (one call per block = every log)")
 	rps := fs.Float64("rps", 8, "max requests per second per RPC")
 	tokens := fs.String("tokens", defaultCheckTokens+",aero=0x940181a94A35A4569E4529A3CDfB74e38FD98631",
 		"tokens: config name or name=0xaddress; every pair with 2+ pools is watched")
@@ -73,6 +73,8 @@ func cmdM3Detect(args []string) int {
 	span := fs.Int("span", 3, "bitmap words loaded each side of the price word")
 	outDir := fs.String("out-dir", "results/46-m3-backrun", "where the CSV goes")
 	every := fs.Duration("report-every", 10*time.Minute, "print a running report this often")
+	discover := fs.Uint64("discover", 0, "M3.1b: also watch the pairs of the most active pools in the last N blocks (long tail; 300 = 10 min)")
+	discoverPools := fs.Int("discover-pools", 150, "with --discover: keep this many most-swapped pools (their pairs get every pool)")
 	_ = fs.Parse(args)
 
 	cfg, err := chainconf.Load(*cfgPath)
@@ -117,12 +119,40 @@ func cmdM3Detect(args []string) int {
 		}
 		toks = append(toks, ckToken{name: name, a: a})
 	}
+	nListed := len(toks)
+	venues, err := dexquote.BaseVenues(cfg.Addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "m3-detect:", err)
+		return 1
+	}
+	pr := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
+	var found [][2]dexquote.Addr // discovered pairs (token0 < token1)
+	if *discover > 0 {
+		if found, err = m3Discover(ctx, rpc, lrpc, pr, mc, venues, start.Number, *discover, *discoverPools); err != nil {
+			fmt.Fprintln(os.Stderr, "m3-detect: discover:", err)
+			return 1
+		}
+		have := map[dexquote.Addr]bool{}
+		for _, t := range toks {
+			have[t.a] = true
+		}
+		for _, pk := range found {
+			for _, a := range pk {
+				if !have[a] {
+					have[a] = true
+					toks = append(toks, ckToken{name: "?", a: a})
+				}
+			}
+		}
+		fmt.Printf("discover: %d pairs from the %d most-swapped pools of the last %d blocks → %d tokens (%d not in --tokens: UNVERIFIED prices)\n",
+			len(found), *discoverPools, *discover, len(toks), len(toks)-nListed)
+	}
 	var calls []multicall.Call
 	for _, t := range toks {
 		calls = append(calls, multicall.Call{Target: t.a.String(), Data: sel4("symbol()")},
 			multicall.Call{Target: t.a.String(), Data: sel4("decimals()")})
 	}
-	res, err := multicall.Do(ctx, rpc, mc, calls, blk)
+	res, err := mcChunked(ctx, rpc, mc, calls, blk)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "m3-detect: symbols:", err)
 		return 1
@@ -132,29 +162,49 @@ func cmdM3Detect(args []string) int {
 		if r := res[2*i+1]; r.OK && len(r.Data) >= 32 {
 			toks[i].dec = int(new(uint256.Int).SetBytes32(r.Data[:32]).Uint64())
 		}
-		if toks[i].sym == "" {
+		if toks[i].sym == "" && i >= nListed {
+			toks[i].sym = toks[i].a.String()[:8] // discovered: no symbol() (bytes32 / none)
+		} else if toks[i].sym == "" {
 			fmt.Fprintf(os.Stderr, "m3-detect: %s (%s) has no symbol(): not a token?\n", toks[i].name, toks[i].a)
 			return 1
+		}
+		if i >= nListed {
+			toks[i].sym += "*" // * = discovered, price not checked against DefiLlama
 		}
 	}
 	weth, usdc := strings.ToLower(cfg.Addr("weth")), strings.ToLower(cfg.Addr("usdc"))
 
-	// 2. every pool of every pair: Uniswap V3 tiers, Slipstream spacings (3 deployments), Aerodrome V2 vol + stable
-	venues, err := dexquote.BaseVenues(cfg.Addr)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "m3-detect:", err)
-		return 1
+	// 2. every pool of every pair: Uniswap V3 tiers, Slipstream spacings (3 deployments), Aerodrome V2 vol + stable.
+	// pairs = every pair of the --tokens list + the discovered pairs
+	byAddr := map[dexquote.Addr]ckToken{}
+	for _, t := range toks {
+		byAddr[t.a] = t
 	}
-	pr := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
+	var keys [][2]ckToken
+	seen := map[[2]dexquote.Addr]bool{}
+	addKey := func(a, b ckToken) {
+		if strings.ToLower(b.a.String()) < strings.ToLower(a.a.String()) {
+			a, b = b, a
+		}
+		if k := [2]dexquote.Addr{a.a, b.a}; !seen[k] && a.a != b.a {
+			seen[k] = true
+			keys = append(keys, [2]ckToken{a, b})
+		}
+	}
+	for i := 0; i < nListed; i++ {
+		for j := i + 1; j < nListed; j++ {
+			addKey(toks[i], toks[j])
+		}
+	}
+	for _, pk := range found {
+		addKey(byAddr[pk[0]], byAddr[pk[1]])
+	}
 	var pairs []m3Pair
 	var cands []m3Pool
 	calls = calls[:0]
-	for i := range toks {
-		for j := i + 1; j < len(toks); j++ {
-			t0, t1 := toks[i], toks[j]
-			if strings.ToLower(t1.a.String()) < strings.ToLower(t0.a.String()) {
-				t0, t1 = t1, t0
-			}
+	{
+		for _, key := range keys {
+			t0, t1 := key[0], key[1]
 			p := m3Pair{name: t0.sym + "/" + t1.sym, t0: t0, t1: t1, y: t0, yIs0: true}
 			for _, pick := range []string{usdc, weth} { // count in USDC, else WETH, else token0
 				if strings.ToLower(t1.a.String()) == pick {
@@ -188,7 +238,7 @@ func cmdM3Detect(args []string) int {
 			}
 		}
 	}
-	if res, err = multicall.Do(ctx, rpc, mc, calls, blk); err != nil {
+	if res, err = mcChunked(ctx, rpc, mc, calls, blk); err != nil {
 		fmt.Fprintln(os.Stderr, "m3-detect: getPool:", err)
 		return 1
 	}
@@ -198,6 +248,7 @@ func cmdM3Detect(args []string) int {
 		Logs: func(ctx context.Context, hash string, addrs []string) ([]eth.Log, error) {
 			return chunkedLogs(ctx, lrpc, hash, addrs)
 		}}
+	added := 0
 	book.Start(start)
 	byPair := map[int][]m3Pool{}
 	for i, r := range res {
@@ -221,6 +272,9 @@ func cmdM3Detect(args []string) int {
 			continue // empty pool: no gap can be taken there
 		}
 		byPair[p.pair] = append(byPair[p.pair], p)
+		if added++; added%50 == 0 {
+			fmt.Printf("  loaded %d pools ...\n", added)
+		}
 	}
 	var pools []m3Pool
 	nPairs := 0
@@ -265,7 +319,11 @@ func cmdM3Detect(args []string) int {
 				book.Revert([]chain.Header{prev})
 			}
 			addrs := book.Pools()
-			logs, err := chunkedLogs(ctx, lrpc, nh.Hash, addrs)
+			ours := map[string]bool{}
+			for _, a := range addrs {
+				ours[strings.ToLower(a)] = true
+			}
+			logs, err := receiptLogs(ctx, lrpc, nh, ours)
 			if err != nil {
 				if fails++; fails >= 10 {
 					fmt.Println("verdict: ⚠️ cannot fetch logs (try another --logs-rpc)")
@@ -587,4 +645,118 @@ func m3CSV(dir string, block uint64, rows []m3Row) error {
 	w.Flush()
 	fmt.Println("csv:", path)
 	return w.Error()
+}
+
+// receiptLogs: every pool event of block h (Swap / Mint / Burn / Sync) from ONE eth_getBlockReceipts call (public RPCs
+// refuse eth_getLogs without an address list; receipts work: ~0.6 MB, 0.2-0.5 s per block, OBSERVED), kept for `ours`
+// (nil = all). By number -> every log must carry the header's hash (else a reorg: retried next round).
+func receiptLogs(ctx context.Context, c *eth.Client, h chain.Header, ours map[string]bool) ([]eth.Log, error) {
+	rs, err := c.BlockReceipts(ctx, h.Number)
+	if err != nil {
+		return nil, err
+	}
+	var out []eth.Log
+	for _, r := range rs {
+		for _, l := range r.Logs {
+			if l.BlockHash != h.Hash {
+				return nil, fmt.Errorf("block %d: receipt log from %s, header %s (reorg)", h.Number, l.BlockHash, h.Hash)
+			}
+			if len(l.Topics) == 0 || (ours != nil && !ours[l.Address]) {
+				continue
+			}
+			switch strings.ToLower(l.Topics[0]) {
+			case clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn, clmm.TopicSyncV2:
+				l.TxIndex = r.TxIndex
+				out = append(out, l)
+			}
+		}
+	}
+	return out, nil
+}
+
+// mcChunked: multicall in chunks of 200 (one huge eth_call hits public RPC gas / size limits)
+func mcChunked(ctx context.Context, rpc multicall.Caller, mc string, calls []multicall.Call, blk any) ([]multicall.Result, error) {
+	var out []multicall.Result
+	for at := 0; at < len(calls); at += 200 {
+		r, err := multicall.Do(ctx, rpc, mc, calls[at:min(at+200, len(calls))], blk)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r...)
+	}
+	return out, nil
+}
+
+// m3Discover: count Swap / Sync logs per pool over the last n blocks (all of Base), keep the top `keep` pools whose
+// factory() is one of our venues' (Uniswap V3, 3 Slipstream deployments, Aerodrome V2) and return their token pairs.
+func m3Discover(ctx context.Context, rpc, lrpc *eth.Client, pr *dexquote.PoolRouter, mc string, venues []dexquote.Venue,
+	head, n uint64, keep int) ([][2]dexquote.Addr, error) {
+	count := map[string]int{}
+	for b := head - n + 1; b <= head; b++ {
+		rs, err := lrpc.BlockReceipts(ctx, b)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			for _, l := range r.Logs {
+				if len(l.Topics) > 0 && (strings.ToLower(l.Topics[0]) == clmm.TopicSwap || strings.ToLower(l.Topics[0]) == clmm.TopicSyncV2) {
+					count[l.Address]++
+				}
+			}
+		}
+		if (b-head+n)%50 == 0 {
+			fmt.Printf("  discover: %d / %d blocks read\n", b-head+n, n)
+		}
+	}
+	addrs := make([]string, 0, len(count))
+	for a := range count {
+		addrs = append(addrs, a)
+	}
+	sort.Slice(addrs, func(i, j int) bool {
+		return count[addrs[i]] > count[addrs[j]] || (count[addrs[i]] == count[addrs[j]] && addrs[i] < addrs[j])
+	})
+	ours := map[dexquote.Addr]bool{}
+	for vi := range venues {
+		v := &venues[vi]
+		switch v.Kind {
+		case dexquote.Solidly:
+			ours[v.Factory] = true
+		case dexquote.V3, dexquote.CL:
+			f, err := pr.Factory(ctx, v)
+			if err != nil {
+				return nil, err
+			}
+			ours[f] = true
+		}
+	}
+	fmt.Printf("discover: %d pools emitted Swap / Sync in blocks %d-%d; checking the busiest on our venues\n", len(addrs), head-n+1, head)
+	var out [][2]dexquote.Addr
+	seen := map[[2]dexquote.Addr]bool{}
+	kept := 0
+	for at := 0; at < len(addrs) && kept < keep; at += 100 {
+		batch := addrs[at:min(at+100, len(addrs))]
+		var calls []multicall.Call
+		for _, a := range batch {
+			calls = append(calls, multicall.Call{Target: a, Data: sel4("factory()")}, multicall.Call{Target: a, Data: sel4("token0()")},
+				multicall.Call{Target: a, Data: sel4("token1()")})
+		}
+		res, err := multicall.Do(ctx, rpc, mc, calls, eth.Qty(head))
+		if err != nil {
+			return nil, err
+		}
+		for i := range batch {
+			f, ok1 := dexquote.PoolAt(res[3*i])
+			t0, ok2 := dexquote.PoolAt(res[3*i+1])
+			t1, ok3 := dexquote.PoolAt(res[3*i+2])
+			if !ok1 || !ok2 || !ok3 || !ours[f] || kept >= keep {
+				continue
+			}
+			kept++
+			if k := [2]dexquote.Addr{t0, t1}; !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	return out, nil
 }
