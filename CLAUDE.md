@@ -28,6 +28,8 @@ CLAUDE.md
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
 │        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py
 │     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2) / research-lanes (X4)   research steps in one go → ONE log in results/_runs/ to attach
+│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_bid_ev.py
+│     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2)   research steps in one go → ONE log in results/_runs/ to attach
 │        (Dumidu does not want to run scripts one by one: add every new research script to tools/research_all.sh)
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)

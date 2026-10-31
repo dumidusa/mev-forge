@@ -86,7 +86,7 @@ def main():
         rows = list(csv.DictReader(fh))
     txs = sorted({r["tx"] for r in rows if r.get("race") in KEEP})
     print(f"{len(txs)} winning txs to classify ({a.races})")
-    cls_of, prio_of, base_of = {}, {}, {}
+    cls_of, prio_of, base_of, block_base = {}, {}, {}, {}
     for i, tx in enumerate(txs):
         try:
             rc = rpc.call("eth_getTransactionReceipt", [tx])
@@ -97,11 +97,18 @@ def main():
             egp = m.ih(rc.get("effectiveGasPrice") or 0)
             if b and egp >= base_of.get(b, 0) > 0:
                 prio_of[tx] = egp - base_of[b]
+                block_base[tx] = base_of[b]
         except Exception as e:  # bounded retries inside m.RPC; one bad tx = '?'
             cls_of[tx] = "?"
             print(f"  {tx[:12]}: {e}")
         if (i + 1) % 50 == 0:
             print(f"  {i + 1}/{len(txs)}")
+    fees = a.races.replace("_races.csv", "_winner_fees.csv")  # X1 (tools/bid_ev.py) reads this offline
+    with open(fees, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["tx", "cls", "prio_wei", "base_fee_wei"])
+        for tx in txs:
+            w.writerow([tx, cls_of.get(tx, "?"), prio_of.get(tx, ""), block_base.get(tx, "")])
     res = split(rows, cls_of)
     lines = [f"RACE SPLIT - {a.races} (class OBSERVED from the winner's receipt; NET = our dry-run plan, ESTIMATED)",
              f"{'race':16s} {'class':7s} {'count':>6s} {'our NET est':>12s}"]
@@ -124,7 +131,7 @@ def main():
     out = a.races.replace("_races.csv", "_race_split.txt")
     with open(out, "w") as fh:
         fh.write("\n".join(lines) + "\n")
-    print(f"\nsaved {out}")
+    print(f"\nsaved {out} + {fees}")
 
 
 if __name__ == "__main__":

@@ -166,7 +166,9 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "news" ]; then
 fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "races" ]; then
-  run "W6.1 race check: in-time races split SVR vs PUBLIC (newest races.csv)" "$PY" tools/race_svr_split.py
+  if run "W6.1 race check: in-time races split SVR vs PUBLIC (newest races.csv)" "$PY" tools/race_svr_split.py; then
+    run "X1 EV-optimal bid: every bid policy scored on the same races (offline)" "$PY" tools/bid_ev.py
+  fi
   ok=0
 fi
 
