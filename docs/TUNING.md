@@ -37,6 +37,7 @@ write it in the log below, compare the next day. Never two knobs at once: you wo
 | waiting window | `-m1-wait-near` | 0.02 | in-time-waiting is rare but real wins come from 2–4 % away | +0.01 · ≤ 0.05 | more waiting plans (more RPC) |
 | re-price cycle | `-m1-wait-every` | 150 | `RPC_ERRORS` alerts / many 429 | +50 · ≤ 300 | fewer calls, older waiting quotes |
 | CEX lead (O2) | `-cex binance` | off | always on once `make research-lanes` shows cex+ models ≥ the plain ones | on / off | Binance moves ~23 s before Chainlink in half the updates: plans are ranked by the effective gap (on-chain gap + Binance move) |
+| hedged reads (X8) | `-hedge-ms` (+ `RPC2_URL`) | 0 (off) | seen → decided p95 > 1 s, or `NETWORK` / timeout lines, while RPC2 is set | 300 → 200 ms · ≥ 150 | a hot read slower than this also goes to RPC2, first answer wins. Costs extra RPC2 calls: see `hedged` / `hedge_wins` in the metrics |
 | lane ranking (X4) | `-m1-lane-model` | closeness | `make research-lanes` shows first-passage gives more NET of hits at k = your lanes | closeness / first-passage | which waiting plans get the lanes: NET × P(reach the trigger in 20 s) from each feed's volatility |
 | lanes | `-lane-keys` (+ `setBot` by the owner) | 1 | lane log shows good plans queued while a lane is busy, and the audit is fine | +1 wallet · ≤ 16 | more plans waiting at once (each wallet needs ~$5 gas) |
 | size cap | `max_size_usd` | 2,000 | **only W6.4:** 14 clean days in a row (`liqbot pnl` says so) | ×2.5 · ≤ 5,000 (code ceiling) | bigger wins, bigger possible loss |
