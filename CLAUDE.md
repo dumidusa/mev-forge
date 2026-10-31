@@ -24,6 +24,7 @@ CLAUDE.md
 ├── 4. HOW TO RUN / TEST
 │     go build -o bin/mevsim ./cmd/mevsim && go test ./...
 │     go build -o bin/liqbot ./cmd/liqbot && ./bin/liqbot doctor
+│     contracts: cd contracts && forge test (Mac) · tools/forge_cloud.sh (cloud session: solcjs shim, same 0.8.28)
 │     server: docs/DEPLOY.md (docker compose up -d; liqbot latency --label <region>)
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
 │        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py; test_bid_ev.py; test_bootstrap_ci.py; test_bid_experiment.py; test_session_study.py

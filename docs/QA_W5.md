@@ -25,7 +25,7 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 |---|---|---|---|
 | Go unit | `go test ./...` | 273 test funcs, 46 packages | cloud + Mac (seconds) |
 | Python research | `tools/test_*.py` (in every `make research-*`) | 238 test funcs, 24 files | cloud + Mac |
-| Solidity | `forge test` (`contracts/test/`) | 49 tests, 6 files (incl. 2 fuzz, fork replays) | **Mac only** (no solc in the cloud) |
+| Solidity | `forge test` (`contracts/test/`) | 49 tests, 6 files (incl. 2 fuzz, fork replays) | Mac; cloud via `tools/forge_cloud.sh` (solcjs 0.8.28 shim, 48 passed + 1 fork test skipped, 2026-10-31) |
 | Live read-only | `liqbot detect` (dry-run modules) | 8 h run 2026-10-29 + earlier 1 h runs | Mac → server (W5.7) |
 | Live sequencer | `liqbot validity-e2e` | ⏳ not run yet (no test ETH: option C at W6) | Mac |
 
@@ -112,7 +112,8 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 ```bash
 go build ./... && go vet ./... && go test ./...          # Go: all packages (cloud or Mac)
 for t in tools/test_*.py; do python3 "$t"; done            # Python research tools
-cd contracts && forge test -vv                             # Solidity, Mac only (fork tests need BASE_RPC)
+cd contracts && forge test -vv                             # Solidity on the Mac (fork tests need BASE_RPC)
+tools/forge_cloud.sh                                       # Solidity in a cloud session (no native solc download)
 make research-quick                                        # all Python tests + a small research run, ONE log
 ./bin/liqbot detect -modules m1 -duration 8h               # live read-only integration (no keys)
 ```
