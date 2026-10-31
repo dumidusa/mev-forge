@@ -214,13 +214,22 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	return nil
 }
 
+// built is the block a plan was priced at: its quotes and calldata are from then. Not Cond.Head, which a
+// re-park moves forward with the same (old) calldata.
+func built(tx strategy.Tx) uint64 {
+	if b := tx.Plan.Opp.Block; b > 0 {
+		return b
+	}
+	return tx.Cond.(*Cond).Head.Number
+}
+
 // enqueue keeps a plan that found no free lane (call with s.mu held). The same key keeps only its newest
 // plan; when the queue is full the lowest priority leaves (or the new plan, if it is the lowest).
 func (s *Sender) enqueue(module string, tx strategy.Tx, c *Cond) {
 	if s.queue == nil {
 		s.queue = map[string]queued{}
 	}
-	if old, ok := s.queue[c.Key]; ok && old.tx.Cond.(*Cond).Head.Number > c.Head.Number {
+	if old, ok := s.queue[c.Key]; ok && built(old.tx) > built(tx) {
 		return // a newer plan for this key is already queued
 	}
 	if _, ok := s.queue[c.Key]; !ok && len(s.queue) >= maxQueued {
@@ -390,10 +399,10 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		if !ok || c == nil {
 			return
 		}
-		if old, ok := byKey[c.Key]; ok && old.built >= c.Head.Number {
-			return // keep the newest plan of a key
+		if old, ok := byKey[c.Key]; ok && old.built >= built(tx) {
+			return // keep the newest plan of a key (a re-priced one beats a re-park of old calldata)
 		}
-		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: c.Priority, built: c.Head.Number, reparked: reparked}
+		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: c.Priority, built: built(tx), reparked: reparked}
 	}
 	s.mu.Lock()
 	free := 0
