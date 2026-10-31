@@ -140,6 +140,10 @@ M4  ─────────────────────────�
 - order from docs/STRATEGY.md "Final decision": M1 ($8–10k) → **M3 Base arb with validity txs ($5–20k)** →
   M4 ETH rate arb ($1–5k, maybe). M2 ETH Flashbots arb stays parked (bots pay 58–82 % to builders)
 - M3 needs first: R9 (what a validity-tx backrun would win on Base, after Cobalt) · the W5.1b(c) validity proof
+- [ ] M3.1 **dry-run detector** — 🟡 code ✅ 2026-10-31: `liqbot m3-detect` (separate process, public RPCs, sends
+  nothing) replays each block tx by tx on exact local pools (X5 book) → every two-pool gap a swap opens, its best
+  size + GROSS, who closed it (next tx / later / still open) → `results/46-m3-backrun/`. ⏳ next: 24 h run incl. NY hours,
+  then long-tail pools (R9's top arbs are not blue chips) and 3-pool cycles
 
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market (🟡 2026-10-29 live wiring ✅: `detect -live` behind 6 gates, `config/base_modules_w6.json`, router normal / validity, receipt watcher → Runner; docs/DEPLOY.md §5); every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6

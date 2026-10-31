@@ -12,6 +12,7 @@ CLAUDE.md
 ├── 3. PROJECT MAP
 │     cmd/mevsim + internal/   Go: arb simulator, preliq scanner, HyperSync client
 │     cmd/liqbot               the liquidation bot (doctor · positions · oracles · detect = Week 2, log only)
+│                              m3-detect = M3 backrun dry run (separate process, internal/modules/backrun)
 │     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
