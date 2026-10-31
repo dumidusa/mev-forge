@@ -15,6 +15,7 @@
 #                          winners' fees, what a validity-tx bot could take (M3 decision)
 #   ARB_END=2026-10-27 make research-arb   R9 on a chosen (calm) day instead of the last 24 h
 #   make research-cex      O2 step 1: seconds Binance leads Chainlink on Base (sample 1 h first, then the 8 h window)
+#   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -58,6 +59,7 @@ skip() { NAMES+=("$1"); STATUS+=("SKIP ($2)"); say ""; say "══════�
 say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(git rev-parse --short HEAD 2>/dev/null)"
 KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
 [ "$MODE" = "news" ] && KEYS=""
+[ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
@@ -148,6 +150,11 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "cex" ]; then
   fi
   say ""
   say "Report:  results/37-cex-lead/report.txt · updates.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "bidx" ]; then
+  run "X2 bid experiment: win rate per bid level (offline)" "$PY" tools/bid_experiment.py
   ok=0
 fi
 

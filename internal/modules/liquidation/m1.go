@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/dumidu/mev-sim/internal/bid"
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -96,6 +97,24 @@ type Config struct {
 	// BidWaiting: the rule for waiting (validity) plans; the zero Rule = Bid. A lost validity tx costs $0, so
 	// a waiting plan can offer a bigger share than a normal tx (tune from the W6.1 bid audit)
 	BidWaiting bid.Rule
+	// BidLevels (X2 experiment, OFF when < 2 levels): each waiting plan bids one of these shares of NET, chosen
+	// by ArmOf(borrower): the same borrower always gets the same level, so the win rate per level can be
+	// measured live (a lost validity tx costs $0). Floor / cap of the waiting rule stay.
+	BidLevels []uint64
+}
+
+// ArmOf is the X2 experiment arm of a borrower: FNV-1a (32 bit) of its lowercase 0x address mod n. Python
+// (tools/bid_experiment.py) computes the same arm from races.csv. Pure: tested in both languages.
+func ArmOf(user morpho.Addr, n int) int {
+	if n <= 1 {
+		return 0
+	}
+	h := uint32(2166136261)
+	for _, c := range []byte(strings.ToLower(user.String())) {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	return int(h % uint32(n))
 }
 
 type M1 struct {
@@ -351,6 +370,9 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	rule := m.cfg.Bid
 	if c.watch != nil && m.cfg.BidWaiting != (bid.Rule{}) {
 		rule = m.cfg.BidWaiting
+	}
+	if c.watch != nil && len(m.cfg.BidLevels) > 1 && rule != (bid.Rule{}) {
+		rule.ShareBps = m.cfg.BidLevels[ArmOf(c.hits[0].Key.User, len(m.cfg.BidLevels))]
 	}
 	if rule != (bid.Rule{}) {
 		t, cost, ok := rule.Tip(bestNet, m.gas.Used(len(c.hits)), c.env.NativeUSD())

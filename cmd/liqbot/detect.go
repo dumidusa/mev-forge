@@ -410,7 +410,7 @@ func cmdDetect(args []string) int {
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
-			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid},
+			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
 			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender
@@ -444,6 +444,10 @@ func cmdDetect(args []string) int {
 		waitShare := normalBid.ShareBps
 		if waitBid.ShareBps > 0 {
 			waitShare = waitBid.ShareBps
+		}
+		if len(mc1.BidWaitingLevelsBps) > 1 {
+			fmt.Printf("modules   X2 bid experiment ON: waiting plans bid %v bps of NET, level = FNV-1a(borrower) mod %d (keep this list fixed while it runs)\n",
+				mc1.BidWaitingLevelsBps, len(mc1.BidWaitingLevelsBps))
 		}
 		mode := "DRY-RUN (nothing is ever sent)"
 		if *liveFlag {
