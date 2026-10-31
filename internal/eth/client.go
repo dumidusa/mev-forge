@@ -44,6 +44,32 @@ func IsThrottle(err error) bool {
 	return false
 }
 
+// IsNodeLag reports a node-side failure that another endpoint may not have (X14): the node has not synced the
+// block yet, pruned its state, or failed internally. A revert, bad params or a log-range limit are NOT: they
+// would fail the same way anywhere.
+func IsNodeLag(err error) bool {
+	var re *RPCError
+	if !errors.As(err, &re) || IsThrottle(err) {
+		return false
+	}
+	m := strings.ToLower(re.Message)
+	for _, k := range []string{"revert", "invalid", "insufficient", "nonce", "already known", "underpriced", "gas"} {
+		if strings.Contains(m, k) {
+			return false
+		}
+	}
+	if re.Code == -32603 { // JSON-RPC internal error
+		return true
+	}
+	for _, k := range []string{"header not found", "unknown block", "block not found", "missing trie node",
+		"not available", "unavailable", "timeout", "timed out", "syncing", "internal error"} {
+		if strings.Contains(m, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsLogLimit reports whether err is a provider "range/result too large" error.
 // Providers word this differently; we match the common forms. Throttling is
 // never a log limit (splitting the range would not help).
@@ -267,6 +293,10 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 				if e := retryThrottle(r.Error, ""); e != nil {
 					return e
 				}
+				continue
+			}
+			if IsNodeLag(r.Error) && next() { // X14: a lagging / broken node -> the next endpoint at once
+				lastErr = r.Error
 				continue
 			}
 			return r.Error
