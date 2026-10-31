@@ -73,6 +73,9 @@ CLAUDE.md
 │     W6.1 shadow ✅ (results/10-detect-live, 8 h crash wave 2026-10-29): 231 in-time races, 226 PUBLIC (only 5 SVR) → real races
 │        NET/row median $149 p90 $603, top 10 = 13 %; capped $100/row ≈ $16k in 8 h before win share (ESTIMATED)
 │        177 PUBLIC wins SAME block as the update → rivals park validity txs too → fee per gas decides (corrects R6)
+│     R9 ✅ (results/12-arb-validity, 2026-10-31): Base arbs 98 % = backruns of ONE swap (validity shape fits)
+│        calm day NET all bots $258k/30d (crash day $1.08M) · winners pay 56 % of profit as tip (fee war)
+│        new validity bot at 5 % share, paying winners' tip: calm $4.9k · crash $37.8k /30d (ESTIMATED) → M3 = #2
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
