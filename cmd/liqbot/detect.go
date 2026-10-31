@@ -422,6 +422,7 @@ func cmdDetect(args []string) int {
 		if err := r.Add(m1, mc1.Limits()); err != nil {
 			return fail("modules", err)
 		}
+		m1.SetCooling(func(g string) bool { _, c := r.Cooling(liquidation.Name, g); return c }) // O5, before the first event
 		if s, ok := snd.(startOnFirstUse); ok {
 			s.start(r.Record) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
 		}
@@ -438,8 +439,8 @@ func cmdDetect(args []string) int {
 		if *liveFlag {
 			mode = "⚠ LIVE: real transactions"
 		}
-		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, slip %d bps, +%d gas per extra borrower [limits from %s]\n", mode,
-			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.SlipBps, mc1.GasPerExtraLiq, src)
+		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, cooldown %s after a revert, slip %d bps, +%d gas per extra borrower [limits from %s]\n", mode,
+			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.Limits().CooldownAfterRevert, mc1.SlipBps, mc1.GasPerExtraLiq, src)
 	}
 
 	d := &detector{livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
@@ -843,6 +844,11 @@ loop:
 		st := mod.r.Stats()[liquidation.Name]
 		fmt.Fprintf(w, "%-34s M1: %d opportunities, %d simulated, %d would be sent (dry-run), %d dropped %v, %d events dropped (busy)\n",
 			"modules (W5.0c, dry-run)", st.Detected, st.Simulated, st.DryRun, st.Dropped, mod.actions, mod.dropped.Load())
+		if mod.live {
+			fmt.Fprintf(w, "%-34s M1: %d sent · %d landed · %d reverted · %d not included · NET today %s, all %s · gas today %s · %d positions cooling (O5)\n",
+				"live results (W6, OBSERVED)", st.Sent, st.Landed, st.Reverted, st.Lost, centsUSD(st.NetDayCents), centsUSD(st.NetAllCents),
+				centsUSD(st.GasDayCents), st.Cooling)
+		}
 	}
 	fmt.Fprintf(w, "%-34s %d Morpho + %d Aave positions were unhealthy when we started (nobody liquidates them) · %d hits in UNVERIFIED markets · %d dust hits (< $%.0f GROSS): counted, not shown\n",
 		"not shown", len(d.stuck), len(d.aStuck), d.nUnverified, d.nDust, d.minGross)

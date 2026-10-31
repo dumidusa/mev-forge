@@ -97,7 +97,8 @@ func TestWatcherOutcomes(t *testing.T) {
 	}
 	now = now.Add(2 * time.Minute)
 	res, _ = w.Poll(context.Background())
-	if len(res) != 1 || res[0].Status != "not-included" || got["M1"][2] != (strategy.Outcome{}) {
+	ni := got["M1"][2]
+	if len(res) != 1 || res[0].Status != "not-included" || ni.Landed || ni.Reverted || ni.NetCents != 0 || ni.GasCostCents != 0 {
 		t.Fatalf("timeout: %+v", res)
 	}
 }
@@ -132,5 +133,27 @@ func TestWatcherTripsKillSwitch(t *testing.T) {
 	_, _ = w.Poll(context.Background())
 	if st := r.Stats()["m"]; !st.Killed || st.Reverted != 4 {
 		t.Fatalf("kill switch from receipts: %+v", st)
+	}
+}
+
+// O5 end to end: a reverted receipt cools the plan's positions in the Runner (the Key when it has no Groups).
+func TestWatcherCoolsRevertedPositions(t *testing.T) {
+	r := strategy.NewRunner(nil, nil, nil)
+	_ = r.Add(mod{}, strategy.Limits{Enabled: true, MinNetCents: 1, MaxSizeCents: 1e9, MaxGasDayCents: 1e6, MaxLossDayCents: 1e6,
+		MaxRevertsInRow: 9, CooldownAfterRevert: time.Minute})
+	n := &rcNode{rcs: map[string]string{hx(hash(1)): receipt("0x0"), hx(hash(2)): receipt("0x0"), hx(hash(3)): receipt("0x1")}}
+	w := &Watcher{RPC: n, NativeUSD: func() float64 { return 4000 }, Token: func([20]byte) (float64, uint8, bool) { return 0, 0, false },
+		Record: r.Record}
+	w.Add(Pending{Hash: hash(1), Module: "m", SentAt: time.Now(),
+		Plan: strategy.Plan{Opp: strategy.Opportunity{Key: "mkt:batch2", Groups: []string{"mkt:u1", "mkt:u2"}}}},
+		Pending{Hash: hash(2), Module: "m", SentAt: time.Now(), Plan: strategy.Plan{Opp: strategy.Opportunity{Key: "solo"}}},
+		Pending{Hash: hash(3), Module: "m", SentAt: time.Now(), Plan: strategy.Plan{Opp: strategy.Opportunity{Key: "won", Groups: []string{"mkt:u3"}}}})
+	if _, err := w.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for g, want := range map[string]bool{"mkt:u1": true, "mkt:u2": true, "solo": true, "mkt:u3": false, "mkt:batch2": false} {
+		if _, ok := r.Cooling("m", g); ok != want {
+			t.Errorf("%s cooling = %v, want %v", g, ok, want)
+		}
 	}
 }

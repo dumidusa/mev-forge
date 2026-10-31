@@ -96,13 +96,21 @@ type Config struct {
 }
 
 type M1 struct {
-	cfg    Config
-	env    Env
-	quote  Quoter
-	gas    Gas
-	router Router
-	buf    []byte // calldata buffer, reused (no allocation once grown)
+	cfg     Config
+	env     Env
+	quote   Quoter
+	gas     Gas
+	router  Router
+	buf     []byte                  // calldata buffer, reused (no allocation once grown)
+	cooling func(group string) bool // O5: the Runner's revert cooldown (nil = none)
 }
+
+// SetCooling hands M1 the Runner's cooldown check (call before the first event): a borrower whose tx
+// reverted recently is left out of a batch, so one broken position does not stop the others.
+func (m *M1) SetCooling(f func(group string) bool) { m.cooling = f }
+
+// PosGroup is the cooldown unit of one position (Opportunity.Groups).
+func PosGroup(k morpho.PosKey) string { return k.Market.String() + ":" + k.User.String() }
 
 func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	if cfg.DeadlineSec == 0 {
@@ -172,6 +180,9 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		if h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
 			continue
 		}
+		if m.cooling != nil && m.cooling(PosGroup(h.Key)) { // reverted recently: the rest of the batch goes
+			continue
+		}
 		usd, dec, ok := env.Token(h.Market.Params.LoanToken)
 		if !ok {
 			continue
@@ -197,8 +208,12 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		if len(g.hits) > 1 {
 			key = fmt.Sprintf("%s:batch%d", id.String(), len(g.hits))
 		}
+		gs := make([]string, len(g.hits))
+		for i := range g.hits {
+			gs[i] = PosGroup(g.hits[i].Key)
+		}
 		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: b.Block.Number, Key: key,
-			EstNetCents: cents(g.gross), Payload: &cand{hits: g.hits, block: b.Block, env: env}})
+			EstNetCents: cents(g.gross), Payload: &cand{hits: g.hits, block: b.Block, env: env}, Groups: gs})
 	}
 	return out
 }
@@ -215,6 +230,9 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		if i >= len(a.Watches) || h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
 			continue
 		}
+		if m.cooling != nil && m.cooling(PosGroup(h.Key)) {
+			continue
+		}
 		usd, dec, ok := env.Token(h.Market.Params.LoanToken)
 		if !ok {
 			continue
@@ -226,7 +244,8 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		w := a.Watches[i]
 		out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
 			Key:         fmt.Sprintf("v:%s:%s:r%d", h.Key.Market.String(), h.Key.User.String(), w.NextRound),
-			EstNetCents: cents(gross), Payload: &cand{hits: []liq.MorphoHit{*h}, block: a.Block, env: env, watch: &w}})
+			EstNetCents: cents(gross), Payload: &cand{hits: []liq.MorphoHit{*h}, block: a.Block, env: env, watch: &w},
+			Groups: []string{PosGroup(h.Key)}})
 	}
 	return out
 }

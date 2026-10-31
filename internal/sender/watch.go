@@ -166,6 +166,10 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 			}
 			res.Outcome.NetCents = cents(profitUSD - gasUSD)
 		}
+		res.Outcome.Groups = p.Plan.Opp.Groups // O5: the positions to cool if this reverted
+		if len(res.Outcome.Groups) == 0 && p.Plan.Opp.Key != "" {
+			res.Outcome.Groups = []string{p.Plan.Opp.Key}
+		}
 		if w.Record != nil {
 			if err := w.Record(module, res.Outcome); err != nil && firstErr == nil {
 				firstErr = err

@@ -306,6 +306,26 @@ func TestDetectGroupsByMarket(t *testing.T) {
 	}
 }
 
+// O5: every opportunity names its positions (Groups); a borrower in a revert cooldown is left out of the
+// batch while the other borrower of that market still goes.
+func TestDetectCoolingAndGroups(t *testing.T) {
+	b := twoMarkets(t)
+	m := New(Config{MinGrossUSD: 1}, env{}, quoter{}, gas{}, nil)
+	o := m.Detect(context.Background(), strategy.Event{Payload: b})
+	g1, g2 := PosGroup(b.Hits[0].Key), PosGroup(b.Hits[1].Key)
+	if len(o) != 2 || len(o[0].Groups) != 2 || o[0].Groups[0] != g1 || o[0].Groups[1] != g2 || len(o[1].Groups) != 1 {
+		t.Fatalf("groups: %+v / %+v", o[0].Groups, o[1].Groups)
+	}
+	if g1 != b.Hits[0].Key.Market.String()+":"+b.Hits[0].Key.User.String() {
+		t.Fatalf("group = market:user, got %s", g1)
+	}
+	m.SetCooling(func(g string) bool { return g == g1 })
+	o = m.Detect(context.Background(), strategy.Event{Payload: b})
+	if len(o) != 2 || len(o[0].Payload.(*cand).hits) != 1 || o[0].Groups[0] != g2 || strings.Contains(o[0].Key, "batch") {
+		t.Fatalf("the cooling borrower leaves the batch, the other one goes alone: %s %+v", o[0].Key, o[0].Groups)
+	}
+}
+
 // Batch of 2 identical positions, linear sale at 1,995: NET = 2 x (out - repaid) - gas, where batch gas =
 // 0.0001 ETH + 0.00005 ETH for the 2nd borrower = $0.30 at $2,000 (two singles would be $0.40).
 func TestSimulateAndBuildBatch(t *testing.T) {

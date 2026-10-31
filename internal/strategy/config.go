@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ModuleConfig is one module's entry in the config file (dollars, converted to cents by Limits).
@@ -24,6 +25,9 @@ type ModuleConfig struct {
 	MaxGasDayUSD  float64 `json:"max_gas_day_usd"`
 	MaxLossDayUSD float64 `json:"max_loss_day_usd"`
 	MaxReverts    int     `json:"max_reverts_in_row"`
+	// O5: skip a position this long after its tx reverted (doubles per further revert, max 6 h);
+	// 0 / omitted = 600 s. A cooldown is always on: a broken position must not eat the daily loss cap
+	CooldownSec int64 `json:"cooldown_after_revert_sec,omitempty"`
 
 	// module settings (M1); other modules ignore what they do not use
 	SlipBps        uint64 `json:"slip_bps,omitempty"`
@@ -44,6 +48,9 @@ const (
 	ceilSlipBps    = 1_000 // 10 %
 	ceilBidBps     = 5_000 // never offer more than half the NET
 	ceilBidGwei    = 100
+	ceilCooldown   = 86_400 // 1 day
+
+	defaultCooldownSec = 600
 )
 
 // Validate refuses impossible or dangerous values (the bot does not start with them).
@@ -69,6 +76,9 @@ func (c ModuleConfig) Validate(name string) error {
 	}
 	if c.MaxReverts < 0 || c.MaxReverts > ceilReverts {
 		bad("max_reverts_in_row = %d must be 0..%d", c.MaxReverts, ceilReverts)
+	}
+	if c.CooldownSec < 0 || c.CooldownSec > ceilCooldown {
+		bad("cooldown_after_revert_sec = %d must be 0..%d (0 = %d)", c.CooldownSec, ceilCooldown, defaultCooldownSec)
 	}
 	if c.SlipBps > ceilSlipBps {
 		bad("slip_bps = %d above %d (10 %%)", c.SlipBps, ceilSlipBps)
@@ -97,8 +107,13 @@ func cents(usd float64) int64 { return int64(math.Round(usd * 100)) }
 
 // Limits converts the dollar config into the Runner's integer cents.
 func (c ModuleConfig) Limits() Limits {
+	cool := c.CooldownSec
+	if cool == 0 {
+		cool = defaultCooldownSec
+	}
 	return Limits{Enabled: c.Enabled, Live: c.Live, MinNetCents: cents(c.MinNetUSD), MaxSizeCents: cents(c.MaxSizeUSD),
-		MaxGasDayCents: cents(c.MaxGasDayUSD), MaxLossDayCents: cents(c.MaxLossDayUSD), MaxRevertsInRow: c.MaxReverts}
+		MaxGasDayCents: cents(c.MaxGasDayUSD), MaxLossDayCents: cents(c.MaxLossDayUSD), MaxRevertsInRow: c.MaxReverts,
+		CooldownAfterRevert: time.Duration(cool) * time.Second}
 }
 
 // LoadModules reads and validates the config file: {"m1": {...}, ...}. Unknown fields are an error

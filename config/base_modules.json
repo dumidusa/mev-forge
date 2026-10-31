@@ -7,6 +7,7 @@
     "max_gas_day_usd": 20,
     "max_loss_day_usd": 50,
     "max_reverts_in_row": 3,
+    "cooldown_after_revert_sec": 600,
     "slip_bps": 50,
     "gas_per_extra_liq": 150000,
     "bid_share_bps": 300,
