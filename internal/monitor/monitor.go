@@ -173,6 +173,27 @@ func (n *Notifier) start() {
 	}()
 }
 
+// Test posts one message now and waits for the answer (liqbot alert-test): nil = the webhook accepted it.
+func (n *Notifier) Test(msg string) error {
+	if n.Webhook == "" {
+		return fmt.Errorf("no webhook set")
+	}
+	c := n.HTTP
+	if c == nil {
+		c = &http.Client{Timeout: 10 * time.Second}
+	}
+	b, _ := json.Marshal(map[string]string{"content": msg, "text": msg})
+	resp, err := c.Post(n.Webhook, "application/json", bytes.NewReader(b))
+	if err != nil {
+		return fmt.Errorf("post failed (network): %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("the webhook answered HTTP %d (wrong / deleted URL?)", resp.StatusCode)
+	}
+	return nil
+}
+
 // Alert never blocks: a full queue drops the webhook post (the terminal line is always printed).
 func (n *Notifier) Alert(kind, msg string) {
 	line := fmt.Sprintf("ALERT  %s %s", kind, msg)

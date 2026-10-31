@@ -100,3 +100,24 @@ func TestRate(t *testing.T) {
 		t.Fatal("no new requests = 0")
 	}
 }
+
+func TestNotifierTest(t *testing.T) {
+	var got string
+	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+		w.WriteHeader(204) // Discord answers 204 No Content
+	}))
+	defer ok.Close()
+	if err := (&Notifier{Webhook: ok.URL}).Test("hello"); err != nil || !strings.Contains(got, `"content":"hello"`) {
+		t.Fatalf("%v %q", err, got)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }))
+	defer bad.Close()
+	if err := (&Notifier{Webhook: bad.URL}).Test("x"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("a deleted webhook must fail clearly: %v", err)
+	}
+	if err := (&Notifier{}).Test("x"); err == nil {
+		t.Fatal("no webhook")
+	}
+}
