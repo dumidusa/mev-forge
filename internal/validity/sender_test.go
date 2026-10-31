@@ -262,3 +262,106 @@ func TestRepark(t *testing.T) {
 		t.Fatal("a failed storage read never re-parks blind")
 	}
 }
+
+func ptx(key string, head uint64, prio int64) strategy.Tx {
+	tx := vtx(key, head)
+	tx.Cond.(*Cond).Priority = prio
+	return tx
+}
+
+func parkedKeys(s *Sender) []string {
+	var ks []string
+	for _, p := range s.Waiting() {
+		ks = append(ks, p.Key)
+	}
+	return ks
+}
+
+// W6 lanes: with one lane, a better plan takes it at the next expiry instead of the first plan keeping it
+// through every re-park; the loser is queued (not lost); stale / dead candidates are dropped.
+func TestRefillGivesTheLaneToTheBestPlan(t *testing.T) {
+	f := &fake{nonces: map[string]uint64{a0: 7}, store: map[string]string{}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	ctx := context.Background()
+	if err := s.Send(ctx, "M1", ptx("low", 100, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Send(ctx, "M1", ptx("high", 101, 500)); !errors.Is(err, ErrNoLane) || s.Queued() != 1 {
+		t.Fatalf("no lane: refused and queued: %v, queued %d", err, s.Queued())
+	}
+	if n := s.Refill(ctx, chain.Header{Number: 102, BaseFee: 5_000_000}, nil); len(n) != 0 || len(f.sent) != 1 {
+		t.Fatalf("no free lane: nothing happens: %v", n)
+	}
+	rs, _ := s.Settle(ctx, 111) // "low" expired unused (bound 110)
+	notes := s.Refill(ctx, chain.Header{Number: 111, BaseFee: 5_000_000}, rs)
+	if got := parkedKeys(s); len(got) != 1 || got[0] != "high" || s.Queued() != 1 || len(notes) != 1 || notes[0] != "high parked (priority 500)" {
+		t.Fatalf("the better plan takes the lane, the expired one waits in the queue: %v queued %d %v", got, s.Queued(), notes)
+	}
+	if p := s.Waiting()[0]; p.Reparks != 0 || p.MaxBlock != 121 || f.sent[1].Nonce() != 7 {
+		t.Fatalf("a queued plan's first park is not a re-park; new bound 111+10; same nonce: %+v", p)
+	}
+	rs, _ = s.Settle(ctx, 122) // "high" expires; it still beats "low"
+	s.Refill(ctx, chain.Header{Number: 122, BaseFee: 5_000_000}, rs)
+	if p := s.Waiting(); len(p) != 1 || p[0].Key != "high" || p[0].Reparks != 1 || s.Queued() != 1 {
+		t.Fatalf("the best plan is re-parked, the other keeps waiting: %+v", p)
+	}
+	// the queued "low" leaves once its contract deadline (99) is too close: 80 + 2 x 10 + 2 >= 99, no RPC
+	reads := len(f.sent)
+	s.Refill(ctx, chain.Header{Number: 125, Timestamp: 80, BaseFee: 5_000_000}, nil)
+	if s.Queued() != 0 || len(f.sent) != reads {
+		t.Fatalf("a queued plan past its deadline is dropped without a send: queued %d", s.Queued())
+	}
+}
+
+func TestRefillSkipsDeadPlans(t *testing.T) {
+	posSlot := uint256.NewInt(9)
+	f := &fake{nonces: map[string]uint64{a0: 1}, store: map[string]string{posSlot.Hex(): word(77)}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	ctx := context.Background()
+	dead := ptx("dead", 100, 900)
+	dead.Cond.(*Cond).Preds = append(dead.Cond.(*Cond).Preds, Storage("0xmorpho", posSlot, nil, "=", uint256.NewInt(78)))
+	if err := s.Send(ctx, "M1", ptx("first", 100, 1)); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Send(ctx, "M1", dead)                  // queued, but its position already changed (77 != 78)
+	_ = s.Send(ctx, "M1", ptx("alive", 100, 50)) // queued, still possible
+	rs, _ := s.Settle(ctx, 111)
+	notes := s.Refill(ctx, chain.Header{Number: 111, BaseFee: 5_000_000}, rs)
+	if got := parkedKeys(s); len(got) != 1 || got[0] != "alive" {
+		t.Fatalf("the dead top plan is skipped, the next best is parked: %v %v", got, notes)
+	}
+	if notes[0] != "dead not parked: position changed" || s.Queued() != 1 { // "first" (priority 1) waits
+		t.Fatalf("notes %v queued %d", notes, s.Queued())
+	}
+}
+
+func TestQueueBoundsAndNewestPlanPerKey(t *testing.T) {
+	f := &fake{nonces: map[string]uint64{}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	ctx := context.Background()
+	_ = s.Send(ctx, "M1", ptx("busy", 1, 0))
+	for i := 0; i < maxQueued; i++ {
+		_ = s.Send(ctx, "M1", ptx(fmt.Sprintf("q%d", i), 1, int64(10+i)))
+	}
+	if s.Queued() != maxQueued {
+		t.Fatalf("full queue: %d", s.Queued())
+	}
+	_ = s.Send(ctx, "M1", ptx("tiny", 1, 1)) // lower than everything queued: not kept
+	_ = s.Send(ctx, "M1", ptx("big", 1, 9_999))
+	s.mu.Lock()
+	_, tiny := s.queue["tiny"]
+	_, big := s.queue["big"]
+	_, q0 := s.queue["q0"]
+	s.mu.Unlock()
+	if tiny || !big || q0 || s.Queued() != maxQueued {
+		t.Fatalf("bounded: the lowest leaves (tiny %v big %v q0 %v, %d)", tiny, big, q0, s.Queued())
+	}
+	_ = s.Send(ctx, "M1", ptx("big", 5, 7))    // a newer plan of the same key replaces the old one
+	_ = s.Send(ctx, "M1", ptx("big", 3, 8000)) // an older one does not
+	s.mu.Lock()
+	c := s.queue["big"].tx.Cond.(*Cond)
+	s.mu.Unlock()
+	if c.Head.Number != 5 || c.Priority != 7 {
+		t.Fatalf("newest plan per key: head %d prio %d", c.Head.Number, c.Priority)
+	}
+}

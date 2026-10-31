@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +43,11 @@ type Cond struct {
 	Head  chain.Header // block the plan was built on (expiry and fee base)
 	Preds []Predicate  // without the block bound: the sender adds it
 
-	reparks int // set by Repark
+	// Priority decides which plans get the few lanes (higher first). M1: NET x closeness to the trigger
+	// (ESTIMATED). 0 = lowest. Without it the first plan would keep a lane through every re-park.
+	Priority int64
+
+	reparks int // set by Repark / Refill
 }
 
 // Parked is one waiting tx.
@@ -71,8 +76,18 @@ type lane struct {
 	parked *Parked
 }
 
+// queued is a plan refused for lack of a lane: a candidate for the next free one (Refill). It leaves when
+// its contract deadline is too close to park it again (the same rule as a re-park), or when better plans
+// fill the bounded queue.
+type queued struct {
+	tx     strategy.Tx
+	module string
+}
+
+const maxQueued = 64 // bounded: the lowest priority leaves first
+
 var (
-	ErrNoLane   = errors.New("validity: every lane has a waiting tx")
+	ErrNoLane   = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
 	ErrParked   = errors.New("validity: this key already has a waiting tx")
 	ErrExpiry   = errors.New("validity: expiry must be 1..29 blocks (Base: <= 60 s ahead)")
 	maxExpiry   = uint64(29) // 58 s at 2 s blocks
@@ -89,6 +104,7 @@ type Sender struct {
 
 	mu    sync.Mutex
 	lanes []lane
+	queue map[string]queued
 	Sent  int
 }
 
@@ -96,7 +112,7 @@ func NewSender(seq, chainRPC RPC, signers []*signer.Signer) (*Sender, error) {
 	if seq == nil || chainRPC == nil || len(signers) == 0 {
 		return nil, errors.New("validity: needs a sequencer, a chain RPC and at least one signer")
 	}
-	s := &Sender{Sequencer: seq, Chain: chainRPC}
+	s := &Sender{Sequencer: seq, Chain: chainRPC, queue: map[string]queued{}}
 	seen := map[[20]byte]bool{}
 	for _, sg := range signers {
 		a := sg.Address()
@@ -154,6 +170,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		}
 	}
 	if li < 0 {
+		s.enqueue(module, tx, c)
 		s.mu.Unlock()
 		return ErrNoLane
 	}
@@ -192,9 +209,37 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: tx.Plan,
 		Module: module, Tx: tx, Reparks: c.reparks}
 	s.Sent++
+	delete(s.queue, c.Key)
 	s.mu.Unlock()
 	return nil
 }
+
+// enqueue keeps a plan that found no free lane (call with s.mu held). The same key keeps only its newest
+// plan; when the queue is full the lowest priority leaves (or the new plan, if it is the lowest).
+func (s *Sender) enqueue(module string, tx strategy.Tx, c *Cond) {
+	if s.queue == nil {
+		s.queue = map[string]queued{}
+	}
+	if old, ok := s.queue[c.Key]; ok && old.tx.Cond.(*Cond).Head.Number > c.Head.Number {
+		return // a newer plan for this key is already queued
+	}
+	if _, ok := s.queue[c.Key]; !ok && len(s.queue) >= maxQueued {
+		low, lowKey := c.Priority, ""
+		for k, q := range s.queue {
+			if p := q.tx.Cond.(*Cond).Priority; p < low {
+				low, lowKey = p, k
+			}
+		}
+		if lowKey == "" {
+			return // the new plan is the lowest: not kept
+		}
+		delete(s.queue, lowKey)
+	}
+	s.queue[c.Key] = queued{tx: tx, module: module}
+}
+
+// Queued is how many plans wait for a lane (status line).
+func (s *Sender) Queued() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.queue) }
 
 // Settle frees every lane whose bound passed at head and says if its tx landed. Call it every block.
 // A nonce read error keeps the lane parked (checked again next block): never reuse a nonce on a guess.
@@ -238,27 +283,18 @@ func (s *Sender) Waiting() []Parked {
 	return out
 }
 
-// Repark: a parked tx expired unused (its price never crossed in time). If it is still worth waiting for, park
-// the SAME calldata again with a new block bound, no new quotes (the plan is re-priced on its own schedule).
-// Not re-parked when:
+// stillValid: can this waiting tx still fire if parked again at head? Not when:
 //   - the contract deadline would pass before the new bound (the tx would revert Expired)
 //   - an "=" predicate no longer holds (the position changed: liquidated / repaid by someone else)
 //   - a ">" predicate is already true (the awaited round happened and did not cross: this tx can never fire)
 //
-// Two eth_getStorageAt per re-park; any read error = no re-park (never park blind).
-func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool, string) {
-	if r.Included {
-		return false, "included"
-	}
-	c, ok := r.Tx.Cond.(*Cond)
+// One eth_getStorageAt per storage predicate; any read error = not valid (never park blind).
+func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.Tx) (bool, string) {
+	c, ok := tx.Cond.(*Cond)
 	if !ok || c == nil {
 		return false, "no conditions"
 	}
-	exp := s.ExpiryBlocks
-	if exp == 0 {
-		exp = defaultExpi
-	}
-	if head.Timestamp+2*exp+2 >= r.Tx.Deadline { // 2 s blocks: the new bound must end before the contract deadline
+	if s.tooLate(head, tx) {
 		return false, "contract deadline"
 	}
 	for _, p := range c.Preds {
@@ -295,14 +331,137 @@ func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool,
 			}
 		}
 	}
-	next := *c
-	next.Head, next.reparks = head, c.reparks+1
-	tx := r.Tx
-	tx.Cond = &next
-	if err := s.Send(ctx, r.Module, tx); err != nil {
+	return true, ""
+}
+
+// tooLate: a new block bound from head would end after the contract deadline (2 s blocks): the tx would
+// revert Expired. No RPC.
+func (s *Sender) tooLate(head chain.Header, tx strategy.Tx) bool {
+	exp := s.ExpiryBlocks
+	if exp == 0 {
+		exp = defaultExpi
+	}
+	return head.Timestamp+2*exp+2 >= tx.Deadline
+}
+
+// again: the same calldata with a new head (block bound + fee base); reparked counts one more re-park.
+func again(tx strategy.Tx, head chain.Header, reparked bool) strategy.Tx {
+	c := *tx.Cond.(*Cond)
+	c.Head = head
+	if reparked {
+		c.reparks++
+	}
+	tx.Cond = &c
+	return tx
+}
+
+// Repark: a parked tx expired unused (its price never crossed in time). If it is still worth waiting for
+// (stillValid), park the SAME calldata again with a new block bound, no new quotes (the plan is re-priced
+// on its own schedule). The live loop uses Refill, which also lets better plans take the lane.
+func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool, string) {
+	if r.Included {
+		return false, "included"
+	}
+	if ok, why := s.stillValid(ctx, head, r.Tx); !ok {
+		return false, why
+	}
+	if err := s.Send(ctx, r.Module, again(r.Tx, head, true)); err != nil {
 		return false, "send: " + err.Error()
 	}
 	return true, ""
+}
+
+// Refill gives the free lanes to the most valuable candidates (Cond.Priority, then the newest plan):
+// the waiting txs that just expired unused (re-park, same calldata) and the plans queued earlier because
+// every lane was busy. Each one passes stillValid first. An expired plan that loses its lane to a better
+// one is queued (it can come back), not lost. Call it after Settle, every block or tick. Returns notes.
+func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result) []string {
+	type cand struct {
+		tx       strategy.Tx
+		module   string
+		key      string
+		prio     int64
+		built    uint64
+		reparked bool // it was parked before (expired unused)
+	}
+	byKey := map[string]cand{}
+	add := func(tx strategy.Tx, module string, reparked bool) {
+		c, ok := tx.Cond.(*Cond)
+		if !ok || c == nil {
+			return
+		}
+		if old, ok := byKey[c.Key]; ok && old.built >= c.Head.Number {
+			return // keep the newest plan of a key
+		}
+		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: c.Priority, built: c.Head.Number, reparked: reparked}
+	}
+	s.mu.Lock()
+	free := 0
+	for i := range s.lanes {
+		if s.lanes[i].parked == nil {
+			free++
+		}
+	}
+	for k, q := range s.queue {
+		if s.tooLate(head, q.tx) {
+			delete(s.queue, k) // too close to its contract deadline: the plan is re-priced on its own schedule
+			continue
+		}
+		add(q.tx, q.module, q.tx.Cond.(*Cond).reparks > 0)
+	}
+	s.mu.Unlock()
+	for _, r := range expired {
+		if !r.Included {
+			add(r.Tx, r.Module, true)
+		}
+	}
+	if len(byKey) == 0 {
+		return nil
+	}
+	cs := make([]cand, 0, len(byKey))
+	for _, c := range byKey {
+		cs = append(cs, c)
+	}
+	sort.Slice(cs, func(i, j int) bool {
+		if cs[i].prio != cs[j].prio {
+			return cs[i].prio > cs[j].prio
+		}
+		if cs[i].built != cs[j].built {
+			return cs[i].built > cs[j].built
+		}
+		return cs[i].key < cs[j].key
+	})
+	var notes []string
+	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); s.mu.Unlock() }
+	for _, c := range cs {
+		if free == 0 {
+			s.mu.Lock() // no lane left: keep it as a candidate for the next free one
+			s.enqueue(c.module, c.tx, c.tx.Cond.(*Cond))
+			s.mu.Unlock()
+			continue
+		}
+		if ok, why := s.stillValid(ctx, head, c.tx); !ok {
+			drop(c.key)
+			if why != "contract deadline" {
+				notes = append(notes, fmt.Sprintf("%s not parked: %s", c.key, why))
+			}
+			continue
+		}
+		err := s.Send(ctx, c.module, again(c.tx, head, c.reparked))
+		switch {
+		case err == nil:
+			free--
+			notes = append(notes, fmt.Sprintf("%s parked (priority %d)", c.key, c.prio))
+		case errors.Is(err, ErrNoLane): // another plan took the lane meanwhile: Send queued it
+			free = 0
+		case errors.Is(err, ErrParked):
+			drop(c.key)
+		default:
+			drop(c.key)
+			notes = append(notes, fmt.Sprintf("%s not parked: %v", c.key, err))
+		}
+	}
+	return notes
 }
 
 // trimHex: eth_getStorageAt returns 32 bytes with leading zeros; uint256 SetFromHex wants no leading zeros.

@@ -12,6 +12,7 @@ package liquidation
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/liq"
@@ -28,6 +29,18 @@ type Watch struct {
 	NextRound  uint32 // the round whose answer the tx waits for
 	Morpho     string
 	Trigger    validity.Trigger
+	Gap        float64 // share the price must still move to reach the trigger (float pre-pass, ESTIMATED)
+}
+
+// LanePriority ranks waiting plans for the few validity lanes: NET x closeness, where a plan one typical
+// alt-feed deviation step away (0.5 %) counts half and one at the 2 % edge a fifth (ASSUMED weights, until
+// O2 measures how often a gap closes). Integer cents in, integer out. Pure: tested.
+func LanePriority(netCents int64, gap float64) int64 {
+	if netCents <= 0 {
+		return 0
+	}
+	bps := int64(math.Round(math.Max(gap, 0) * 1e4))
+	return netCents * 10_000 / (10_000 + 200*bps)
 }
 
 // Anticipated is the event payload: virtual hits (price = at the trigger) + where each one waits.

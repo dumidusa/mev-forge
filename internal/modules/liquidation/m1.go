@@ -406,7 +406,8 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
-		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0])}
+		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
+			Priority: LanePriority(p.NetCents, w.Gap)}
 	}
 	return tx, nil
 }

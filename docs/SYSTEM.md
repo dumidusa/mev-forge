@@ -95,7 +95,7 @@ with debt, OBSERVED). The expensive exact math only runs on the few survivors of
 | slot finder | proves each Chainlink aggregator's storage slot once | → scanner (channel) |
 | watchdog | alert rules every 15 s | reads atomics only |
 | metrics server | `/metrics` | reads atomics only |
-| **live loop** (live only) | every 2 s: settle validity lanes, re-park, poll receipts → `Runner.Record` | sender, watcher, Runner (mutex) |
+| **live loop** (live only) | every 2 s: settle validity lanes, refill free lanes with the best plans (priority), poll receipts → `Runner.Record` + PnL ledger | sender, watcher, Runner (mutex) |
 
 Rule: **one owner per piece of state**. Other goroutines receive copies (`envSnap`, copied hits) or read atomics.
 `go test -race ./...` runs on every change.
@@ -121,7 +121,7 @@ Rule: **one owner per piece of state**. Other goroutines receive copies (`envSna
 | `modules/liquidation` | **M1**: group hits, size (100/75/50/25/10 %), bid, build calldata; waiting plans (`VirtualHit`) |
 | `liqtx` | hand-encoded calldata for `liquidateMorpho` / `liquidateMorphoBatch` |
 | `bid` | priority fee per gas = 3 % of NET / gas, floor 0.02, cap 6 gwei (from R6) |
-| `validity` | slots + predicates + `FindTrigger` (exact trigger price) + the **validity sender** (lanes, settle, re-park) |
+| `validity` | slots + predicates + `FindTrigger` (exact trigger price) + the **validity sender** (lanes, settle, queue + priority refill, re-park) |
 | `signer` | the bot key (keystore or 0600 file, refused inside the repo), EIP-1559 signing |
 | `sender` | normal sender (local nonce, 2+ endpoints) + **receipt watcher** (real NET → Runner) |
 | `monitor` | metrics text format, alerts (terminal + webhook), watchdog |
@@ -162,7 +162,8 @@ Any future module (M3 Base arb, M4 ETH arb) is one more `Strategy`; it gets the 
 
 ```text
 Runner ─► router ─┬─ normal tx  ─► sender.Sender: local nonce · maxFee = 2× base + tip · Alchemy + sequencer (+RPC2)
-                  └─ waiting tx ─► validity.Sender: one parked tx per wallet lane · bound ≤ 60 s · re-park while possible
+                  └─ waiting tx ─► validity.Sender: one parked tx per wallet lane · bound ≤ 60 s · free lane → best plan
+                                   (priority = NET × closeness; expired plans compete with queued ones)
                                     (off unless -validity-live, after the e2e test)
 both ─► receipt watcher ─► landed: NET = Transfer to OWNER − gas · reverted: − gas · not included: 0 ─► Runner.Record
 ```
