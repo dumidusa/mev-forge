@@ -18,6 +18,9 @@ type Limits struct {
 	MaxGasDayCents  int64 // gas spent per UTC day before the module pauses (0 = nothing allowed)
 	MaxLossDayCents int64 // net loss per UTC day that trips the kill switch (0 = first loss trips it)
 	MaxRevertsInRow int   // kill switch after this many reverts in a row (0 = first revert trips it)
+	// ValidityOnly (W6 small budget): only waiting (validity) plans go out. A normal tx that loses the race
+	// still lands and pays its gas; a lost validity tx costs $0.
+	ValidityOnly bool
 
 	// O5: after a revert, every position (Opportunity.Groups) of that tx is skipped for this long, doubled
 	// for each further revert of the same position (capped at maxCooldown); a landed tx clears it.
@@ -218,10 +221,26 @@ func (r *Runner) check(m *module, p Plan) string {
 		return fmt.Sprintf("net %d¢ below min %d¢", p.NetCents, m.lim.MinNetCents)
 	case p.SizeCents > m.lim.MaxSizeCents:
 		return fmt.Sprintf("size %d¢ above cap %d¢", p.SizeCents, m.lim.MaxSizeCents)
-	case m.st.GasDayCents+p.GasCostCents > m.lim.MaxGasDayCents:
-		return fmt.Sprintf("gas budget: %d¢ spent today + %d¢ > %d¢", m.st.GasDayCents, p.GasCostCents, m.lim.MaxGasDayCents)
+	case m.lim.ValidityOnly && !p.Waiting:
+		return "validity-only: a normal tx can lose gas on a lost race"
+	case m.st.GasDayCents+budgetGas(p) > m.lim.MaxGasDayCents:
+		return fmt.Sprintf("gas budget: %d¢ spent today + %d¢ > %d¢", m.st.GasDayCents, budgetGas(p), m.lim.MaxGasDayCents)
+	case m.lim.MaxLossDayCents > 0 && -m.st.NetDayCents+p.GasCostCents > m.lim.MaxLossDayCents:
+		// worst case = it lands and reverts: gas + the whole tip lost. That must not break today's loss limit.
+		// A winning day raises NetDayCents, so the room for bids grows with profit (W6 scales from profit)
+		return fmt.Sprintf("worst case: loss today %d¢ + gas and tip %d¢ > %d¢", -m.st.NetDayCents, p.GasCostCents, m.lim.MaxLossDayCents)
 	}
 	return ""
+}
+
+// budgetGas is what a plan takes from the daily gas budget before it is sent. A waiting (validity) plan's tip
+// is paid only if it lands, and then out of its own profit: only its gas counts (the worst case is checked
+// against the loss limit). A normal tx counts gas + tip.
+func budgetGas(p Plan) int64 {
+	if p.Waiting {
+		return p.GasCostCents - p.TipCents
+	}
+	return p.GasCostCents
 }
 
 func groupsOf(groups []string, key string) []string {

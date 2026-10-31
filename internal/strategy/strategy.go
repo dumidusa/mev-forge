@@ -69,8 +69,12 @@ type Plan struct {
 	Opp          Opportunity
 	NetCents     int64 // after collateral sale / swap, flash fee, gas and bid (EXACT at the sim state)
 	SizeCents    int64 // value at risk in the tx (repaid debt / traded notional)
-	GasCostCents int64 // gas + L1 data fee we pay if it lands
-	Payload      any
+	GasCostCents int64 // gas + L1 data fee we pay if it lands (incl. TipCents)
+	TipCents     int64 // the bid part of GasCostCents (priority fee x gas)
+	// Waiting = a validity tx: parked in the sequencer, it lands only when its trigger fires; a lost race never
+	// lands and costs $0, and a win pays gas + tip out of its own profit (the contract's minProfit floor)
+	Waiting bool
+	Payload any
 }
 
 // Tx is what the core signs and sends. Calldata is hand-encoded by the module (no reflection ABI).
