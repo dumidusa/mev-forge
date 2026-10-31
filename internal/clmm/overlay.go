@@ -85,3 +85,6 @@ func (o *Overlay) Quote(pool string, amountIn *uint256.Int, zeroForOne bool) (Qu
 
 // Touched: how many pools the pending logs moved (0 = the overlay quotes exactly like the book).
 func (o *Overlay) Touched() int { return len(o.spec) }
+
+// Block is the sealed block the overlay sits on.
+func (o *Overlay) Block() uint64 { return o.block }

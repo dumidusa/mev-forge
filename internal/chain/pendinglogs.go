@@ -3,7 +3,10 @@ package chain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,8 +26,11 @@ type PendingLog struct {
 
 // WSPendingLogs streams pendingLogs for the given topic filter, reconnecting on its own.
 type WSPendingLogs struct {
-	URL        string
-	Topics     [][]string // eth_getLogs-style topic filter (position 0 = event signatures)
+	URL    string
+	Topics [][]string // eth_getLogs-style topic filter (position 0 = event signatures)
+	// Addresses (optional): only these contracts. Read at each subscribe; when the set changes the stream
+	// resubscribes. An empty set never subscribes (no filter would mean EVERY contract's logs).
+	Addresses  func() []string
 	Out        chan<- PendingLog
 	Logf       func(format string, a ...any) // must not block; caller redacts secrets
 	Stale      time.Duration                 // no message for this long = dead connection
@@ -45,6 +51,10 @@ func (w *WSPendingLogs) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, errAddrsChanged) { // not a failure: resubscribe with the new set at once
+			wait = 500 * time.Millisecond
+			continue
+		}
 		w.Err.Store(err.Error())
 		if time.Since(start) > time.Minute {
 			wait = 500 * time.Millisecond
@@ -59,12 +69,56 @@ func (w *WSPendingLogs) Run(ctx context.Context) {
 	}
 }
 
-func (w *WSPendingLogs) subscribeRequest() ([]byte, error) {
+func (w *WSPendingLogs) subscribeRequest(addrs []string) ([]byte, error) {
+	f := map[string]any{"topics": w.Topics}
+	if len(addrs) > 0 {
+		f["address"] = addrs
+	}
 	return json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "eth_subscribe",
-		"params": []any{"pendingLogs", map[string]any{"topics": w.Topics}}})
+		"params": []any{"pendingLogs", f}})
 }
 
+func (w *WSPendingLogs) addrs() string {
+	if w.Addresses == nil {
+		return ""
+	}
+	as := append([]string(nil), w.Addresses()...)
+	sort.Strings(as)
+	return strings.Join(as, ",")
+}
+
+var errAddrsChanged = errors.New("address set changed: resubscribe")
+
 func (w *WSPendingLogs) session(ctx context.Context) error {
+	set := w.addrs()
+	if w.Addresses != nil && set == "" { // nothing to watch yet: wait, never subscribe unfiltered
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Second):
+			return errAddrsChanged
+		}
+	}
+	if w.Addresses != nil { // end the session when the set changes (checked every 5 s)
+		var cancelSet context.CancelFunc
+		ctx, cancelSet = context.WithCancel(ctx)
+		defer cancelSet()
+		go func() {
+			t := time.NewTicker(5 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if w.addrs() != set {
+						cancelSet()
+						return
+					}
+				}
+			}
+		}()
+	}
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	conn, _, err := websocket.Dial(dctx, w.URL, nil)
 	cancel()
@@ -73,7 +127,11 @@ func (w *WSPendingLogs) session(ctx context.Context) error {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(1 << 20)
-	sub, err := w.subscribeRequest()
+	var list []string
+	if set != "" {
+		list = strings.Split(set, ",")
+	}
+	sub, err := w.subscribeRequest(list)
 	if err != nil {
 		return err
 	}
@@ -90,6 +148,9 @@ func (w *WSPendingLogs) session(ctx context.Context) error {
 		seen := time.Now()
 		cancel()
 		if err != nil {
+			if w.Addresses != nil && w.addrs() != set {
+				return errAddrsChanged
+			}
 			return fmt.Errorf("read: %w", err)
 		}
 		w.Bytes.Add(int64(len(data)))

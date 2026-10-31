@@ -31,6 +31,10 @@ type BookQuoter struct {
 	// land meanwhile; the sale executes later anyway). false = only the exact block (the live check).
 	AllowNewer bool
 	Async      func(f func()) // runs pool look-ups / loads (default: a goroutine; tests run them inline)
+	// Pending (X9): the next block's pending logs over the book (detect -spec-dex). A quote at the book's head
+	// uses it when set and current (the tx lands after those pending txs); else the book as before.
+	Pending atomic.Pointer[clmm.Overlay]
+	Spec    atomic.Int64 // quotes answered from the pending overlay
 
 	Local, Miss, NoPool, Stale atomic.Int64 // answered locally / sent to RPC (all reasons / pool not loaded yet / book not at the block)
 	busy                       sync.Map     // route keys + pools already being resolved / loaded
@@ -64,6 +68,13 @@ func (x *BookQuoter) QuoteRoute(ctx context.Context, r Route, amount *uint256.In
 	if !ok {
 		x.Stale.Add(1)
 		return x.miss()
+	}
+	if ov := x.Pending.Load(); ov != nil && ov.Block() == head {
+		if out, ok := x.quoteOverlay(ov, r, pools, amount); ok {
+			x.Spec.Add(1)
+			x.Local.Add(1)
+			return out, true
+		}
 	}
 	in := amount
 	for i, h := range r.Hops {
@@ -112,4 +123,16 @@ func (x *BookQuoter) prepare(r Route) {
 			}
 		}
 	})
+}
+
+func (x *BookQuoter) quoteOverlay(ov *clmm.Overlay, r Route, pools []Addr, amount *uint256.Int) (*uint256.Int, bool) {
+	in := amount
+	for i, h := range r.Hops {
+		q, err := ov.Quote(pools[i].String(), in, less(h.In, h.Out))
+		if err != nil || q.In == nil || !q.In.Eq(in) {
+			return nil, false
+		}
+		in = q.Out
+	}
+	return in, true
 }

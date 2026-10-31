@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,5 +71,28 @@ func TestWSPendingLogs(t *testing.T) {
 	}
 	if got[2].Log.TxHash != "0xt2" || w.Reconnects.Load() < 1 || w.Bytes.Load() == 0 || w.Dropped.Load() != 0 {
 		t.Errorf("after reconnect: %+v reconnects %d bytes %d dropped %d", got[2].Log, w.Reconnects.Load(), w.Bytes.Load(), w.Dropped.Load())
+	}
+}
+
+// X9: an address-filtered stream (the book's pools) asks for those contracts only, in a stable order, and an
+// empty set never subscribes (no "address" field would mean every contract of the chain).
+func TestPendingLogsAddressFilter(t *testing.T) {
+	set := []string{"0xbb", "0xaa"}
+	w := &WSPendingLogs{Topics: [][]string{{"0x01"}}, Addresses: func() []string { return set }}
+	if w.addrs() != "0xaa,0xbb" {
+		t.Fatalf("sorted set %q", w.addrs())
+	}
+	b, err := w.subscribeRequest(strings.Split(w.addrs(), ","))
+	if err != nil || !strings.Contains(string(b), `"address":["0xaa","0xbb"]`) || !strings.Contains(string(b), `"topics":[["0x01"]]`) {
+		t.Fatalf("%s %v", b, err)
+	}
+	if b, _ := (&WSPendingLogs{Topics: [][]string{{"0x01"}}}).subscribeRequest(nil); strings.Contains(string(b), "address") {
+		t.Fatal("no filter set: topics only (the price stream)")
+	}
+	set = nil
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := w.session(ctx); err == nil || (!errors.Is(err, errAddrsChanged) && ctx.Err() == nil) {
+		t.Fatalf("an empty set must wait, not dial: %v", err)
 	}
 }

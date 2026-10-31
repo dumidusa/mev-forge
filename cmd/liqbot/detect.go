@@ -87,6 +87,7 @@ func cmdDetect(args []string) int {
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
 	cexMode := fs.String("cex", "", "O2: 'binance' = stream public Binance prices and rank waiting plans by the EFFECTIVE gap (on-chain gap + Binance move since the feed's last answer); '' = off")
+	specDex := fs.Bool("spec-dex", false, "X9: with -local-dex + Flashblocks: stream the pending Swap/Mint/Burn logs of the book's pools and quote sales at the PENDING block (the tx lands after those swaps); the sealed state when none")
 	localDex := fs.Bool("local-dex", false, "X5: price DEX sales from a local Uniswap V3 / Slipstream pool book kept exact from the block's logs (wei-exact vs QuoterV2, results/43-local-dex); the quoter contracts only answer what the book cannot")
 	laneModel := fs.String("m1-lane-model", "closeness", "X4: rank waiting plans for the lanes by 'closeness' (NET x closeness, ASSUMED weights) or 'first-passage' (NET x P(reach the trigger in 20 s) from the feed's volatility)")
 	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
@@ -549,6 +550,15 @@ func cmdDetect(args []string) int {
 	go ws.Run(ctx)
 	go chain.Poll(ctx, rpc, time.Second, headCh, logf)
 	var fbCh chan chain.PendingLog // nil = off: that select case never fires
+	var specCh chan chain.PendingLog
+	if *specDex && book != nil && *flashblocks && wsURL != "" {
+		specCh = make(chan chain.PendingLog, 4096)
+		spl := &chain.WSPendingLogs{URL: wsURL, Topics: [][]string{{clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn}},
+			Addresses: book.Pools, Out: specCh, Stale: 5 * time.Minute, Logf: logf}
+		go spl.Run(ctx)
+		d.spec = map[string]bool{}
+		fmt.Println("spec dex  X9: pending Swap/Mint/Burn of the book's pools -> sales quoted at the pending block")
+	}
 	if *flashblocks && wsURL != "" {
 		d.fb = newEarly(wsURL, logf)
 		fbCh = d.fb.ch
@@ -628,6 +638,10 @@ loop:
 		select {
 		case <-ctx.Done():
 			break loop
+		case p := <-specCh:
+			if caughtUp {
+				d.onPoolPending(p, tracker.Tip())
+			}
 		case p := <-fbCh:
 			if caughtUp { // before we follow the head live, the state is behind: a preview would be wrong
 				d.onPending(p, tracker.Tip())
@@ -890,6 +904,9 @@ loop:
 	if d.wait != nil {
 		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
 	}
+	if d.spec != nil {
+		fmt.Fprintf(w, "%-34s %d pending pool logs · %d sale quotes at the pending block (OBSERVED)\n", "spec dex (X9)", d.specN, d.bq.Spec.Load())
+	}
 	if d.book != nil {
 		st := d.book.StatsNow()
 		fmt.Fprintf(w, "%-34s quotes local %d · to RPC %d (pool not loaded yet %d · book not at the block %d) · %d pools · %d logs applied · reloads %d (edge %d · bad log %d · dirty %d · failed %d) · fee changes %d (OBSERVED)\n",
@@ -1018,7 +1035,10 @@ type aaveClass struct {
 }
 
 type detector struct {
-	book               *clmm.Book // X5: local pool book (nil = off)
+	book               *clmm.Book      // X5: local pool book (nil = off)
+	spec               map[string]bool // X9: pending pool logs seen (tx:index); nil = -spec-dex off
+	specLogs           []eth.Log
+	specN              int
 	bq                 *dexquote.BookQuoter
 	cex                *cexfeed.Feed // O2: Binance mid prices (nil = off)
 	cfg                *chainconf.Config
@@ -1356,6 +1376,10 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 		}
 		if err := d.book.ApplyLogs(ctx, b, all, covered); err != nil {
 			d.out.Printf("WARN   local dex: block %d: %v (its pools reload at the next block)\n", b.Number, err)
+		}
+		if d.spec != nil { // X9: the pending block is sealed now: its logs are in the book
+			d.specLogs, d.spec = d.specLogs[:0], map[string]bool{}
+			d.bq.Pending.Store(nil)
 		}
 	}
 	if res.AaveChanged > 0 || res.PollErr != nil {
@@ -2553,4 +2577,35 @@ func (d *detector) proveAaveMath(ctx context.Context, tip chain.Header) {
 		case <-ctx.Done():
 		}
 	}()
+}
+
+// onPoolPending (X9): one pending Swap / Mint / Burn of a book pool. Logs of the next block are kept (deduped:
+// the stream may repeat one), and the overlay the quoter uses is rebuilt from them (~µs per touched pool).
+func (d *detector) onPoolPending(p chain.PendingLog, tip chain.Header) {
+	l := p.Log
+	if l.BlockNumber != 0 && l.BlockNumber != tip.Number+1 {
+		return // an old block's log, or the book is behind the stream
+	}
+	k := l.TxHash + ":" + fmt.Sprint(l.LogIndex)
+	if l.Removed { // the Flashblock was dropped: forget that log
+		if !d.spec[k] {
+			return
+		}
+		delete(d.spec, k)
+		keep := d.specLogs[:0]
+		for _, x := range d.specLogs {
+			if x.TxHash+":"+fmt.Sprint(x.LogIndex) != k {
+				keep = append(keep, x)
+			}
+		}
+		d.specLogs = keep
+	} else {
+		if d.spec[k] {
+			return
+		}
+		d.spec[k] = true
+		d.specLogs = append(d.specLogs, l)
+		d.specN++
+	}
+	d.bq.Pending.Store(d.book.Speculate(d.specLogs))
 }
