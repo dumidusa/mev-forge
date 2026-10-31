@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -138,5 +139,27 @@ func TestGasPerLiq(t *testing.T) {
 	}
 	if g := gasPerLiq(500_000, m, logs[4:]); g != 0 {
 		t.Fatal("no Morpho Liquidate log = not a sample")
+	}
+}
+
+// O2: a base feed liquidates when the price falls; Binance already fell 0.3 % -> a 0.5 % gap is really 0.2 %.
+func TestEffGapAndSymbols(t *testing.T) {
+	if g := effGap(0.005, -0.003); math.Abs(g-0.002) > 1e-15 {
+		t.Fatalf("eff %v", g)
+	}
+	if effGap(0.005, 0.002) != 0.007 || effGap(0.001, -0.004) != 0 || effGap(0.005, 0) != 0.005 {
+		t.Fatal("rise widens, overshoot = 0, no move = gap")
+	}
+	s := oracle.NewState()
+	for i, desc := range []string{"XRP / USD", "cbBTC / USD", "cbETH / ETH", "XRP / USD"} {
+		var a oracle.Addr
+		a[0] = byte(i + 1)
+		f := &oracle.Feed{Aggregator: a, Desc: desc, Mode: oracle.FeedEvent}
+		s.ByAgg[a] = append(s.ByAgg[a], f)
+	}
+	polled := &oracle.Feed{Desc: "SOL / USD", Mode: oracle.FeedPolled}
+	s.ByAgg[oracle.Addr{9}] = []*oracle.Feed{polled}
+	if got := strings.Join(cexSymbols(s), ","); got != "BTCUSDT,XRPUSDT" {
+		t.Fatalf("symbols %s (event feeds only, unique, sorted)", got)
 	}
 }

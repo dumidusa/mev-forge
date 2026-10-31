@@ -3,6 +3,7 @@ package liquidation
 import (
 	"context"
 	"github.com/dumidu/mev-sim/internal/bid"
+	"math"
 	"strings"
 	"testing"
 
@@ -168,5 +169,39 @@ func TestWaitingBidRule(t *testing.T) {
 	p0, err0 := m0.Simulate(context.Background(), detectOne(t, m0))
 	if err != nil || err0 != nil || pn.Payload.(*plan).tipWei != p0.Payload.(*plan).tipWei {
 		t.Fatalf("normal tip must not change: %v %v", err, err0)
+	}
+}
+
+// X4: P(hit within t) = 2 Phi(-d / (sigma sqrt t)). With d = 1.96 sigma sqrt t -> 5 %; d = sigma sqrt t -> 31.73 %.
+func TestFirstPassage(t *testing.T) {
+	sigma, win := 0.001, 20.0
+	st := sigma * math.Sqrt(win)
+	gap := 1 - math.Exp(-1.96*st)
+	if p := FirstPassageProb(gap, sigma, win); math.Abs(p-0.05) > 1e-3 {
+		t.Fatalf("1.96 sigma away: %v", p)
+	}
+	if p := FirstPassageProb(1-math.Exp(-st), sigma, win); math.Abs(p-0.3173) > 1e-3 {
+		t.Fatalf("1 sigma away: %v", p)
+	}
+	if FirstPassageProb(0, sigma, win) != 1 || FirstPassageProb(1, sigma, win) != 0 || FirstPassageProb(0.01, 0, win) != 0 {
+		t.Fatal("edges")
+	}
+	if got := FirstPassagePriority(10_000, gap, sigma, win); math.Abs(float64(got)-5e8) > 1e7 {
+		t.Fatalf("priority %d ~ 10,000 cents x 5 %% x 1e6", got)
+	}
+	// model choice: first-passage with a sigma, closeness without one
+	m := New(Config{LaneModel: "first-passage"}, env{}, quoter{}, gas{}, nil)
+	if m.lanePriority(10_000, &Watch{Gap: gap, Sigma: sigma}) != FirstPassagePriority(10_000, gap, sigma, 20) {
+		t.Fatal("first-passage model")
+	}
+	if m.lanePriority(10_000, &Watch{Gap: 0.005}) != LanePriority(10_000, 0.005)*1_000_000 {
+		t.Fatal("no sigma -> closeness fallback on the first-passage scale")
+	}
+	// same scale: a $100 plan right at its trigger (closeness 1, no sigma) vs a $100 plan with P = 5 %
+	if m.lanePriority(10_000, &Watch{Gap: 0}) <= m.lanePriority(10_000, &Watch{Gap: gap, Sigma: sigma}) {
+		t.Fatal("a sure plan without sigma must outrank a 5 % plan with sigma")
+	}
+	if New(Config{}, env{}, quoter{}, gas{}, nil).lanePriority(10_000, &Watch{Gap: 0.005, Sigma: 1}) != 5_000 {
+		t.Fatal("default model = closeness")
 	}
 }

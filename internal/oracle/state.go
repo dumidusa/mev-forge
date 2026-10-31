@@ -3,6 +3,7 @@ package oracle
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strings"
 
 	"github.com/dumidu/mev-sim/internal/eth"
@@ -31,7 +32,48 @@ type Feed struct {
 	Failed     bool   // latestRoundData() reverted at the last read
 	Updates    int    // new answers applied live
 	Round      uint32 // aggregator round of Answer (AnswerUpdated roundId; 0 = unknown, W5.1b)
+	Vol        Vol    // X4: volatility of this feed's answers (live updates only)
 	Oracles    []*Oracle
+}
+
+// Vol estimates a feed's volatility from its own updates (X4 first-passage lane priority): an EWMA of
+// (log change)^2 / seconds between answers. For a random walk the sum of squared changes over ANY sampling,
+// also Chainlink's deviation-triggered one, has expectation sigma^2 x time (quadratic variation), so the
+// irregular updates do not bias it. ESTIMATED: fat tails and jumps make it a rough guide, not a fact.
+type Vol struct {
+	VarPerSec float64 // sigma^2 per second
+	N         int     // updates seen
+}
+
+const volHalfLife = 20.0 // updates (ASSUMED): recent enough for a crash, smooth enough for one jump
+
+// Add books one answer change old -> new after dt seconds (non-positive values / dt are ignored).
+func (v *Vol) Add(old, new float64, dt uint64) {
+	if old <= 0 || new <= 0 || dt == 0 || math.IsNaN(old) || math.IsNaN(new) {
+		return
+	}
+	r := math.Log(new / old)
+	x := r * r / float64(dt)
+	if v.N == 0 {
+		v.VarPerSec = x
+	} else {
+		lambda := math.Pow(0.5, 1/volHalfLife)
+		v.VarPerSec = lambda*v.VarPerSec + (1-lambda)*x
+	}
+	v.N++
+}
+
+// Sigma per sqrt(second); ok only after 5 updates (fewer = no estimate, the caller falls back).
+func (v Vol) Sigma() (float64, bool) {
+	if v.N < 5 || v.VarPerSec <= 0 {
+		return 0, false
+	}
+	return math.Sqrt(v.VarPerSec), true
+}
+
+func u256Float(x *uint256.Int) float64 {
+	f, _ := new(big.Float).SetInt(x.ToBig()).Float64()
+	return f
 }
 
 func (f *Feed) negative() bool { return f.Answer[3]>>63 == 1 }
@@ -326,12 +368,15 @@ func (s *State) ApplyLog(l eth.Log) (ups []FeedUpdate, err error) {
 		round = uint32(r.Uint64())
 	}
 	for _, f := range s.ByAgg[agg] {
-		old := f.Answer
+		old, oldAt := f.Answer, f.UpdatedAt
 		if round != 0 {
 			f.Round = round
 		}
 		if s.SetFeed(f, answer, at, false) {
 			f.Updates++
+			if oldAt > 0 && at > oldAt && !f.negative() { // X4 (not journaled: a reorg may count one change twice)
+				f.Vol.Add(u256Float(&old), u256Float(&answer), at-oldAt)
+			}
 			ups = append(ups, FeedUpdate{Feed: f, Old: old, New: answer, UpdatedAt: at})
 		}
 	}

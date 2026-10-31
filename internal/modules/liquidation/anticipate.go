@@ -30,6 +30,29 @@ type Watch struct {
 	Morpho     string
 	Trigger    validity.Trigger
 	Gap        float64 // share the price must still move to reach the trigger (float pre-pass, ESTIMATED)
+	Sigma      float64 // X4: the feed's volatility per sqrt(second) (0 = unknown -> closeness priority)
+}
+
+// FirstPassageProb (X4): chance a driftless random-walk log-price with volatility sigma (per sqrt second)
+// falls by the share `gap` within t seconds = 2 Phi(-d / (sigma sqrt t)) with d = -ln(1 - gap) (reflection
+// principle). ESTABLISHED formula; for oracle prices an ESTIMATE (fat tails, deviation steps). Pure: tested.
+func FirstPassageProb(gap, sigma, t float64) float64 {
+	switch {
+	case gap <= 0:
+		return 1
+	case gap >= 1 || sigma <= 0 || t <= 0:
+		return 0
+	}
+	z := -math.Log(1-gap) / (sigma * math.Sqrt(t))
+	return math.Erfc(z / math.Sqrt2) // = 2 Phi(-z)
+}
+
+// FirstPassagePriority = NET x P(hit within t), scaled to an integer (1e6 per cent). Pure: tested.
+func FirstPassagePriority(netCents int64, gap, sigma, t float64) int64 {
+	if netCents <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(netCents) * FirstPassageProb(gap, sigma, t) * 1e6))
 }
 
 // LanePriority ranks waiting plans for the few validity lanes: NET x closeness, where a plan one typical
