@@ -42,12 +42,53 @@ One local quote (~10 µs) vs one quoter round trip (~150 ms, even when it carrie
 and **0 RPC calls** per quote after the pool is loaded.
 Loading costs ~0.3–1.2 s per pool once (2–3 multicalls). Step 2 keeps pools fresh from events, not by reloading.
 
+## Step 2: keep the pools exact from their logs (✅ 2026-10-31)
+
+`clmm.Book` holds many pools and applies each block's `Swap` / `Mint` / `Burn` logs. A `Swap` log carries the
+price, tick and liquidity after the swap, so it is copied as is. `Mint` / `Burn` update the ticks' gross / net
+liquidity, and the active liquidity when `lower ≤ tick < upper`.
+
+```text
+ block h logs ──► Book ── Swap: copy state · Mint/Burn: ticks ± L ──► exact state at h
+                    ├─ bad log / reorg / gap / pool added mid-block ─► dirty → reload at a later block (never served)
+                    ├─ price moved ≥ span words ─────────────────────► reload, re-centred (still exact meanwhile)
+                    └─ every 30 blocks: fee() of every pool (Slipstream fees change with no pool event)
+```
+
+| Proof | Result |
+|---|---|
+| property test: 3,000 random Mint / Burn / Swap logs (positions on the price's edge, ticks cleared and re-used) vs a pool rebuilt from the final positions | ✅ same state + same quotes; 3 deliberate bugs (`<` for `<=` on the range rule, the upper bound, the net sign) are all caught |
+| Book: bad log, gap, reorg, edge, fee change, pool added while a block is applied, a background reload that lands after the book moved on | ✅ reloaded, never served from an older block (race detector on) |
+| **live follow** run 1 (fee re-read every 30 blocks), 25 pools, 120 blocks, 80 logs | price / tick / liquidity / ticks exact in all 100 pool checks, BUT one Slipstream Gauges-V3 pool has a **dynamic fee**: 250 → 375 → 250 pips with no pool event → 2 fee drifts, 18 / 852 quotes off ❌ (OBSERVED) |
+| fix | every Slipstream pool reads `fee()` **every block** (one multicall, started when the header arrives, in parallel with the logs); it quotes only with this block's fee, otherwise → RPC. Uniswap V3 fees are fixed: no read |
+| **live follow** run 2 (fixed), 25 pools, 120 blocks, 86 logs (81 swap · 3 mint · 2 burn) | **100 / 100 pool states exact · 848 / 848 quotes exact · 7 fee changes tracked · 0 reloads · 0 gaps** (OBSERVED, blocks 53,325,382–53,325,502) ✅ |
+
+## Step 3: M1 quotes the sale from the book (✅ code, OFF by default)
+
+```text
+ Quoter.BestOut (M1 sizes, NET worker) ── V3 / CL route, pools cached, book at the block? ── yes ─► local (µs)
+                                                                                └─ no ──► QuoterV2 eth_call (as before)
+ route discovery (once per pair, ~70 candidates) ── always QuoterV2 (it would load every candidate pool)
+```
+
+- `detect -local-dex`. The book's pools ride on the bot's one `eth_getLogs` per block (0 extra log calls). With
+  Slipstream pools loaded: +1 `eth_call` per block for their fees. A pool is loaded on first use, in the background.
+  Reloads and fee reads never block the block loop.
+- A route the book cannot answer goes to the quoter contract, exactly as today: an unknown pool, a pool being
+  reloaded, a block the book has not applied, a swap past the loaded ticks, or a partial fill.
+- Report line `local dex (X5)`: quotes local vs to RPC, pools, logs, reloads.
+- M1 path check (same follow run): `dexquote.Quoter` with the book vs without, same block, every pool's direct
+  route + 12 two-hop routes: run 1: 146 same · 2 DIFF (the dynamic-fee pool, before the fix) · run 2: **148 same · 0 DIFF**,
+  119 of them answered by the book (the rest: first use of a route, while its pools were looked up).
+
 ## How to re-run
 
 ```bash
 go build -o bin/liqbot ./cmd/liqbot
 ./bin/liqbot clmm-check                     # public RPC, no key; exit 1 if any quote differs
 ./bin/liqbot clmm-check --span 12 --moves 0.0001,0.01,0.1
+# step 2 + 3: follow live blocks (mainnet.base.org refuses eth_getLogs: "request limit reached")
+./bin/liqbot clmm-check --follow 10m --max-pools 25 --logs-rpc https://base-rpc.publicnode.com
 ```
 
 Output: a per-pool table and `results/43-local-dex/clmm_check_<block>.csv`, one row per case (gitignored).
@@ -56,6 +97,6 @@ Output: a per-pool table and `results/43-local-dex/clmm_check_<block>.csv`, one 
 
 | Step | What | Proof |
 |---|---|---|
-| 2 | keep snapshots fresh from `Swap` / `Mint` / `Burn` logs (no reload) | drift check: local state == `slot0` / `liquidity` / `ticks` on chain, every N blocks |
-| 3 | M1 quotes the sale locally first, RPC only as a fallback (`ErrRange`, unknown pool) | detect run: quote timeouts → 0, same plans as the RPC path |
+| Mac / server | `liqbot clmm-check --follow 10m` on your RPC, then `detect -modules m1 -local-dex` next to a run without it | report: `local dex (X5)` local ≫ RPC; NET worker / M1 plans the same; fewer 429s and quote timeouts |
 | later | Aerodrome V2 volatile / stable pools (x·y = k and x³y + y³x) | same differential vs `getAmountsOut` |
+| later | X10 split sale + exact size: now cheap (µs per quote, no RPC) | NET per liquidation vs the 5-size grid |

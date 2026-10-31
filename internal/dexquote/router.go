@@ -194,3 +194,22 @@ func PoolAt(r multicall.Result) (Addr, bool) {
 
 // Factory is the factory behind a V3 / CL quoter (read once, cached); the venue's own factory for Solidly.
 func (p *PoolRouter) Factory(ctx context.Context, v *Venue) (Addr, error) { return p.factoryOf(ctx, v) }
+
+// Cached returns the pools of r only if every hop is cached (no RPC: for the local quote hot path).
+func (p *PoolRouter) Cached(r Route) ([]Addr, bool) {
+	if r.Venue == nil || len(r.Hops) == 0 {
+		return nil, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]Addr, len(r.Hops))
+	for i, h := range r.Hops {
+		a, b := sorted(h.In, h.Out)
+		pool, ok := p.pools[poolKey{r.Venue.Name, a, b, h.Param}]
+		if !ok {
+			return nil, false
+		}
+		out[i] = pool
+	}
+	return out, true
+}

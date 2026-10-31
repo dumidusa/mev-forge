@@ -23,6 +23,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/cexfeed"
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
+	"github.com/dumidu/mev-sim/internal/clmm"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/hypersync"
@@ -86,6 +87,7 @@ func cmdDetect(args []string) int {
 	m1PerLiq := fs.Uint64("m1-gas-per-extra-liq", 150_000, "M1 batch: gas for each extra borrower in one tx (ASSUMED; winners ~235k/liq at 11, results/31)")
 	m1Wait := fs.Bool("m1-wait", true, "M1: also plan WAITING (validity) liquidations for positions near liquidation on Chainlink event feeds (W5.1b)")
 	cexMode := fs.String("cex", "", "O2: 'binance' = stream public Binance prices and rank waiting plans by the EFFECTIVE gap (on-chain gap + Binance move since the feed's last answer); '' = off")
+	localDex := fs.Bool("local-dex", false, "X5: price DEX sales from a local Uniswap V3 / Slipstream pool book kept exact from the block's logs (wei-exact vs QuoterV2, results/43-local-dex); the quoter contracts only answer what the book cannot")
 	laneModel := fs.String("m1-lane-model", "closeness", "X4: rank waiting plans for the lanes by 'closeness' (NET x closeness, ASSUMED weights) or 'first-passage' (NET x P(reach the trigger in 20 s) from the feed's volatility)")
 	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
@@ -364,11 +366,26 @@ func cmdDetect(args []string) int {
 	// the output closes, so a quote in flight never writes to a closed output
 	wctx, stopWorker := context.WithCancel(ctx)
 	defer stopWorker()
+	pools := &dexquote.PoolRouter{RPC: rpc, Multicall: mc} // pools via each quoter's factory(), cached for the run
+	var book *clmm.Book
+	var bq *dexquote.BookQuoter
+	var local dexquote.LocalQuoter // stays a nil interface when off
+	if *localDex {
+		book = &clmm.Book{RPC: rpc, Multicall: mc, Span: 3, Async: func(f func()) { go f() }} // reloads never block the loop
+		book.Logs = func(c context.Context, hash string, addrs []string) ([]eth.Log, error) {
+			return logs.of(c, hash, addrs...)
+		}
+		logs.addrs = append(logs.addrs, book.Pools) // the pools ride on the one getLogs per block: 0 extra calls
+		book.Start(snap)
+		bq = &dexquote.BookQuoter{Book: book, Pools: pools, AllowNewer: true}
+		local = bq
+		fmt.Println("local dex X5: ON · V3 / Slipstream sale quotes from the pool book (loaded on first use), quoter contracts as fallback")
+	}
 	var nw *netWorker
 	if v, err := dexquote.BaseVenues(cfg.Addr); err == nil && cfg.Addr("weth") != "" && cfg.Addr("usdc") != "" {
 		weth, _ := dexquote.ParseAddr(cfg.Addr("weth"))
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
-		nw = &netWorker{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3},
+		nw = &netWorker{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local},
 			rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes, out: out,
 			ch: make(chan netJob, 64), stopped: make(chan struct{})}
 		go nw.run(wctx)
@@ -415,8 +432,8 @@ func cmdDetect(args []string) int {
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, LaneModel: *laneModel},
-			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}},
-			g, &dexquote.PoolRouter{RPC: rpc, Multicall: mc}) // W5.1d: pools via each quoter's factory()
+			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
+			g, pools) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
@@ -461,7 +478,7 @@ func cmdDetect(args []string) int {
 			normalBid.ShareBps, waitShare, src)
 	}
 
-	d := &detector{livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
+	d := &detector{book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		svrFeeds: svrFeeds, svrPath: svrPath,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
@@ -656,6 +673,9 @@ loop:
 						as.Revert(ch.Reverted)
 					}
 					osy.Revert(ch.Reverted)
+					if book != nil {
+						book.Revert(ch.Reverted)
+					}
 					idx.Rebuild(msy.S)
 					out.Printf("REORG  undo %d blocks (positions, prices, index rebuilt)\n", len(ch.Reverted))
 				}
@@ -869,6 +889,12 @@ loop:
 	if d.wait != nil {
 		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
 	}
+	if d.book != nil {
+		st := d.book.StatsNow()
+		fmt.Fprintf(w, "%-34s quotes local %d · to RPC %d (pool not loaded yet %d · book not at the block %d) · %d pools · %d logs applied · reloads %d (edge %d · bad log %d · dirty %d · failed %d) · fee changes %d (OBSERVED)\n",
+			"local dex (X5)", d.bq.Local.Load(), d.bq.Miss.Load(), d.bq.NoPool.Load(), d.bq.Stale.Load(), len(d.book.Pools()), st.Logs,
+			st.Reloads, st.ReloadEdge, st.ReloadBad, st.ReloadDirty, st.ReloadFail, st.FeeChanges)
+	}
 	if d.cex != nil {
 		fmt.Fprintf(w, "%-34s %d symbols · %d prices received · %d bad messages · %d reconnects (OBSERVED; 0 prices = Binance blocked here)\n",
 			"cex lead (O2, Binance)", len(d.cex.Symbols), d.cex.Msgs.Load(), d.cex.BadMsgs.Load(), d.cex.Reconnects.Load())
@@ -991,6 +1017,8 @@ type aaveClass struct {
 }
 
 type detector struct {
+	book               *clmm.Book // X5: local pool book (nil = off)
+	bq                 *dexquote.BookQuoter
 	cex                *cexfeed.Feed // O2: Binance mid prices (nil = off)
 	cfg                *chainconf.Config
 	rpc, hot           *eth.Client
@@ -1242,6 +1270,9 @@ func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool
 }
 
 func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) error {
+	if d.book != nil {
+		d.book.PrefetchFees(b) // X5: Slipstream fees of this block, read while its logs are fetched
+	}
 	all, err := d.allLogs(ctx, b.Hash)
 	if err != nil {
 		return fmt.Errorf("%w: block %d: %v", errNoLogs, b.Number, err)
@@ -1316,6 +1347,15 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 	res, err := d.osy.ApplyBlock(ctx, b)
 	if err != nil {
 		return err
+	}
+	if d.book != nil { // after the protocols: a retried block never applies twice (the book skips a known block)
+		var covered []string
+		for a := range d.logs.fetchedFor(b.Hash) {
+			covered = append(covered, a)
+		}
+		if err := d.book.ApplyLogs(ctx, b, all, covered); err != nil {
+			d.out.Printf("WARN   local dex: block %d: %v (its pools reload at the next block)\n", b.Number, err)
+		}
 	}
 	if res.AaveChanged > 0 || res.PollErr != nil {
 		d.aaveMoved = true // an Aave price moved (or we could not tell): every borrower is re-checked

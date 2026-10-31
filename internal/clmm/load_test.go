@@ -43,8 +43,16 @@ func TestWords(t *testing.T) {
 type fakePool struct {
 	slot0, liq, fee, ts []byte
 	bitmap              map[int][]byte // word -> 32 bytes
-	net                 map[int]int64
+	net, grossOf        map[int]int64
 	blocks              []any
+}
+
+// gross of the hand pool: positions [-300, 300] x 5e17, [-20, 90] x 4e17, [-20, 300] x 1e17
+func (f *fakePool) gross(t int) int64 {
+	if g, ok := f.grossOf[t]; ok {
+		return g
+	}
+	return map[int]int64{-300: 5e17, -20: 5e17, 90: 4e17, 300: 6e17}[t]
 }
 
 func u(b []byte, at int) int { return int(binary.BigEndian.Uint64(b[at+24 : at+32])) }
@@ -81,7 +89,7 @@ func (f *fakePool) Call(_ context.Context, _ string, params []any, out any) erro
 			}
 			answers = append(answers, w)
 		case bytes.Equal(data[:4], selTicks):
-			answers = append(answers, append(append(word32(0), word32(int(f.net[arg]))...), make([]byte, 6*32)...))
+			answers = append(answers, append(append(word32(int(f.gross(arg))), word32(int(f.net[arg]))...), make([]byte, 6*32)...))
 		}
 	}
 	word := func(v int) []byte { var x [32]byte; binary.BigEndian.PutUint64(x[24:], uint64(v)); return x[:] }

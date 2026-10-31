@@ -69,6 +69,11 @@ func TestBlockLogsFetchOnceAndFilter(t *testing.T) {
 	if strings.Join(lastAddrs, ",") != "0xbbbb,0xaaaa,0xcccc" {
 		t.Fatalf("address filter %v", lastAddrs)
 	}
+	// X5: the book asks which addresses block 2's logs were fetched for; one added later is not covered
+	aaveAddrs = append(aaveAddrs, "0xdddd")
+	if set := b.fetchedFor("0xb2"); !set["0xcccc"] || set["0xdddd"] || b.fetchedFor("0xb1") != nil {
+		t.Fatalf("fetched-for set %v", set)
+	}
 
 	fails.Store(10)
 	if _, err := b.of(ctx, "0xb3", "0xbbbb"); err == nil {

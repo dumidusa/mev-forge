@@ -278,6 +278,8 @@ type Snapshot struct {
 	TickSpacing  int
 	// Net is liquidityNet per INITIALIZED tick (the bitmap's set bits); the pool's ticks(t).liquidityNet
 	Net map[int]Signed
+	// Gross is ticks(t).liquidityGross (Load fills it; Apply needs it to know when a tick is cleared)
+	Gross map[int]uint256.Int
 	// WordLo..WordHi: the bitmap words (compressed tick >> 8) that were read; a swap that needs another word = ErrRange
 	WordLo, WordHi int
 	sorted         []int // compressed initialized ticks, ascending (built on first use)

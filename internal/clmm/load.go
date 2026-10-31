@@ -85,7 +85,7 @@ func Load(ctx context.Context, rpc multicall.Caller, mc, pool string, block any,
 	if !ok32(res[0], 2) || !ok32(res[1], 1) || !ok32(res[2], 1) || !ok32(res[3], 1) {
 		return nil, fmt.Errorf("clmm: %s is not a V3 / CL pool (getter failed)", pool)
 	}
-	s := &Snapshot{Net: map[int]Signed{}}
+	s := &Snapshot{Net: map[int]Signed{}, Gross: map[int]uint256.Int{}}
 	s.SqrtPriceX96.SetBytes32(res[0].Data[:32])
 	if s.Tick, err = smallInt(res[0].Data[32:64]); err != nil {
 		return nil, err
@@ -143,7 +143,13 @@ func Load(ctx context.Context, rpc multicall.Caller, mc, pool string, block any,
 			if !ok32(r, 2) {
 				return nil, fmt.Errorf("clmm: %s ticks(%d) failed", pool, part[i])
 			}
-			s.Net[part[i]] = signedWord(r.Data[32:64]) // (uint128 liquidityGross, int128 liquidityNet, ...)
+			var g uint256.Int // (uint128 liquidityGross, int128 liquidityNet, ...)
+			g.SetBytes32(r.Data[:32])
+			if g.IsZero() {
+				return nil, fmt.Errorf("clmm: %s tick %d is in the bitmap but has no liquidityGross", pool, part[i])
+			}
+			s.Gross[part[i]] = g
+			s.Net[part[i]] = signedWord(r.Data[32:64])
 		}
 	}
 	return s, nil

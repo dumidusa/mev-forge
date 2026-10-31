@@ -187,9 +187,10 @@ type Quoter struct {
 	RPC       multicall.Caller
 	Multicall string
 	Venues    []Venue
-	Mids      []Addr // WETH, USDC
-	Chunk     int    // quotes per multicall (each can use ~100-300k gas)
-	Keep      int    // routes kept per pair
+	Mids      []Addr      // WETH, USDC
+	Chunk     int         // quotes per multicall (each can use ~100-300k gas)
+	Keep      int         // routes kept per pair
+	Local     LocalQuoter // X5: answered locally first when set (nil = every quote via eth_call)
 
 	routes map[[2]Addr][]Route
 }
@@ -199,26 +200,40 @@ type q struct {
 	amt *uint256.Int
 }
 
-func (x *Quoter) run(ctx context.Context, qs []q, blockHash string) ([]*uint256.Int, error) {
+// run quotes qs at blockHash; local = ask x.Local first (BestOut: the same few routes again and again).
+// Route discovery (Routes, once per pair, ~70 candidates) always uses the quoter contracts: it would make
+// the book load every candidate pool.
+func (x *Quoter) run(ctx context.Context, qs []q, blockHash string, local bool) ([]*uint256.Int, error) {
 	out := make([]*uint256.Int, len(qs))
+	idx := make([]int, 0, len(qs)) // the quotes that still need the quoter contract
+	for i, c := range qs {
+		if local && x.Local != nil {
+			if v, ok := x.Local.QuoteRoute(ctx, c.r, c.amt, blockHash); ok {
+				out[i] = v
+				continue
+			}
+		}
+		idx = append(idx, i)
+	}
 	chunk := x.Chunk
 	if chunk <= 0 {
 		chunk = 40
 	}
-	for at := 0; at < len(qs); at += chunk {
-		end := min(at+chunk, len(qs))
+	for at := 0; at < len(idx); at += chunk {
+		end := min(at+chunk, len(idx))
 		calls := make([]multicall.Call, 0, end-at)
-		for _, c := range qs[at:end] {
-			calls = append(calls, multicall.Call{Target: c.r.Venue.Quoter, Data: c.r.Calldata(c.amt)})
+		for _, i := range idx[at:end] {
+			calls = append(calls, multicall.Call{Target: qs[i].r.Venue.Quoter, Data: qs[i].r.Calldata(qs[i].amt)})
 		}
 		res, err := multicall.Do(ctx, x.RPC, x.Multicall, calls, map[string]any{"blockHash": blockHash})
 		if err != nil {
 			return nil, err
 		}
-		for i, r := range res {
+		for k, r := range res {
+			i := idx[at+k]
 			if r.OK {
-				if v, ok := qs[at+i].r.Decode(r.Data); ok {
-					out[at+i] = v
+				if v, ok := qs[i].r.Decode(r.Data); ok {
+					out[i] = v
 				}
 			}
 		}
@@ -264,7 +279,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			}
 		}
 	}
-	r1, err := x.run(ctx, qs, blockHash)
+	r1, err := x.run(ctx, qs, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +317,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			idx2 = append(idx2, li)
 		}
 	}
-	r2, err := x.run(ctx, qs2, blockHash)
+	r2, err := x.run(ctx, qs2, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +336,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			qs3 = append(qs3, q{Route{legs[li].v, []Hop{firsts[li].hop, h}}, amount})
 		}
 	}
-	r3, err := x.run(ctx, qs3, blockHash)
+	r3, err := x.run(ctx, qs3, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +375,7 @@ func (x *Quoter) BestOut(ctx context.Context, routes []Route, amounts []*uint256
 			qs = append(qs, q{r, a})
 		}
 	}
-	res, err := x.run(ctx, qs, blockHash)
+	res, err := x.run(ctx, qs, blockHash, true)
 	if err != nil {
 		return nil, err
 	}

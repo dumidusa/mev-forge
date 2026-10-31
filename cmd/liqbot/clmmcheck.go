@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/clmm"
 	"github.com/dumidu/mev-sim/internal/dexquote"
@@ -76,6 +77,9 @@ func cmdClmmCheck(args []string) int {
 	movesFlag := fs.String("moves", "0.0001,0.001,0.01,0.03,0.1", "swap sizes as price moves at the current liquidity")
 	maxPools := fs.Int("max-pools", 40, "check at most this many pools (most liquidity first)")
 	outDir := fs.String("out-dir", "results/43-local-dex", "where the CSV goes")
+	follow := fs.Duration("follow", 0, "X5 step 2: then follow new blocks this long, keeping the pools exact from their logs")
+	driftEvery := fs.Int("drift-every", 30, "with --follow: every N blocks compare the book with a fresh load + the quoter")
+	logsURL := fs.String("logs-rpc", "", "with --follow: RPC for eth_getLogs (default --rpc; mainnet.base.org limits getLogs, try https://base-rpc.publicnode.com)")
 	_ = fs.Parse(args)
 
 	cfg, err := chainconf.Load(*cfgPath)
@@ -203,129 +207,29 @@ func cmdClmmCheck(args []string) int {
 		live = live[:*maxPools]
 	}
 
-	// 4. the cases: both directions x moves, sized at the current liquidity; quote locally (timed)
-	var cases []*ckCase
-	for _, p := range live {
-		for _, z := range []bool{true, false} {
-			for _, m := range moves {
-				in := sizeFor(p.snap, z, m)
-				if in == nil || in.IsZero() {
-					continue
-				}
-				c := &ckCase{pool: p, zeroForOne: z, move: m, in: in}
-				t0 := time.Now()
-				c.local, c.localErr = p.snap.ExactIn(in, z)
-				c.localTime = time.Since(t0)
-				cases = append(cases, c)
-			}
-		}
-	}
-
-	// 5. the same swaps through the venue's QuoterV2, same block (chunks of 30 quotes per eth_call)
-	var rpcTime time.Duration
-	var rpcCalls int
-	for at := 0; at < len(cases); at += 30 {
-		part := cases[at:min(at+30, len(cases))]
-		calls = calls[:0]
-		for _, c := range part {
-			in, out := c.pool.t0.a, c.pool.t1.a
-			if !c.zeroForOne {
-				in, out = out, in
-			}
-			r := dexquote.Route{Venue: c.pool.venue, Hops: []dexquote.Hop{{In: in, Out: out, Param: c.pool.param}}}
-			calls = append(calls, multicall.Call{Target: c.pool.venue.Quoter, Data: r.Calldata(c.in)})
-		}
-		t0 := time.Now()
-		res, err := multicall.Do(ctx, rpc, mc, calls, blk)
-		rpcTime += time.Since(t0)
-		rpcCalls++
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "clmm-check: quoter:", err)
-			return 1
-		}
-		for i, r := range res {
-			if r.OK && len(r.Data) >= 64 { // (amountOut, sqrtPriceX96After, initializedTicksCrossed, gasEstimate)
-				part[i].rpcOut = new(uint256.Int).SetBytes32(r.Data[:32])
-				part[i].rpcSqrt = new(uint256.Int).SetBytes32(r.Data[32:64])
-			}
-		}
-	}
-
-	// 6. compare + report
-	type tally struct{ exact, diff, rangeMiss, rpcFail, bothFail int }
-	var all tally
-	per := map[*ckPool]*tally{}
-	var localTimes []time.Duration
-	var rows [][]string
-	for _, c := range cases {
-		t := per[c.pool]
-		if t == nil {
-			t = &tally{}
-			per[c.pool] = t
-		}
-		verdict := ""
-		switch {
-		case c.localErr != nil && c.rpcOut == nil:
-			t.bothFail++
-			verdict = "both-fail"
-		case c.localErr != nil:
-			t.rangeMiss++
-			verdict = "local-refused:" + c.localErr.Error()
-		case c.rpcOut == nil:
-			t.rpcFail++
-			verdict = "quoter-failed"
-		case c.local.Out.Eq(c.rpcOut) && c.local.SqrtAfter.Eq(c.rpcSqrt):
-			t.exact++
-			verdict = "exact"
-			localTimes = append(localTimes, c.localTime)
-		default:
-			t.diff++
-			verdict = "DIFF"
-			localTimes = append(localTimes, c.localTime)
-		}
-		dir := "1->0"
-		if c.zeroForOne {
-			dir = "0->1"
-		}
-		lo, ro := "", ""
-		if c.localErr == nil {
-			lo = c.local.Out.Dec()
-		}
-		if c.rpcOut != nil {
-			ro = c.rpcOut.Dec()
-		}
-		rows = append(rows, []string{c.pool.venue.Name, c.pool.t0.sym + "/" + c.pool.t1.sym, strconv.FormatInt(c.pool.param, 10),
-			c.pool.addr, strconv.FormatUint(c.pool.snap.FeePips, 10), strconv.Itoa(c.pool.snap.TickSpacing), strconv.Itoa(len(c.pool.snap.Net)),
-			dir, strconv.FormatFloat(c.move, 'f', -1, 64), c.in.Dec(), lo, ro, verdict, strconv.Itoa(c.local.Crossed),
-			strconv.FormatInt(c.localTime.Microseconds(), 10)})
+	// 4-6. local vs quoter at the same block
+	r, err := quoteDiff(ctx, rpc, mc, live, moves, blk)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "clmm-check:", err)
+		return 1
 	}
 	fmt.Printf("\n%-32s %-6s %-6s %6s %5s %5s %6s %6s %8s\n", "pool (venue pair param)", "fee", "ticks", "cases", "exact", "DIFF", "range", "q-fail", "load ms")
 	for _, p := range live {
-		t := per[p]
+		t := r.per[p]
 		if t == nil {
 			continue
 		}
 		fmt.Printf("%-32s %-6d %-6d %6d %5d %5d %6d %6d %8d\n", p.label(), p.snap.FeePips, len(p.snap.Net),
 			t.exact+t.diff+t.rangeMiss+t.rpcFail+t.bothFail, t.exact, t.diff, t.rangeMiss, t.rpcFail, p.loadTime.Milliseconds())
-		all.exact += t.exact
-		all.diff += t.diff
-		all.rangeMiss += t.rangeMiss
-		all.rpcFail += t.rpcFail
-		all.bothFail += t.bothFail
 	}
-	sort.Slice(localTimes, func(i, j int) bool { return localTimes[i] < localTimes[j] })
-	pct := func(q float64) time.Duration {
-		if len(localTimes) == 0 {
-			return 0
-		}
-		return localTimes[min(len(localTimes)-1, int(q*float64(len(localTimes))))]
-	}
+	all := r.all
 	fmt.Printf("\nALL (OBSERVED, block %d): %d pools, %d quotes compared: exact %d · DIFF %d · local refused (outside loaded words) %d · quoter failed %d · both failed %d\n",
 		n, len(live), all.exact+all.diff, all.exact, all.diff, all.rangeMiss, all.rpcFail, all.bothFail)
-	if rpcCalls > 0 {
+	if r.rpcCalls > 0 {
 		fmt.Printf("speed: local quote p50 %v p99 %v · quoter eth_call %v per call of <= 30 quotes (%d calls, this machine)\n",
-			pct(0.5), pct(0.99), (rpcTime / time.Duration(rpcCalls)).Round(time.Millisecond), rpcCalls)
+			r.pct(0.5), r.pct(0.99), (r.rpcTime / time.Duration(r.rpcCalls)).Round(time.Millisecond), r.rpcCalls)
 	}
+	rows := r.rows
 	if err := os.MkdirAll(*outDir, 0o755); err == nil {
 		path := filepath.Join(*outDir, fmt.Sprintf("clmm_check_%d.csv", n))
 		if f, err := os.Create(path); err == nil {
@@ -341,6 +245,21 @@ func cmdClmmCheck(args []string) int {
 	if all.diff > 0 {
 		fmt.Println("verdict: ❌ local maths differs from the pool — do NOT use local quotes")
 		return 1
+	}
+	if *follow > 0 {
+		lrpc := rpc
+		if *logsURL != "" {
+			lrpc = eth.NewClient(*logsURL)
+			lrpc.SetRPS(*rps)
+		}
+		lrpc.MaxThrottleRetries, lrpc.MaxThrottleWait = 4, 8*time.Second // a stall must show, not hide in back-off
+		for _, c := range []*eth.Client{rpc, lrpc} {
+			c.OnThrottle = func(m string, w time.Duration) {
+				fmt.Printf("  (rate-limited: %s, waiting %v)\n", m, w.Round(time.Second))
+			}
+		}
+		venues, _ := dexquote.BaseVenues(cfg.Addr)
+		return followCheck(ctx, rpc, lrpc, mc, live, moves, venues, *span, *follow, *driftEvery)
 	}
 	if all.exact == 0 {
 		fmt.Println("verdict: ⚠️ nothing compared")
@@ -393,4 +312,323 @@ func abiString(r multicall.Result) string {
 		}
 	}
 	return strings.TrimRight(string(b[:32]), "\x00")
+}
+
+type ckTally struct{ exact, diff, rangeMiss, rpcFail, bothFail int }
+
+type ckResult struct {
+	all        ckTally
+	per        map[*ckPool]*ckTally
+	rows       [][]string
+	localTimes []time.Duration
+	rpcTime    time.Duration
+	rpcCalls   int
+}
+
+func (r *ckResult) pct(q float64) time.Duration {
+	if len(r.localTimes) == 0 {
+		return 0
+	}
+	return r.localTimes[min(len(r.localTimes)-1, int(q*float64(len(r.localTimes))))]
+}
+
+// quoteDiff quotes both directions x moves of every pool locally (p.snap) and with the venue's QuoterV2 at block
+// (chunks of 30 quotes per eth_call), and tallies wei-exact matches of amountOut and sqrtPriceX96After.
+func quoteDiff(ctx context.Context, rpc multicall.Caller, mc string, live []*ckPool, moves []float64, block any) (*ckResult, error) {
+	var cases []*ckCase
+	for _, p := range live {
+		for _, z := range []bool{true, false} {
+			for _, m := range moves {
+				in := sizeFor(p.snap, z, m)
+				if in == nil || in.IsZero() {
+					continue
+				}
+				c := &ckCase{pool: p, zeroForOne: z, move: m, in: in}
+				t0 := time.Now()
+				c.local, c.localErr = p.snap.ExactIn(in, z)
+				c.localTime = time.Since(t0)
+				cases = append(cases, c)
+			}
+		}
+	}
+	r := &ckResult{per: map[*ckPool]*ckTally{}}
+	for at := 0; at < len(cases); at += 30 {
+		part := cases[at:min(at+30, len(cases))]
+		calls := make([]multicall.Call, 0, len(part))
+		for _, c := range part {
+			in, out := c.pool.t0.a, c.pool.t1.a
+			if !c.zeroForOne {
+				in, out = out, in
+			}
+			rt := dexquote.Route{Venue: c.pool.venue, Hops: []dexquote.Hop{{In: in, Out: out, Param: c.pool.param}}}
+			calls = append(calls, multicall.Call{Target: c.pool.venue.Quoter, Data: rt.Calldata(c.in)})
+		}
+		t0 := time.Now()
+		res, err := multicall.Do(ctx, rpc, mc, calls, block)
+		r.rpcTime += time.Since(t0)
+		r.rpcCalls++
+		if err != nil {
+			return nil, fmt.Errorf("quoter: %w", err)
+		}
+		for i, x := range res {
+			if x.OK && len(x.Data) >= 64 { // (amountOut, sqrtPriceX96After, initializedTicksCrossed, gasEstimate)
+				part[i].rpcOut = new(uint256.Int).SetBytes32(x.Data[:32])
+				part[i].rpcSqrt = new(uint256.Int).SetBytes32(x.Data[32:64])
+			}
+		}
+	}
+	for _, c := range cases {
+		t := r.per[c.pool]
+		if t == nil {
+			t = &ckTally{}
+			r.per[c.pool] = t
+		}
+		verdict := ""
+		switch {
+		case c.localErr != nil && c.rpcOut == nil:
+			t.bothFail++
+			verdict = "both-fail"
+		case c.localErr != nil:
+			t.rangeMiss++
+			verdict = "local-refused:" + c.localErr.Error()
+		case c.rpcOut == nil:
+			t.rpcFail++
+			verdict = "quoter-failed"
+		case c.local.Out.Eq(c.rpcOut) && c.local.SqrtAfter.Eq(c.rpcSqrt):
+			t.exact++
+			verdict = "exact"
+			r.localTimes = append(r.localTimes, c.localTime)
+		default:
+			t.diff++
+			verdict = "DIFF"
+			r.localTimes = append(r.localTimes, c.localTime)
+		}
+		dir := "1->0"
+		if c.zeroForOne {
+			dir = "0->1"
+		}
+		lo, ro := "", ""
+		if c.localErr == nil {
+			lo = c.local.Out.Dec()
+		}
+		if c.rpcOut != nil {
+			ro = c.rpcOut.Dec()
+		}
+		r.rows = append(r.rows, []string{c.pool.venue.Name, c.pool.t0.sym + "/" + c.pool.t1.sym, strconv.FormatInt(c.pool.param, 10),
+			c.pool.addr, strconv.FormatUint(c.pool.snap.FeePips, 10), strconv.Itoa(c.pool.snap.TickSpacing), strconv.Itoa(len(c.pool.snap.Net)),
+			dir, strconv.FormatFloat(c.move, 'f', -1, 64), c.in.Dec(), lo, ro, verdict, strconv.Itoa(c.local.Crossed),
+			strconv.FormatInt(c.localTime.Microseconds(), 10)})
+	}
+	for _, t := range r.per {
+		r.all.exact += t.exact
+		r.all.diff += t.diff
+		r.all.rangeMiss += t.rangeMiss
+		r.all.rpcFail += t.rpcFail
+		r.all.bothFail += t.bothFail
+	}
+	sort.Slice(r.localTimes, func(i, j int) bool { return r.localTimes[i] < r.localTimes[j] })
+	return r, nil
+}
+
+// followCheck (X5 step 2): a clmm.Book follows new blocks for d; every driftEvery blocks it proves the book
+// (a) equals a fresh load at that block and (b) quotes == QuoterV2 at that block. Exit 1 on any difference.
+func followCheck(ctx context.Context, rpc, lrpc *eth.Client, mc string, live []*ckPool, moves []float64, venues []dexquote.Venue,
+	span int, d time.Duration, driftEvery int) int {
+	book := &clmm.Book{RPC: rpc, Multicall: mc, Span: span, FeeEvery: 30,
+		Logs: func(ctx context.Context, hash string, addrs []string) ([]eth.Log, error) {
+			var all []eth.Log // in chunks of 10 addresses (publicnode's limit; one call on most RPCs' limits)
+			for at := 0; at < len(addrs); at += 10 {
+				l, err := lrpc.LogsByBlockHash(ctx, hash, addrs[at:min(at+10, len(addrs))])
+				if err != nil {
+					return nil, err
+				}
+				all = append(all, l...)
+			}
+			return all, nil
+		}}
+	// step 3 plumbing: the M1 quote path (Quoter.BestOut with the book as Local) vs the plain quoter, same block
+	pr := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
+	bq := &dexquote.BookQuoter{Book: book, Pools: pr, Async: func(f func()) { f() }}
+	withBook := &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: venues, Chunk: 30, Local: bq}
+	plain := &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: venues, Chunk: 30}
+	routes := pathRoutes(live, 12)
+	var pathSame, pathDiff, pathLocal int
+	head, err := rpc.BlockNumber(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "follow:", err)
+		return 1
+	}
+	h, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(head-1))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "follow:", err)
+		return 1
+	}
+	book.Start(h)
+	for _, p := range live {
+		if err := book.AddPool(ctx, p.addr, p.venue.Kind == dexquote.CL); err != nil {
+			fmt.Fprintf(os.Stderr, "follow: add %s: %v\n", p.label(), err)
+			return 1
+		}
+	}
+	fmt.Printf("\nfollow: %d pools loaded at block %d, following for %v (drift + quote check every %d blocks)\n",
+		len(live), h.Number, d, driftEvery)
+	end := time.Now().Add(d)
+	prev := h
+	fails := 0
+	var checks, stateBad, poolsChecked int
+	var q ckTally
+	for time.Now().Before(end) {
+		tip, err := rpc.BlockNumber(ctx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "follow: block number:", err)
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		if tip <= prev.Number+1 {
+			time.Sleep(700 * time.Millisecond)
+			continue
+		}
+		for m := prev.Number + 1; m < tip && time.Now().Before(end); m++ { // 1 block behind the tip
+			nh, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(m))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "follow: header:", err)
+				break
+			}
+			if nh.Parent != prev.Hash { // reorg: undo our last block; the gap reloads every pool
+				fmt.Printf("  reorg at %d: parent %s, we had %s\n", m, nh.Parent, prev.Hash)
+				book.Revert([]chain.Header{prev})
+			}
+			if err := book.ApplyBlock(ctx, nh); err != nil {
+				fails++
+				fmt.Printf("  block %d: %v (try %d; the same block again next round)\n", m, err, fails)
+				if fails >= 10 {
+					fmt.Println("verdict: ⚠️ cannot fetch logs from this RPC (use --logs-rpc)")
+					return 1
+				}
+				time.Sleep(2 * time.Second)
+				break
+			}
+			fails = 0
+			prev = nh
+			if driftEvery > 0 && int(nh.Number-h.Number)%driftEvery == 0 {
+				diffs, n, err := book.Drift(ctx)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "follow: drift:", err)
+					return 1
+				}
+				for _, p := range live { // quotes from the book's state vs the quoter, same block
+					p.snap = book.Snapshot(p.addr)
+				}
+				var cur []*ckPool
+				for _, p := range live {
+					if p.snap != nil {
+						cur = append(cur, p)
+					}
+				}
+				r, err := quoteDiff(ctx, rpc, mc, cur, moves, map[string]any{"blockHash": nh.Hash})
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "follow:", err)
+					return 1
+				}
+				// the M1 path: BestOut with the book vs without, same block, single + 2-hop routes
+				for _, rt := range routes {
+					snap := book.Snapshot(rt.first)
+					if snap == nil {
+						continue // reloading
+					}
+					amt := sizeFor(snap, less0(rt.r), 0.003)
+					if amt == nil {
+						continue
+					}
+					amts := []*uint256.Int{amt}
+					a, err1 := withBook.BestOut(ctx, []dexquote.Route{rt.r}, amts, nh.Hash)
+					b, err2 := plain.BestOut(ctx, []dexquote.Route{rt.r}, amts, nh.Hash)
+					if err1 != nil || err2 != nil || a[0].Out == nil || b[0].Out == nil {
+						continue
+					}
+					if a[0].Out.Eq(b[0].Out) {
+						pathSame++
+					} else {
+						pathDiff++
+						fmt.Printf("    PATH DIFF %s: book %s quoter %s\n", rt.r.Key(), a[0].Out.Dec(), b[0].Out.Dec())
+					}
+				}
+				pathLocal = int(bq.Local.Load())
+				checks++
+				poolsChecked += n
+				stateBad += len(diffs)
+				q.exact += r.all.exact
+				q.diff += r.all.diff
+				q.rangeMiss += r.all.rangeMiss
+				st := book.StatsNow()
+				fmt.Printf("  block %d: state %d/%d pools exact · quotes exact %d DIFF %d refused %d · logs %d (swap %d mint %d burn %d) reloads %d (edge %d bad %d dirty %d fail %d) fee changes %d\n",
+					nh.Number, n-len(diffs), n, r.all.exact, r.all.diff, r.all.rangeMiss, st.Logs, st.Swaps, st.Mints, st.Burns,
+					st.Reloads, st.ReloadEdge, st.ReloadBad, st.ReloadDirty, st.ReloadFail, st.FeeChanges)
+				for a, dd := range diffs {
+					fmt.Printf("    DRIFT %s: %v\n", a, dd[:min(4, len(dd))])
+				}
+			}
+		}
+	}
+	st := book.StatsNow()
+	fmt.Printf("\nFOLLOW (OBSERVED): %d blocks, %d logs applied (swap %d · mint %d · burn %d), gaps %d, reloads %d (edge %d · bad log %d · dirty %d · failed %d), fee changes %d\n",
+		st.Blocks, st.Logs, st.Swaps, st.Mints, st.Burns, st.Gaps, st.Reloads, st.ReloadEdge, st.ReloadBad, st.ReloadDirty, st.ReloadFail, st.FeeChanges)
+	fmt.Printf("checks: %d · pool states compared %d, drifted %d · quotes from the book exact %d · DIFF %d · refused %d\n",
+		checks, poolsChecked, stateBad, q.exact, q.diff, q.rangeMiss)
+	fmt.Printf("M1 quote path (dexquote.Quoter + BookQuoter vs QuoterV2): %d routes x checks, same %d · DIFF %d · answered locally %d\n",
+		len(routes), pathSame, pathDiff, pathLocal)
+	if stateBad > 0 || q.diff > 0 || pathDiff > 0 {
+		fmt.Println("verdict: ❌ the book drifted from the chain")
+		return 1
+	}
+	if checks == 0 {
+		fmt.Println("verdict: ⚠️ no check ran (follow longer)")
+		return 1
+	}
+	fmt.Println("verdict: ✅ the book stayed exact from logs alone (state + quotes)")
+	return 0
+}
+
+type ckRoute struct {
+	r     dexquote.Route
+	first string // the first hop's pool (sizes the swap)
+}
+
+// less0: does the route's first hop sell token0 (the lower address)?
+func less0(r dexquote.Route) bool {
+	h := r.Hops[0]
+	return strings.ToLower(h.In.String()) < strings.ToLower(h.Out.String())
+}
+
+// pathRoutes: every live pool as a direct route (token1 -> token0), plus up to max 2-hop routes A -> B -> C
+// through two pools that share B (same venue, as the quoter's quoteExactInput needs).
+func pathRoutes(live []*ckPool, max int) []ckRoute {
+	var out []ckRoute
+	for _, p := range live {
+		out = append(out, ckRoute{dexquote.Route{Venue: p.venue, Hops: []dexquote.Hop{{In: p.t1.a, Out: p.t0.a, Param: p.param}}}, p.addr})
+	}
+	n := 0
+	for _, p := range live {
+		for _, q := range live {
+			if n >= max || p == q || p.venue != q.venue {
+				continue
+			}
+			var a, b, c dexquote.Addr
+			switch {
+			case p.t1.a == q.t0.a:
+				a, b, c = p.t0.a, p.t1.a, q.t1.a
+			case p.t0.a == q.t0.a:
+				a, b, c = p.t1.a, p.t0.a, q.t1.a
+			default:
+				continue
+			}
+			if a == c {
+				continue
+			}
+			out = append(out, ckRoute{dexquote.Route{Venue: p.venue, Hops: []dexquote.Hop{{In: a, Out: b, Param: p.param},
+				{In: b, Out: c, Param: q.param}}}, p.addr})
+			n++
+		}
+	}
+	return out
 }
