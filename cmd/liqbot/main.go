@@ -34,6 +34,8 @@ func usage() {
       W5.1b(c): park -> trigger -> promote -> expire on the REAL Base Sepolia sequencer (test keys only)
   liqbot pnl [--days 7] [--chain base]
       W6.3: live NET per UTC day x market from data/pnl_<chain>.csv (written by detect -live) + W6.4 clean days
+  liqbot alert-test
+      W5.5: send one test message to the alert webhook (env ALERT_WEBHOOK) and say if it arrived
   liqbot clmm-check [--rpc https://mainnet.base.org] [--span 3] [--moves 0.0001,0.001,0.01,0.03,0.1]
       X5: local Uniswap V3 / Slipstream quotes vs the DEX quoter at the same block (wei-exact or exit 1)`)
 	os.Exit(2)
@@ -64,6 +66,8 @@ func main() {
 		os.Exit(cmdValidityE2E(os.Args[2:]))
 	case "pnl":
 		os.Exit(cmdPnl(os.Args[2:]))
+	case "alert-test":
+		os.Exit(cmdAlertTest(os.Args[2:]))
 	case "clmm-check":
 		os.Exit(cmdClmmCheck(os.Args[2:]))
 	default:
