@@ -25,8 +25,12 @@ the split never loses to the best single pool, and refusing pools are skipped.
 | WETH → USDC | $757k (smallest size tested) | 5.6 bps |
 | cbBTC → USDC | $154k – $909k | 9 – 45 bps |
 
-All cases: median **3 bps**, p90 55 bps. Cases where the deepest pool alone refused the size (it left the loaded
-ticks) are not a fair baseline and are excluded in run 2.
+Run 1, all cases: median 3 bps, p90 55 bps. Two outliers came from cases where the deepest pool alone refused the
+size (outside its loaded ticks), which is not a fair baseline.
+
+**Run 2** (`--span 8`, unfair baselines skipped): 52 cases · p10 **0** · median **2.4** · p90 **20** · max 64 bps
+(8 cases skipped). cbXRP → WETH at 0.04 / 0.2 / 1 WETH: **0 / 0 / 1.2 bps**. Even WETH → USDC at $151k gains only
+20 bps ($302). The run 2 numbers replace run 1.
 
 ## Verdict: ❌ not now (RULE: < $500/month NET → no extra work)
 
