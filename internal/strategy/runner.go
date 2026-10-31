@@ -18,14 +18,24 @@ type Limits struct {
 	MaxGasDayCents  int64 // gas spent per UTC day before the module pauses (0 = nothing allowed)
 	MaxLossDayCents int64 // net loss per UTC day that trips the kill switch (0 = first loss trips it)
 	MaxRevertsInRow int   // kill switch after this many reverts in a row (0 = first revert trips it)
+
+	// O5: after a revert, every position (Opportunity.Groups) of that tx is skipped for this long, doubled
+	// for each further revert of the same position (capped at maxCooldown); a landed tx clears it.
+	// 0 = no cooldown (ModuleConfig.Limits gives 10 min by default). A lost validity tx (not included,
+	// no gas paid) does not cool: losing a race is not a sign that the position is broken.
+	CooldownAfterRevert time.Duration
 }
+
+// maxCooldown caps the doubling: a position that keeps reverting is retried at most every 6 h.
+const maxCooldown = 6 * time.Hour
 
 // Outcome is what happened to a sent tx (reported by the sender / receipt watcher).
 type Outcome struct {
-	Landed       bool  // included and succeeded
-	Reverted     bool  // included and reverted (we paid gas)
-	NetCents     int64 // realised NET (negative = loss), gas included
-	GasCostCents int64 // gas + L1 fee actually paid (0 for a validity tx that never landed)
+	Landed       bool     // included and succeeded
+	Reverted     bool     // included and reverted (we paid gas)
+	NetCents     int64    // realised NET (negative = loss), gas included
+	GasCostCents int64    // gas + L1 fee actually paid (0 for a validity tx that never landed)
+	Groups       []string // the plan's positions (Opportunity.Groups, or its Key): the cooldown unit
 }
 
 // Decision is one plan's fate, for logs and tests.
@@ -47,6 +57,13 @@ type Stats struct {
 	RevertsInRow             int
 	Killed                   bool
 	KillReason               string
+	Cooling                  int // positions in a revert cooldown right now (O5)
+}
+
+// coolState is one position's revert cooldown.
+type coolState struct {
+	until   time.Time
+	reverts int // reverts in a row of this position
 }
 
 type module struct {
@@ -60,6 +77,7 @@ type module struct {
 type Runner struct {
 	mu      sync.Mutex
 	mods    map[string]*module
+	cool    map[string]*coolState // module + "|" + group -> cooldown (O5)
 	order   []string
 	sender  Sender
 	now     func() time.Time
@@ -78,7 +96,7 @@ func NewRunner(sender Sender, now func() time.Time, alert func(module, msg strin
 	if alert == nil {
 		alert = func(string, string) {}
 	}
-	return &Runner{mods: map[string]*module{}, sender: sender, now: now, onAlert: alert}
+	return &Runner{mods: map[string]*module{}, cool: map[string]*coolState{}, sender: sender, now: now, onAlert: alert}
 }
 
 // Add registers a module with its limits. A name can only be added once.
@@ -145,6 +163,9 @@ func (r *Runner) one(ctx context.Context, m *module, n string, o Opportunity) De
 	if pre {
 		return r.drop(m, d, "pre-filter: estimate below min profit")
 	}
+	if why := r.cooling(n, o); why != "" { // before Simulate: a cooling position costs no quotes
+		return r.drop(m, d, why)
+	}
 	p, err := m.s.Simulate(ctx, o)
 	r.mu.Lock()
 	m.st.Simulated++
@@ -203,6 +224,71 @@ func (r *Runner) check(m *module, p Plan) string {
 	return ""
 }
 
+func groupsOf(groups []string, key string) []string {
+	if len(groups) == 0 {
+		return []string{key}
+	}
+	return groups
+}
+
+func coolKey(module, group string) string { return module + "|" + group }
+
+// Cooling says whether one position of a module is in its revert cooldown, and for how much longer.
+// Modules may ask it in Detect (M1 leaves a cooling borrower out of a batch instead of losing the batch).
+func (r *Runner) Cooling(module, group string) (time.Duration, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.cool[coolKey(module, group)]
+	if c == nil {
+		return 0, false
+	}
+	left := c.until.Sub(r.now())
+	return left, left > 0
+}
+
+// cooling returns the drop reason when any position of o is cooling ("" = none).
+func (r *Runner) cooling(module string, o Opportunity) string {
+	for _, g := range groupsOf(o.Groups, o.Key) {
+		if left, ok := r.Cooling(module, g); ok {
+			return fmt.Sprintf("cooldown: %s reverted, retry in %s", g, left.Round(time.Second))
+		}
+	}
+	return ""
+}
+
+// noteCooldown books a Record into the cooldowns (call with r.mu held).
+func (r *Runner) noteCooldown(module string, base time.Duration, o Outcome) {
+	now := r.now()
+	switch {
+	case o.Reverted && base > 0:
+		for _, g := range o.Groups {
+			k := coolKey(module, g)
+			c := r.cool[k]
+			if c == nil {
+				c = &coolState{}
+				r.cool[k] = c
+			}
+			c.reverts++
+			d := maxCooldown
+			if c.reverts <= 16 { // 2^16 x any sane base is far above the cap
+				d = min(base<<(c.reverts-1), maxCooldown)
+			}
+			c.until = now.Add(d)
+		}
+	case o.Landed:
+		for _, g := range o.Groups {
+			delete(r.cool, coolKey(module, g))
+		}
+	}
+	if len(r.cool) > 10_000 { // bounded: forget cooldowns that are over
+		for k, c := range r.cool {
+			if !c.until.After(now) {
+				delete(r.cool, k)
+			}
+		}
+	}
+}
+
 func (r *Runner) drop(m *module, d Decision, why string) Decision {
 	r.mu.Lock()
 	m.st.Dropped++
@@ -236,6 +322,7 @@ func (r *Runner) Record(name string, o Outcome) error {
 	default:
 		m.st.Lost++ // not included (validity tx lost the race): no gas, no reset of the revert streak
 	}
+	r.noteCooldown(name, m.lim.CooldownAfterRevert, o)
 	var why string
 	switch {
 	case m.st.RevertsInRow > m.lim.MaxRevertsInRow:
@@ -284,8 +371,15 @@ func (r *Runner) Stats() map[string]Stats {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make(map[string]Stats, len(r.mods))
+	now := r.now()
 	for n, m := range r.mods {
-		out[n] = m.st
+		st := m.st
+		for k, c := range r.cool {
+			if c.until.After(now) && len(k) > len(n) && k[:len(n)+1] == n+"|" {
+				st.Cooling++
+			}
+		}
+		out[n] = st
 	}
 	return out
 }

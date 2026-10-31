@@ -58,6 +58,10 @@ type Opportunity struct {
 	Block       uint64
 	EstNetCents int64 // pre-filter estimate (ESTIMATED); Simulate gives the exact number
 	Payload     any
+
+	// Groups are the positions this chance touches (O5 cooldown unit, e.g. "market:borrower" for each
+	// borrower of a batch). Empty = the Key alone. A group that reverted recently is skipped by the Runner.
+	Groups []string
 }
 
 // Plan is a simulated, sized chance: the exact NET profit and the exposure the caps are checked on.

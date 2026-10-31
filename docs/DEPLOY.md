@@ -87,4 +87,17 @@ read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 
 Normal txs go to Alchemy + the Base sequencer (+ RPC2). Waiting (validity) plans stay dry-run until
 `-validity-live -lane-keys <files>`, and only after the W5.1b(c) end-to-end test passed. Every result prints a
-`RESULT` line (landed / reverted / not-included, NET, gas) and feeds the kill switch.
+`RESULT` line (landed / reverted / not-included, NET, gas, tip) and feeds the kill switch.
+
+**Safety on top of the caps (O5):** a position whose tx reverted is skipped for 10 min
+(`cooldown_after_revert_sec`, doubles per further revert of the same position, max 6 h); the other borrowers of a
+batch still go. A lost race (not included, no gas) does not cool.
+
+**Money per day (W6.3):** every finished tx is a row in `data/pnl_base.csv` (append-only). Read it any time,
+offline, also while the bot runs:
+```bash
+./bin/liqbot pnl            # NET per UTC day x market: profit - gas (tip + L1 fee), won / reverted / lost
+./bin/liqbot pnl --days 7   # last week only
+```
+The last line counts **clean days** (a landed or reverted tx and NET ≥ 0). W6.4: raise the caps one step only after
+14 clean days in a row; a person decides, the bot never raises its own caps.

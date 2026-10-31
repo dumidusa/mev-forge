@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/keccak"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
+	"github.com/dumidu/mev-sim/internal/sender"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -160,5 +162,24 @@ func TestM1ConfigLiveNeedsFlag(t *testing.T) {
 	}
 	if _, _, err := m1Config("../../config/base_modules_w6.json", nil, strategy.ModuleConfig{}, true); err != nil {
 		t.Fatalf("the real W6 profile must load: %v", err)
+	}
+}
+
+// W6.3: one ledger row per finished tx, markets taken from the plan's positions (a batch = its one market).
+func TestLedgerRows(t *testing.T) {
+	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	res := []sender.Result{{Pending: sender.Pending{Hash: [32]byte{0xab}, Plan: strategy.Plan{Opp: strategy.Opportunity{
+		Module: "M1", Key: "0xmkt:batch2", Groups: []string{"0xmkt:0xu1", "0xmkt:0xu2"}}}},
+		Outcome: strategy.Outcome{Landed: true, NetCents: 990, GasCostCents: 10, Groups: []string{"0xmkt:0xu1", "0xmkt:0xu2"}},
+		Status:  "landed", TipCents: 4, L1Cents: 2, ProfitCents: 1_000}}
+	rows := ledgerRows(res, now)
+	if len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	r := rows[0]
+	if r.Module != "M1" || r.Markets != "0xmkt" || r.Key != "0xmkt:batch2" || r.Status != "landed" || r.NetCents != 990 ||
+		r.GasCents != 10 || r.TipCents != 4 || r.L1Cents != 2 || r.ProfitCents != 1_000 || !r.Time.Equal(now) ||
+		!strings.HasPrefix(r.Hash, "0xab00") {
+		t.Fatalf("%+v", r)
 	}
 }

@@ -144,7 +144,8 @@ M4  ─────────────────────────�
 ## Week 6+ — live with tiny money ⬜
 - [ ] W6.1 tiny caps, one market (🟡 2026-10-29 live wiring ✅: `detect -live` behind 6 gates, `config/base_modules_w6.json`, router normal / validity, receipt watcher → Runner; docs/DEPLOY.md §5); every lost race → compare with winner (block, tx index, fee) — 🟡 shadow part ✅ 2026-10-29 (dry-run): every real Morpho liquidation vs what M1 decided before it → in-time (waiting) / late / dropped / no-plan, `races.csv` + report line; fee vs winner = R6
 - [ ] W6.2 **oracle anticipation**: price near Chainlink threshold → pre-built, pre-signed tx = the validity tx of W5.1b (no spam, no exchange-price feed needed)
-- [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily)
+- [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily) — 🟡 code ✅ 2026-10-31: receipt watcher splits each tx (profit to OWNER, gas, tip = gasUsed × (price − base fee), L1 fee) → append-only `data/pnl_<chain>.csv` → `liqbot pnl [--days N]` = NET per UTC day × market + W6.4 clean-day streak (`internal/pnl`, hand-number tests). ⏳ real rows come with W6
+- [ ] W6.1b **per-position revert cooldown** (O5, docs/OSS_SCAN.md) — 🟡 code ✅ 2026-10-31: a reverted position is skipped 10 min (doubles, max 6 h, `cooldown_after_revert_sec`), landed clears it, a lost validity tx does not cool; M1 leaves only that borrower out of a batch; checked before Simulate (no quotes spent)
 - [ ] W6.4 raise caps only after 2+ clean weeks
 
 ## HyperEVM — chain #2, right after Week 6 ⬜   (diversify early: one chain is the biggest risk)

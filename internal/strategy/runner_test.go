@@ -191,3 +191,91 @@ func TestModulesAreIndependent(t *testing.T) {
 		t.Fatalf("killing one module must not stop another: %+v", d)
 	}
 }
+
+// O5: a reverted position is skipped for the cooldown (doubling per revert), a landed tx clears it,
+// a lost validity tx does not cool, and the other positions keep going.
+func TestCooldownAfterRevert(t *testing.T) {
+	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	s := &sender{}
+	f := &fake{name: "m1", opps: []Opportunity{
+		{Key: "a", Block: 100, EstNetCents: 900, Groups: []string{"mkt:u1"}},
+		{Key: "b", Block: 100, EstNetCents: 900, Groups: []string{"mkt:u2"}},
+		{Key: "k", Block: 100, EstNetCents: 900}}, // no Groups: the Key is the group
+		plans: map[string]Plan{"a": {NetCents: 800, SizeCents: 1}, "b": {NetCents: 800, SizeCents: 1}, "k": {NetCents: 800, SizeCents: 1}}}
+	r := NewRunner(s, clock(&now), nil)
+	l := lim
+	l.Live, l.MaxRevertsInRow, l.MaxLossDayCents, l.CooldownAfterRevert = true, 50, 1_000_000, 10*time.Minute
+	_ = r.Add(f, l)
+	acts := func() map[string]string {
+		got := map[string]string{}
+		for _, d := range r.Handle(context.Background(), Event{}) {
+			got[d.Key] = d.Action
+		}
+		return got
+	}
+	revert := func(g ...string) {
+		if err := r.Record("m1", Outcome{Reverted: true, NetCents: -10, GasCostCents: 10, Groups: g}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := acts(); a["a"] != "sent" || a["b"] != "sent" || a["k"] != "sent" {
+		t.Fatalf("all sent at first: %v", a)
+	}
+	revert("mkt:u1", "k")
+	a := acts()
+	if a["a"] != "cooldown: mkt:u1 reverted, retry in 10m0s" || a["b"] != "sent" || !strings.HasPrefix(a["k"], "cooldown: k ") {
+		t.Fatalf("u1 and k cool for 10 min, u2 goes on: %v", a)
+	}
+	if st := r.Stats()["m1"]; st.Cooling != 2 {
+		t.Fatalf("2 positions cooling: %+v", st)
+	}
+	built := f.built
+	now = now.Add(10*time.Minute + time.Second)
+	if a := acts(); a["a"] != "sent" || f.built != built+3 {
+		t.Fatalf("after 10 min u1 is tried again: %v", a)
+	}
+	revert("mkt:u1") // 2nd revert in a row of u1: 20 min
+	now = now.Add(19 * time.Minute)
+	if a := acts(); !strings.HasPrefix(a["a"], "cooldown: mkt:u1 reverted, retry in 1m0s") {
+		t.Fatalf("2nd revert doubles to 20 min: %v", a)
+	}
+	now = now.Add(time.Minute + time.Second)
+	if a := acts(); a["a"] != "sent" {
+		t.Fatalf("after 20 min u1 is free: %v", a)
+	}
+	_ = r.Record("m1", Outcome{Landed: true, NetCents: 500, Groups: []string{"mkt:u1"}}) // a win clears the streak
+	revert("mkt:u1")
+	if left, ok := r.Cooling("m1", "mkt:u1"); !ok || left != 10*time.Minute {
+		t.Fatalf("after a landed tx the next revert starts at 10 min again: %v %v", left, ok)
+	}
+	_ = r.Record("m1", Outcome{Groups: []string{"mkt:u2"}}) // lost race (not included): no cooldown
+	if _, ok := r.Cooling("m1", "mkt:u2"); ok {
+		t.Fatal("a lost validity tx must not cool its position")
+	}
+	for i := 0; i < 30; i++ {
+		revert("mkt:u9")
+	}
+	if left, _ := r.Cooling("m1", "mkt:u9"); left != maxCooldown {
+		t.Fatalf("doubling is capped at %s, got %s", maxCooldown, left)
+	}
+	if _, ok := r.Cooling("other", "mkt:u1"); ok {
+		t.Fatal("cooldowns are per module")
+	}
+}
+
+func TestCooldownConfig(t *testing.T) {
+	c := ModuleConfig{Enabled: true, MinNetUSD: 1, MaxSizeUSD: 1, MaxGasDayUSD: 1}
+	if l := c.Limits(); l.CooldownAfterRevert != 600*time.Second {
+		t.Fatalf("omitted = 600 s (always on): %v", l.CooldownAfterRevert)
+	}
+	c.CooldownSec = 30
+	if l := c.Limits(); l.CooldownAfterRevert != 30*time.Second || c.Validate("m1") != nil {
+		t.Fatalf("30 s: %v %v", l.CooldownAfterRevert, c.Validate("m1"))
+	}
+	for _, v := range []int64{-1, 86_401} {
+		c.CooldownSec = v
+		if c.Validate("m1") == nil {
+			t.Errorf("cooldown %d must be refused", v)
+		}
+	}
+}

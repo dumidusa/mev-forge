@@ -39,12 +39,19 @@ type Watcher struct {
 	pending []Pending
 }
 
-// Result is one finished tx (logs / report).
+// Result is one finished tx (logs / report / the W6.3 PnL ledger).
 type Result struct {
 	Pending
 	Outcome  strategy.Outcome
 	Status   string // landed / reverted / not-included
 	ProfitTx string // e.g. "512.30 USDC" (the token the owner received)
+
+	// the money split of an included tx (cents, USD at the bot's snapshot prices)
+	Block       uint64
+	GasUsed     uint64
+	ProfitCents int64 // what OWNER received in this tx
+	TipCents    int64 // priority-fee part of the gas: gasUsed x (effectiveGasPrice - base fee); -1 = unknown
+	L1Cents     int64 // OP Stack L1 data fee
 }
 
 func (w *Watcher) now() time.Time {
@@ -69,10 +76,34 @@ type rcLog struct {
 
 type rc struct {
 	Status   string  `json:"status"`
+	Block    string  `json:"blockNumber"`
 	GasUsed  string  `json:"gasUsed"`
 	GasPrice string  `json:"effectiveGasPrice"`
 	L1Fee    string  `json:"l1Fee"`
 	Logs     []rcLog `json:"logs"`
+}
+
+// baseFee of the tx's block (one call per FINISHED tx: a few per day in W6, not per block).
+func (w *Watcher) baseFee(ctx context.Context, block string) (*big.Int, error) {
+	if block == "" {
+		return nil, fmt.Errorf("receipt without blockNumber")
+	}
+	var h struct {
+		BaseFee string `json:"baseFeePerGas"`
+	}
+	if err := w.RPC.Call(ctx, "eth_getBlockByNumber", []any{block, false}, &h); err != nil {
+		return nil, err
+	}
+	if h.BaseFee == "" {
+		return nil, fmt.Errorf("block %s has no base fee", block)
+	}
+	return hexBig(h.BaseFee), nil
+}
+
+// weiUSD converts wei to dollars at the native price.
+func weiUSD(wei *big.Int, nativeUSD float64) float64 {
+	eth, _ := new(big.Float).Quo(new(big.Float).SetInt(wei), big.NewFloat(1e18)).Float64()
+	return eth * nativeUSD
 }
 
 func hexBig(s string) *big.Int {
@@ -131,11 +162,16 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 			}
 			res = Result{Pending: p, Status: "not-included"}
 		default:
-			wei := new(big.Int).Mul(hexBig(r.GasUsed), hexBig(r.GasPrice))
-			wei.Add(wei, hexBig(r.L1Fee))
-			gasETH, _ := new(big.Float).Quo(new(big.Float).SetInt(wei), big.NewFloat(1e18)).Float64()
-			gasUSD := gasETH * w.NativeUSD()
-			res = Result{Pending: p}
+			used, price, l1 := hexBig(r.GasUsed), hexBig(r.GasPrice), hexBig(r.L1Fee)
+			wei := new(big.Int).Mul(used, price)
+			wei.Add(wei, l1)
+			native := w.NativeUSD()
+			gasUSD := weiUSD(wei, native)
+			res = Result{Pending: p, Block: hexBig(r.Block).Uint64(), GasUsed: used.Uint64(), TipCents: -1,
+				L1Cents: cents(weiUSD(l1, native))}
+			if base, err := w.baseFee(ctx, r.Block); err == nil && price.Cmp(base) >= 0 {
+				res.TipCents = cents(weiUSD(new(big.Int).Mul(used, new(big.Int).Sub(price, base)), native))
+			}
 			res.Outcome.GasCostCents = cents(gasUSD)
 			if hexBig(r.Status).Sign() == 0 {
 				res.Status, res.Outcome.Reverted = "reverted", true
@@ -164,7 +200,12 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 				}
 				res.ProfitTx = fmt.Sprintf("%.6g of 0x%x", f, ta[:4])
 			}
+			res.ProfitCents = cents(profitUSD)
 			res.Outcome.NetCents = cents(profitUSD - gasUSD)
+		}
+		res.Outcome.Groups = p.Plan.Opp.Groups // O5: the positions to cool if this reverted
+		if len(res.Outcome.Groups) == 0 && p.Plan.Opp.Key != "" {
+			res.Outcome.Groups = []string{p.Plan.Opp.Key}
 		}
 		if w.Record != nil {
 			if err := w.Record(module, res.Outcome); err != nil && firstErr == nil {
