@@ -213,6 +213,7 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "doors" ]; then
   DD="results/48-doors/$(date -u '+%a-%m%d-%H%M' | tr 'A-Z' 'a-z')"
   run "I12 door scan: last ${DOOR_BLOCKS:-900} ${DOOR_CHAIN:-base} blocks via public receipts" \
     "$PY" tools/door_scan.py --chain "${DOOR_CHAIN:-base}" --blocks "${DOOR_BLOCKS:-900}" --out-dir "$DD"
+  run "I12 door scan: which doors repeat across all windows on disk" "$PY" tools/door_scan.py --merge results/48-doors/*/
   say ""
   say "Report:  $DD/report_<block>.txt · doors_<block>.csv · txs_<block>.csv"
   ok=0

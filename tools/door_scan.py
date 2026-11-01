@@ -316,6 +316,33 @@ def collect(rpc, start, end, say, cache, native):
     return out
 
 
+def merge(dirs, say):
+    """which door? payers come back in several windows (a real door repeats; a one-off is noise)"""
+    import glob
+    names, seen = [], defaultdict(dict)
+    for d in dirs:
+        for path in sorted(glob.glob(os.path.join(d, "doors_*.csv"))):
+            n = os.path.basename(os.path.dirname(path.rstrip("/")))
+            names.append(n)
+            with open(path) as f:
+                for r in csv.DictReader(f):
+                    if r["kind"] == "door?":
+                        seen[r["payer"]][n] = r
+    L = [f"DOOR MERGE · {len(names)} windows: {', '.join(names)}",
+         f"{'payer':44s} {'in':>3s} {'≈ $/day per window (order above, ESTIMATED)':44s} txs · callers · ⭐"]
+    rows = []
+    for payer, per in seen.items():
+        g = [float(per[n]["gross_day"]) if n in per else 0.0 for n in names]
+        rows.append((len(per), sum(g), payer, per, g))
+    for n_in, _, payer, per, g in sorted(rows, key=lambda x: (-x[0], -x[1]))[:25]:
+        txs = "/".join(per[n]["txs"] if n in per else "-" for n in names)
+        cl = "/".join(per[n]["callers"] if n in per else "-" for n in names)
+        stars = sum(1 for r in per.values() if r["hint"].startswith("⭐"))
+        L.append(f"{payer:44s} {n_in:3d} {' '.join(f'${x:8,.0f}' for x in g):44s} {txs} · {cl} · {stars}")
+    say("\n".join(L))
+    return L
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--chain", default="base", choices=sorted(aa.CHAINS))
@@ -324,7 +351,11 @@ def main():
     ap.add_argument("--end", type=int, default=0)
     ap.add_argument("--rps", type=float, default=5)
     ap.add_argument("--out-dir", default="results/48-doors/run")
+    ap.add_argument("--merge", nargs="*", help="only merge the doors_*.csv of these output dirs (no network)")
     a = ap.parse_args()
+    if a.merge is not None:
+        merge(a.merge or [a.out_dir], print)
+        return
     ch = aa.CHAINS[a.chain]
     rpc = m.RPC(a.rpc or ch["rpc"], a.rps)
     end = a.end or aa.hx(rpc.call("eth_blockNumber", [])) - 2

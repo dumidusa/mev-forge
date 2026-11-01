@@ -148,6 +148,23 @@ def test_doors_hints():
     assert not d[TOK]["hint"].startswith("⭐")
 
 
+def test_merge():
+    import csv
+    import tempfile
+    d = tempfile.mkdtemp()
+    for name, rows in (("w1", [(VAULT, "door?", 100, "⭐ door candidate"), (POOL, "DEX arb", 900, "")]),
+                       ("w2", [(VAULT, "door?", 300, ""), (TOK, "door?", 50, "⭐ door candidate")])):
+        os.makedirs(os.path.join(d, name))
+        with open(os.path.join(d, name, "doors_1.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["kind", "payer", "gross_day", "txs", "callers", "hint"])
+            for p, k, g, h in rows:
+                w.writerow([k, p, g, 3, 2, h])
+    L = ds.merge([os.path.join(d, "w1"), os.path.join(d, "w2")], lambda *_: None)
+    assert L[2].startswith(VAULT) and " 2 " in L[2] and L[2].rstrip().endswith("· 1"), L   # in both windows, first
+    assert L[3].startswith(TOK) and len(L) == 4                                              # DEX arb: not a door row
+
+
 def test_abi_str():
     s = "Yearn USDC"
     b = (32).to_bytes(32, "big") + len(s).to_bytes(32, "big") + s.encode().ljust(32, b"\0")
