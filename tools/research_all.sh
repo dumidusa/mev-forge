@@ -21,6 +21,8 @@
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
 #   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger, pairs, uncontested) from public receipts, no keys
 #                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|unichain|ethereum|hyperevm · merges all samples)
+#   make research-doors    I12: which contracts pay their CALLER (keeper bounties, fee auctions, unknown liquidations), no keys
+#                          (DOOR_BLOCKS=900 = 30 min on Base · DOOR_CHAIN=...)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -66,6 +68,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "news" ] && KEYS=""
 [ "$MODE" = "sessions" ] && KEYS=""
 [ "$MODE" = "anatomy" ] && KEYS=""   # public receipts + DefiLlama, no keys
+[ "$MODE" = "doors" ] && KEYS=""     # public receipts + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -202,6 +205,16 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "anatomy" ]; then
   run "M3.1d arb anatomy: which pairs repeat across all samples on disk" "$PY" tools/arb_anatomy.py --merge results/47-arb-anatomy/*/
   say ""
   say "Report:  $AD/report_<block>.txt · pairs_<block>.csv · tokens_<block>.txt (m3-detect --tokens)"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "doors" ]; then
+  run "I12 door scan: tests (offline)" "$PY" tools/test_door_scan.py
+  DD="results/48-doors/$(date -u '+%a-%m%d-%H%M' | tr 'A-Z' 'a-z')"
+  run "I12 door scan: last ${DOOR_BLOCKS:-900} ${DOOR_CHAIN:-base} blocks via public receipts" \
+    "$PY" tools/door_scan.py --chain "${DOOR_CHAIN:-base}" --blocks "${DOOR_BLOCKS:-900}" --out-dir "$DD"
+  say ""
+  say "Report:  $DD/report_<block>.txt · doors_<block>.csv · txs_<block>.csv"
   ok=0
 fi
 
