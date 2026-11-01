@@ -23,6 +23,7 @@
 #                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|unichain|ethereum|hyperevm · merges all samples)
 #   make research-doors    I12: which contracts pay their CALLER (keeper bounties, fee auctions, unknown liquidations), no keys
 #                          (DOOR_BLOCKS=900 = 30 min on Base · DOOR_CHAIN=...)
+#   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -69,6 +70,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "sessions" ] && KEYS=""
 [ "$MODE" = "anatomy" ] && KEYS=""   # public receipts + DefiLlama, no keys
 [ "$MODE" = "doors" ] && KEYS=""     # public receipts + DefiLlama, no keys
+[ "$MODE" = "newmarkets" ] && KEYS=""   # public getLogs (one address) + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -216,6 +218,15 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "doors" ]; then
   run "I12 door scan: which doors repeat across all windows on disk" "$PY" tools/door_scan.py --merge results/48-doors/*/
   say ""
   say "Report:  $DD/report_<block>.txt · doors_<block>.csv · txs_<block>.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
+  run "Idea A new markets: tests (offline)" "$PY" tools/test_new_market_study.py
+  run "Idea A new markets: Morpho Blue Base, last ${NM_DAYS:-60} days (public getLogs + DefiLlama daily)" \
+    "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
+  say ""
+  say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
   ok=0
 fi
 
