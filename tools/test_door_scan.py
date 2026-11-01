@@ -143,7 +143,11 @@ def test_doors_hints():
     rows = [row(BOT, VAULT, 4.0), row(BOT, VAULT, 6.0), row(USER, VAULT, 2.0)]          # 3 txs, 2 callers -> door
     rows += [row("0x" + f"{i:040x}", POOL, 1.0) for i in range(6)]                        # 6 txs, 6 callers -> users
     rows += [row(BOT, TOK, 9.0, kind="DEX arb")] * 3                                      # known kind: never a door
+    # a relayer paying for many user wallets: 2 senders, 4 txs, 4 different recipients (tx.to) -> users, not a door
+    relayed = [dict(row(BOT if i % 2 else USER, WETH, 2.0), to="0x" + f"{i + 7:040x}") for i in range(4)]
+    rows += relayed
     d = {x["payer"]: x for x in ds.doors(rows, scale=48)}
+    assert d[WETH]["hint"].startswith("users") and d[WETH]["recipients"] == 4 and d[WETH]["callers"] == 2
     assert d[VAULT]["hint"].startswith("⭐") and d[VAULT]["callers"] == 2 and d[VAULT]["gross_day"] == 12 * 48
     assert abs(d[VAULT]["top_caller_share"] - 10 / 12) < 1e-9 and d[VAULT]["median_usd"] == 4.0
     assert d[POOL]["hint"].startswith("users")

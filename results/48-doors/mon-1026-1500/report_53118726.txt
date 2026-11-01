@@ -1,5 +1,5 @@
 DOOR SCAN · base blocks 53,118,726-53,119,625 (30 min, 2026-10-26 14:59 UTC) · OBSERVED unless marked
-txs where the caller gained > $0.01 (priced): 24,359 · GROSS by kind (per day ESTIMATED x48): own funds $660,705,593.61 (≈ $31,713,868,493/day) · wallet transfer $1,553,051.19 (≈ $74,546,457/day) · door? $129,650.48 (≈ $6,223,223/day) · 1-swap trade $82,702.72 (≈ $3,969,730/day) · DEX arb $23,112.96 (≈ $1,109,422/day) · trade (unknown DEX) $2,990.26 (≈ $143,532/day)
+txs where the caller gained > $0.01 (priced): 24,359 · GROSS by kind (per day ESTIMATED x48): own funds $660,705,593.61 (≈ $31,713,868,493/day) · wallet transfer $1,553,167.86 (≈ $74,552,057/day) · door? $129,533.81 (≈ $6,217,623/day) · 1-swap trade $82,702.72 (≈ $3,969,730/day) · DEX arb $23,112.96 (≈ $1,109,422/day) · trade (unknown DEX) $2,990.26 (≈ $143,532/day)
 ⚠ gains paid in native ETH are not seen · a ⭐ must be checked by hand: who may call, capital, how it pays
 
   kind         payer (name)                                 event                    txs callers     GROSS    ≈/day      NET top caller
@@ -44,19 +44,19 @@ txs where the caller gained > $0.01 (priced): 24,359 · GROSS by kind (per day E
   door?        0x6a8a450e2b4674c662                         0x9bcb6d1f                 1       1 $  514.87 $ 24,714 $ 514.76 100 %  
   DEX arb      0xb94b22332abf5f8987                         0x19b47279                32      27 $  508.41 $ 24,404 $ 508.07 100 %  users? (own claims)
 
-⭐ door candidates: 26 · GROSS $57,179.71 ≈ $2,744,626/day all callers (ESTIMATED)
+⭐ door candidates: 16 · GROSS $57,005.93 ≈ $2,736,284/day all callers (ESTIMATED)
   ⭐ https://basescan.org/address/0xd55273357eb916e62e7b23114312989dfee4a3db                          0xb648d364             3 txs · 1 callers · ≈ $2,503,573/day · median $14591.55 · top caller 100 % · call 0x20820673.0xa9059cbb
   ⭐ https://basescan.org/address/0x00fc00edbe7c003b006f870068c548940000223e                          0x6d1ab3c9             4 txs · 2 callers · ≈ $167,967/day · median $998.21 · top caller 100 % · call 0x94807fe4.0xe9ae5c53
   ⭐ https://basescan.org/address/0x238a358808379702088667322f80ac48bad5e6c4                          Transfer only          4 txs · 2 callers · ≈ $37,077/day · median $220.71 · top caller 65 % · call 0x1c3ae5e2.0xe587456a
   ⭐ https://basescan.org/address/0x623de2a4cb208e8498ae888ec1ec805a105fef48                          0x87e28472             4 txs · 2 callers · ≈ $13,699/day · median $11.01 · top caller 90 % · call 0x49d7d4f1.0x28b54326
   ⭐ https://basescan.org/address/0x6ad0d7972c3dbc830b1576f2bc129bd5fdb2e7f6                          0xd5d9d3a4             7 txs · 1 callers · ≈ $5,747/day · median $16.73 · top caller 100 % · call 0xf3e4c31d.0xaef58d88
   ⭐ https://basescan.org/address/0x2bdffbd8bbaf20e511a73b8689312bfec5098ae9                          Transfer only          28 txs · 2 callers · ≈ $3,458/day · median $0.50 · top caller 77 % · call 0x53b262e5.0x379607f5
-  ⭐ https://basescan.org/address/0x05d2db9dccdeaa94a4a7b3e14a78eeaf58639cd7                          Transfer only          36 txs · 1 callers · ≈ $3,406/day · median $2.00 · top caller 100 % · call 0x6cd5ac19.0x737b84cd
   ⭐ https://basescan.org/address/0x1085b4f49dc776a04a9467b57c271fe4c157789a                          0x03b031f5             4 txs · 1 callers · ≈ $2,682/day · median $14.04 · top caller 100 % · call 0x49d7d4f1.0x28b54326
-  ⭐ https://basescan.org/address/0xdb8e22661d68ca61a97907a89ab3db6d9b8806bf                          0x8b501036             4 txs · 4 callers · ≈ $2,013/day · median $5.94 · top caller 71 % · call 0x49960385.0x9265bb9d
-  ⭐ https://basescan.org/address/0x0cdc9bded6b23909d2998d37c0a1f8d00cf73fbd                          Transfer only          3 txs · 2 callers · ≈ $1,936/day · median $4.38 · top caller 91 % · call 0x00000000.0x87201b41
   ⭐ https://basescan.org/address/0x8425b338a3cc209e1238b68ba53f676b9165c441                          0x03b031f5             3 txs · 1 callers · ≈ $1,357/day · median $9.82 · top caller 100 % · call 0x49d7d4f1.0x28b54326
-  ⭐ https://basescan.org/address/0xf101d8e533b8bc7a28ab9a8656247619f39113c0                          0x74ceb617             7 txs · 4 callers · ≈ $684/day · median $2.04 · top caller 43 % · call 0xbf3d51b9.0x6171d1c9
   ⭐ https://basescan.org/address/0x0f34f7f7b558f43a821af4181f0f8e5bc4b74892                          0x99eb7ece             5 txs · 1 callers · ≈ $273/day · median $1.04 · top caller 100 % · call 0x0367c284.0x0ede59ba
-  ⭐ https://basescan.org/address/0x8bea586abe7ec3a019c48d31b883f65c2a786f4c                          Transfer only          3 txs · 2 callers · ≈ $258/day · median $1.79 · top caller 67 % · call 0x00000000.0xf2d12b12
   ⭐ https://basescan.org/address/0xaac48feb93c5c97e0fb3c7c57e1633922a4acda3                          0x8957f760             11 txs · 2 callers · ≈ $190/day · median $0.03 · top caller 95 % · call 0x6959e6ea.0x69811836
+  ⭐ https://basescan.org/address/0x25a4d8202b33e19219188bb53a2df3a6f71a358e                          Transfer only          26 txs · 4 callers · ≈ $107/day · median $0.04 · top caller 60 % · call 0x418830ed.0x00000000
+  ⭐ https://basescan.org/address/0xa2ee7d4cf5541ff5799da48b470f4c6f60a524d6                          0x87e28472             3 txs · 1 callers · ≈ $94/day · median $0.38 · top caller 100 % · call 0x49d7d4f1.0x28b54326
+  ⭐ https://basescan.org/address/0x38c4e93bac87b2fb96931dab876bb683d388f1a8                          0xc081bbca             4 txs · 3 callers · ≈ $24/day · median $0.10 · top caller 60 % · call 0xb0f89c3d.0xe905f3d1
+  ⭐ https://basescan.org/address/0xda8115f123e08bab243b2008994ec0be55111e6c                          0xca5f7361             8 txs · 1 callers · ≈ $21/day · median $0.06 · top caller 100 % · call 0xa213d189.0x55f86501
+  ⭐ https://basescan.org/address/0x4f6f91599858bf0d19fabcf2c5d591fe13f7c059                          Transfer only          12 txs · 1 callers · ≈ $14/day · median $0.02 · top caller 100 % · call 0x6959e6ea.0x69811836

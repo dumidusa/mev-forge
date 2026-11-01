@@ -56,11 +56,27 @@ Aave V3, Compound V2 forks) now = own funds.
 $3.5–5k/month (ASSUMED share, before gas + checks) → worth the hand check. The rest = users, contested, or one-offs.
 The scan's main job is done: most "free money" on Base is own funds, loans, wallets or known trades.
 
+## Door check (idea D, 2026-11-01) — every repeat candidate opened on-chain (public RPC; Basescan blocked in the cloud)
+
+| payer | what it really is (OBSERVED from txs / receipts / code) | verdict |
+|---|---|---|
+| `0xf101…` (3 of 3 windows) | B3 **reward distributor**: a relayer EOA pays gas, calls the user's **EIP-7702 wallet** (`tx.to`, code `0xef0100…`) which claims a fixed 3,097 B3 (≈ $2) from 0xf101 into itself — 18 txs, 18 different user wallets, 7 relayers | ❌ users' own rewards |
+| `0x05d2…` (Mon + Thu) | itself a **user's EIP-7702 wallet** paying a fixed **2 USDC** fee to one service contract (`0x6cd5…`, then LINK) per tx | ❌ a private service fee |
+| `0x0f34…` (Mon + Thu, $270–660/day) | **Arcadia Staked Metadex03 CL Position**: 2 bots call an Arcadia asset-manager contract that compounds AERO rewards of margin accounts | ❌ likely Arcadia's own per-account initiators (permissioned); its docs not reachable here |
+| `0x25a4…` (Sun + Mon) | $3–107/day | ❌ too small |
+
+Scan fixes from this check: a group whose txs pay a NEW recipient (tx.to) almost every time = users (relayers
+can sponsor many wallets) · a payer with EIP-7702 code counts as a wallet.
+
+**Verdict idea 1 / D: no open, repeatable door ≥ $500/month for us on Base** in 3 windows (calm Mon, crash Thu, Sun).
+Most "free money" = own funds, loans, wallets, sponsored reward claims or known trades. Re-check: `make research-doors`
+in a month (new protocols launch doors), or on another chain (`DOOR_CHAIN=`).
+
 ## Next
 
 | step | what | decides |
 |---|---|---|
 | ✅ repeat | Mon (calm) + Thu (crash) + Sun: one repeat door, `0xf101…` | done |
-| hand check `0xf101…` | Basescan: name, verified source, the function its 3–5 callers call, any whitelist / capital | real door or not |
+| ✅ hand check | done on-chain (table above): no open door | ❌ |
 | hand check big one-offs | 0xd552 / 0x52aa / 0x00fc: what kind of payout | another filter or a real big door |
 | if a door repeats ≥ $500/month for us | card in docs/IDEAS.md, then a module (RULE 4: no capital, OFF by default, 1 week dry run) | build |

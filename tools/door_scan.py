@@ -228,14 +228,18 @@ def doors(rows, scale):
         for r in rs:
             callers[r["caller"]] += r["gross_usd"]
         n, nc = len(rs), len(callers)
-        if kind == "door?" and n >= 3 and nc <= 5:
+        # recipients: tx.to. A relayer (few senders) can pay the gas for MANY user wallets (EIP-7702 / smart accounts,
+        # tx.to = the user's own account): a door is called by few bots, not paid to a new wallet each time
+        # (2026-11-01: 0xf101 = a B3 reward distributor, 18 txs to 18 user accounts via 7 relayers)
+        nr = len({r.get("to", "") for r in rs})
+        if nc >= max(3, 0.8 * n) or (n >= 3 and nr >= 0.8 * n):
+            hint = "users? (own claims)"           # a new sender or a new recipient almost every tx
+        elif kind == "door?" and n >= 3 and nc <= 5:
             hint = "⭐ door candidate"
-        elif nc >= max(3, 0.8 * n):
-            hint = "users? (own claims)"
         else:
             hint = ""
         calls = Counter(r.get("call", "") for r in rs)
-        out.append(dict(kind=kind, payer=payer, event=ev, txs=n, callers=nc, gross_usd=g, top_call=calls.most_common(1)[0][0],
+        out.append(dict(kind=kind, payer=payer, event=ev, txs=n, callers=nc, recipients=nr, gross_usd=g, top_call=calls.most_common(1)[0][0],
                         net_usd=sum(r["net_usd"] for r in rs), gross_day=g * scale,
                         median_usd=statistics.median(r["gross_usd"] for r in rs),
                         top_caller_share=callers.most_common(1)[0][1] / g if g > 0 else 0, hint=hint, name=""))
@@ -384,14 +388,15 @@ def main():
     eoa = set()
     for p_ in pay:
         try:
-            if rpc.call("eth_getCode", [p_, "latest"]) in ("0x", "0x0", None):
+            code = rpc.call("eth_getCode", [p_, "latest"]) or "0x"
+            if code in ("0x", "0x0") or code.lower().startswith("0xef0100"):   # EOA, or an EIP-7702 delegated EOA
                 eoa.add(p_)
         except Exception:
             pass
     for r in rows:
         if r["kind"] == "door?" and r["payer"] in eoa:
             r["kind"] = "wallet transfer"
-    say(f"  {len(eoa)} of {len(pay)} door? payers are wallets (no code) -> wallet transfer")
+    say(f"  {len(eoa)} of {len(pay)} door? payers are wallets (no code / EIP-7702) -> wallet transfer")
     ds = doors(rows, scale)
     nm = names(rpc, {d["payer"].removeprefix("mint:") for d in ds[:80]})
     for d in ds:

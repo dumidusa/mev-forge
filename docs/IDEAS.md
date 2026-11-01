@@ -75,7 +75,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I9 | keeper bounties (public functions that pay the caller: harvest, earmarkRewards, rollover) | 7 | 2 scored | found by I12 · no capital |
 | I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 |
 | I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | test together with I4 (same oracle read) |
-| I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | 2 scored | after I4 (sprint 2) |
+| I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | ✅ tested 2026-11-01 | ❌ Base, 3 windows: no open door ≥ $500/month (results/48); `make research-doors` monthly |
 
 ## Cards: flash-loan ideas (2026-10-21)
 
