@@ -1,0 +1,98 @@
+ARB ANATOMY · base blocks 53,118,726-53,119,625 (900 blocks = 30 min, 2026-10-26 14:59–15:29 UTC) · OBSERVED unless marked
+arbs 2,772 priced (+2 with no DefiLlama price, left out · 173 txs with unknown pools left out) · GROSS $222.48 · cost $93.89 (tip $82.01) · NET $128.60
+USD: DefiLlama price at the window (historical) (ESTIMATED)
+per day (ESTIMATED, x48): GROSS $10,679 · NET $6,173 · without the biggest arb ($16.63): GROSS $9,881
+GROSS per arb p50 $0.016 · p90 $0.09 · max $16.63 · top 10 = 36 % of GROSS
+tip / GROSS (arbs > $0.05): p50 46 %
+
+by SHAPE
+  2-pool                               1931 arbs  GROSS $    180.61 ( 81.2 %)  NET $    104.70
+  triangle                              592 arbs  GROSS $     23.69 ( 10.6 %)  NET $     13.53
+  multi                                 249 arbs  GROSS $     18.18 (  8.2 %)  NET $     10.36
+
+by m3-detect can see it (2-pool, our venues by factory)
+  False                                2681 arbs  GROSS $    212.16 ( 95.4 %)  NET $    121.07
+  True                                   91 arbs  GROSS $     10.32 (  4.6 %)  NET $      7.53
+
+by DEX kinds in the arb
+  v3                                    775 arbs  GROSS $    130.63 ( 58.7 %)  NET $     73.38
+  v3+v4                                1301 arbs  GROSS $     43.29 ( 19.5 %)  NET $     23.92
+  pcs+v3                                296 arbs  GROSS $     25.15 ( 11.3 %)  NET $     17.11
+  aero+v3                                51 arbs  GROSS $      7.11 (  3.2 %)  NET $      5.39
+  v2+v4                                  16 arbs  GROSS $      6.85 (  3.1 %)  NET $      3.56
+  v2+v3                                  45 arbs  GROSS $      2.88 (  1.3 %)  NET $      1.37
+  pcs+v4                                 73 arbs  GROSS $      1.90 (  0.9 %)  NET $      1.42
+  pcs+v3+v4                              38 arbs  GROSS $      0.78 (  0.3 %)  NET $      0.45
+  v4                                     27 arbs  GROSS $      0.51 (  0.2 %)  NET $      0.14
+  bal3+pcs                                4 arbs  GROSS $      0.50 (  0.2 %)  NET $      0.35
+
+by TRIGGER
+  LATER                                1816 arbs  GROSS $    111.60 ( 50.2 %)  NET $     65.10
+  NEXT                                  786 arbs  GROSS $     88.98 ( 40.0 %)  NET $     57.72
+  NONE                                  170 arbs  GROSS $     21.90 (  9.8 %)  NET $      5.78
+
+by hops (swaps in the tx)
+  2                                    2023 arbs  GROSS $    189.15 ( 85.0 %)  NET $    109.53
+  3                                     594 arbs  GROSS $     24.13 ( 10.8 %)  NET $     13.85
+  4                                     140 arbs  GROSS $      8.68 (  3.9 %)  NET $      5.45
+  5                                      10 arbs  GROSS $      0.35 (  0.2 %)  NET $      0.24
+  6                                       5 arbs  GROSS $      0.17 (  0.1 %)  NET $     -0.48
+
+by BOT (tx to)
+  0x89d416f4206d81bf1fcba3cc5311116e61e2d25a     15 arbs  GROSS $     29.44 ( 13.2 %)  NET $      7.29
+  0x49174e18377c3ef17a051c9ed54e9c41e51a54f9     63 arbs  GROSS $     22.75 ( 10.2 %)  NET $     21.60
+  0x7f0d70ac761b496ebf9cf32f399f704fb8c449da    242 arbs  GROSS $     13.84 (  6.2 %)  NET $      6.20
+  0x07b0590260fdc7473dd43d4ab03485f29c4bf18c    339 arbs  GROSS $     13.18 (  5.9 %)  NET $      7.70
+  0x341c9f8231aebf9208c173b1a9c694f88450b7f7     51 arbs  GROSS $     13.04 (  5.9 %)  NET $      6.42
+  0xfa8e228f51107f8775eab494d542d22f49beb9ca    176 arbs  GROSS $     12.35 (  5.6 %)  NET $      3.56
+  0x6d84c9d4fe946fc149ce94701ac0e89e7cea32f7      3 arbs  GROSS $     11.53 (  5.2 %)  NET $     11.51
+  0xd92a702f54a17bbf278bbe8ab22cb4ba004c9f24      3 arbs  GROSS $     10.56 (  4.7 %)  NET $      5.83
+  0x465d94b20ff3e2eb948a157f5318e3ac42c6c4ab      7 arbs  GROSS $      9.67 (  4.3 %)  NET $      3.15
+  0x7926f0017a508923bd1bd86fe659ee6b950d97c8      1 arbs  GROSS $      9.27 (  4.2 %)  NET $      8.36
+
+by PAIR / token set (idea 2) · tip = all tips / all GROSS · top bot share · bots · ★ = uncontested ($-weighted tip < 5 % of GROSS, 2+ arbs)
+    AXIS/USDC                           1027 arbs  GROSS $   34.02 (15.3 %) ≈ $  1,633/day  tip  37 %  top bot  41 %  32 bots  2-pool
+    USDC/SEc                               3 arbs  GROSS $   18.39 ( 8.3 %) ≈ $    883/day  tip  73 %  top bot 100 %  2 bots  2-pool
+    USDC/ARMc                              8 arbs  GROSS $   18.24 ( 8.2 %) ≈ $    875/day  tip   8 %  top bot  91 %  7 bots  2-pool
+    XDP/USDC                             247 arbs  GROSS $   16.98 ( 7.6 %) ≈ $    815/day  tip  49 %  top bot  39 %  17 bots  2-pool
+    WETH/cbBTC                            16 arbs  GROSS $   11.68 ( 5.2 %) ≈ $    560/day  tip  16 %  top bot  79 %  8 bots  2-pool+multi
+    USDC/LAPTOP                            1 arbs  GROSS $   10.34 ( 4.6 %) ≈ $    496/day  tip   0 %  top bot 100 %  1 bots  2-pool
+    USDC/ULc                               6 arbs  GROSS $    8.25 ( 3.7 %) ≈ $    396/day  tip  56 %  top bot  94 %  5 bots  2-pool
+    WETH/USDC                            159 arbs  GROSS $    7.83 ( 3.5 %) ≈ $    376/day  tip  11 %  top bot  46 %  32 bots  2-pool+multi
+    USDC/SANc                              5 arbs  GROSS $    7.07 ( 3.2 %) ≈ $    339/day  tip  79 %  top bot  99 %  3 bots  2-pool
+    USDC/BUDc                              2 arbs  GROSS $    6.54 ( 2.9 %) ≈ $    314/day  tip  33 %  top bot  67 %  2 bots  2-pool
+    WETH/ROLL                              5 arbs  GROSS $    6.49 ( 2.9 %) ≈ $    311/day  tip  48 %  top bot 100 %  1 bots  multi
+    WETH/msUSD/msETH/USDC                 39 arbs  GROSS $    6.34 ( 2.8 %) ≈ $    304/day  tip  24 %  top bot  70 %  5 bots  multi
+    USDC/VALEc                             4 arbs  GROSS $    4.57 ( 2.1 %) ≈ $    219/day  tip  38 %  top bot  67 %  4 bots  2-pool
+    USDC/NOKc                              5 arbs  GROSS $    3.43 ( 1.5 %) ≈ $    165/day  tip  79 %  top bot  89 %  5 bots  2-pool
+    WETH/USDC/SUP                          5 arbs  GROSS $    3.25 ( 1.5 %) ≈ $    156/day  tip  47 %  top bot  41 %  5 bots  triangle
+
+UNCONTESTED (idea 1): 18 token sets · GROSS $5.69 = 2.6 % of GROSS ≈ $273/day all bots (ESTIMATED)
+  ★ WETH/AXIS/USDC                            102 arbs ≈ $   122/day  tip 3 %  top bot 100 %  v3+v4
+  ★ USDC/INFYc                                  5 arbs ≈ $    66/day  tip 2 %  top bot 96 %  v3
+  ★ USDC/SONYc                                  3 arbs ≈ $    65/day  tip 3 %  top bot 98 %  v3
+  ★ WETH/USDC/VVV                              15 arbs ≈ $     9/day  tip 3 %  top bot 50 %  pcs+v4+v3+v4+v4
+  ★ CTR/AXIS/USDC                               2 arbs ≈ $     3/day  tip 0 %  top bot 100 %  v3+v4
+  ★ CTR/WETH/USDC                               4 arbs ≈ $     2/day  tip 0 %  top bot 100 %  v3
+  ★ oUSDT/USDC/cbBTC                            4 arbs ≈ $     1/day  tip 0 %  top bot 100 %  pcs+v3+v3
+  ★ WETH/USDC/axlUSDC                           6 arbs ≈ $     1/day  tip 1 %  top bot 100 %  pcs+v2+pcs+v2+v3+pcs+v3+v3
+
+m3-detect --tokens (idea 2, best 2-pool pairs; * = not DefiLlama-checked in m3-detect itself):
+  weth,usdc,axis=0x5be75e3b0aff5d1a042a5363ae36acb1d6d755ea,sec=0xb2000000000000000000003088798f6d0722aaac,armc=0xb20000000000000000000026215d755356e5043f,xdp=0x07b3d902783c3c12b077508c3b5c00113d1291d0,cbbtc=0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf,laptop=0xb095274743941e953c746f9c228da9c18bb6ec29,ulc=0xb200000000000000000000349ef3aa93a0897476,sanc=0xb20000000000000000000017bb66e9301e913a99,budc=0xb200000000000000000000c36ce081dd09e86ca2,valec=0xb20000000000000000000063376b142c0764b489
+
+top 15 arbs
+  $   16.63 tip $  0.03  2-pool   2 hops v3               NEXT  USDC/ARMc                                0xe7f8a65a6901c3eeed62b3b02d5594b8047836c5e59db50a70920365cc385e39
+  $   15.11 tip $ 10.85  2-pool   2 hops v3               NONE  USDC/SEc                                 0x2b0756e0bff26df0cdf996906126aa9306d494c5d4e19ec65e9b5af3ef65cc46
+  $   10.34 tip $  0.00  2-pool   2 hops v3               LATER USDC/LAPTOP                              0x1ae22b28b9387a1937a05d05ab1edc0ba0021e568f90d0d632eeb35686a391c9
+  $    9.27 tip $  0.91  2-pool   2 hops pcs+v3           NEXT  WETH/cbBTC                               0xe74895826fce263363644669d1e00f142763c64143a66b74aeddacdf2dab6926
+  $    7.78 tip $  4.42  2-pool   2 hops v3               LATER USDC/ULc                                 0x42d57d5dbbbef760e3794e555ba3efb2d4b32c881acc75e1ef3697cb5d8d5d19
+  $    6.90 tip $  5.51  2-pool   2 hops v3               LATER USDC/SANc                                0x5980c040e85c9996542955b6f9ec3068449963a2634d0ca30e51183b3f6145a0
+  $    4.40 tip $  2.09  2-pool   2 hops v3               LATER USDC/BUDc                                0xaae640e76bd0ec81f90208ba5a55b9c4b20615c566e4bff9bd80a4b6142f16a6
+  $    3.22 tip $  2.52  2-pool   2 hops v3               LATER USDC/SEc                                 0x0680dd685f76e6bbcf788066e31e1328e5a05830efb36b8a417654f7b7ea949c
+  $    3.09 tip $  1.04  2-pool   2 hops v3               LATER USDC/PDDc                                0x5d41c0f9016fa0b156ffd2aecb3b26789e3711dbe4a8a77a5b895d1d0cd50724
+  $    3.06 tip $  1.56  2-pool   2 hops v3               LATER USDC/VALEc                               0xb785493af145cafee1e133f55d913f149fec682904e0a263a8cf3609e3ecf417
+  $    3.05 tip $  2.43  2-pool   2 hops v3               NONE  USDC/NOKc                                0x90e4099023d10e27e0fe139b220b0c7a60422f446b6ece5bc1e681e404192a3f
+  $    2.67 tip $  0.78  2-pool   2 hops v3               NEXT  USDC/AERO                                0x3b3f226a1bdbb35ad2bb4008f9ffb45df064c651d1085cecf5bb67405a0153f5
+  $    2.45 tip $  1.38  triangle 3 hops v3+v4            LATER WETH/cbBTC/cbDOGE                        0x8d4d681b531edaf5ce5d0a1723f2c5127058d85bfac64d1688f5e8cb62128a6d
+  $    2.25 tip $  1.04  multi    2 hops v2+v4            NEXT  WETH/ROLL                                0x80c1476f7ce7a0cd03446eb74eecd844f629a23f85254ef6620a43a2578c8e29
+  $    2.13 tip $  0.06  2-pool   2 hops v3               LATER USDC/BUDc                                0xd45831d4ca3ee9880981bb0be0944433b25320be2aad06415d69b2cb16048624

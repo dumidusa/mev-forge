@@ -39,10 +39,38 @@ eth_getBlockReceipts (public, 1 call / block) ─► swaps per tx (12 DEX event 
   (ESTIMATED; weekday / crash days higher: R9 calm Monday ≈ 10× this window) → between "cheap add-on" and "focus"
 - ⚠ 10 min of one Saturday · V4 under-counted (67 txs) · prices "now" · one tx = up to 14 % of GROSS
 
+## Runs 2–5: four 30-min windows, same tool (fixed 2026-10-31: V4 via Initialize, prices AT the window, $-weighted tip)
+
+Folders: `mon-1026-1500/`, `thu-1029-1930/`, `thu-1029-2200/`, `sat-1031-1705/` (report_*.txt; CSVs + receipt cache gitignored).
+Merge: `python3 tools/arb_anatomy.py --merge results/47-arb-anatomy/*/`
+
+| window (900 blocks = 30 min) | arbs | GROSS/day all bots (ESTIMATED ×48) | without the top arb | 2-pool / triangle | m3-detect sees | tip/GROSS p50 | uncontested ★ |
+|---|---|---|---|---|---|---|---|
+| **Mon Oct 26 15:00 (calm, NY)** | 2,780 | **$10.7k** | $9.9k | 81 / 11 % | 4.6 % | 46 % | $273/day, all one-offs |
+| Thu Oct 29 19:30 (crash) | 830 | $7.1k | $4.8k | 86 / 12 % | 44 % (one $47.5 arb) | 53 % | $8/day |
+| Thu Oct 29 22:00 (crash) | 5,257 | **$14.6k** | $11.0k | 38 / 57 % | 2.8 % | 35 % | $409/day |
+| Sat Oct 31 17:05 | 357 | $1.2k | $1.1k | 45 / 49 % | 1.4 % | 28 % | $287/day (one V4 triangle) |
+
+(arbs, amounts, tips OBSERVED · USD = DefiLlama historical price at the window · per day ESTIMATED)
+
+**Read (corrects run 1):**
+- run 1 (10 min Saturday) was a quiet window, not the market: a calm **Monday ≈ $10.7k/day GROSS** for all bots,
+  near R9's $14.8k → R9 holds (R9 counted unverified-price tokens too)
+- a real **fee war**: winners tip 28–53 % of GROSS (p50); the pairs in all 4 windows (AXIS/USDC, WETH/cbBTC,
+  XDP/USDC, WETH/USDC …) pay 11–66 % ($-weighted) → contested, **0 uncontested in 2+ windows**
+- "uncontested" pairs (tip < 5 %) are **one-offs held by one bot** (96–100 %) → no repeatable niche (idea 1 = ❌ so far)
+- m3-detect's shape (2-pool, our venues) = 1.4–4.6 % of GROSS except one big arb → most 2-pool $ is on DEXes /
+  V3 forks we do not load (PancakeSwap V3, Maverick, Uniswap V2 forks, V4)
+- **LST cycles** (wstETH, cbETH, rETH, superOETHb …) = 0.1–1.5 % of GROSS ($4–221/day all bots), mostly one triangle
+  cbETH→WETH→cbBTC → ❌ no extra work
+- ⚠ 4 × 30 min · V4 ids older than the node's window stay unknown (56–116 per window, left out) · one arb = up to
+  33 % of a window (Thu 19:30)
+
 ## Next
 
 | step | what | decides |
 |---|---|---|
-| 1 h weekday | `ANATOMY_BLOCKS=1800 make research-anatomy` Mon–Tue, NY hours (no keys, runs anywhere) | the real daily $ and the V4 / triangle share |
+| ✅ weekday | 4 windows done (calm Mon, 2 crash slices, Sat) from history — no waiting for Monday | ≈ $10.7k/day calm, fee war |
+| decide M3.2 | for us at 5 % of NET after the winners' tip: calm ≈ $6.2k NET/day all bots × 5 % ≈ **$300/day ≈ $9k/month** (ESTIMATED, needs V4 + PancakeSwap + V2 forks + 3-pool cycles + a winning fee) | build vs park |
 | if ≥ $2k/month at 5 % | M3.2: V4 pools in the book (PoolManager Swap / ModifyLiquidity logs, same CL maths + hook check) + 3-pool cycle search in `internal/modules/backrun` | then m3-detect again |
 | else | M3 parked (RULE 3), effort back to M1 / W6 | |

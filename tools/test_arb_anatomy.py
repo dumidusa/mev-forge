@@ -60,17 +60,20 @@ def row(pair, syms, g, tip, bot, shape="2-pool"):
 
 
 def test_pair_table_uncontested():
-    # pair A/B: 3 arbs, tips 0 % / 2 % / 4 % -> p50 2 % < 5 % -> uncontested; one bot has $3 of $4 -> 75 %
+    # pair A/B: 3 arbs, tips $0 + $0.04 + $0.04 of $4 GROSS = 2 % < 5 % -> uncontested; one bot has $3 of $4 -> 75 %
     # pair A/C: 2 arbs, tips 50 % -> contested; a single arb pair is never flagged
+    # pair d/e: 9 tiny arbs at 0 tip + one $10 arb paying $6: median 0 % but $-weighted 6 / 10.9 = 55 % -> contested
     rows = [row("a/b", "X/Y", 1.0, 0.0, "0x1"), row("a/b", "X/Y", 2.0, 0.04, "0x1"), row("a/b", "X/Y", 1.0, 0.04, "0x2"),
-            row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("b/c", "Y/Z", 9.0, 0.0, "0x4")]
-    pt = aa.pair_table(rows, total=17.0, scale=48)
+            row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("a/c", "X/Z", 2.0, 1.0, "0x3"), row("b/c", "Y/Z", 9.0, 0.0, "0x4")] + \
+        [row("d/e", "D/E", 0.1, 0.0, "0x5") for _ in range(9)] + [row("d/e", "D/E", 10.0, 6.0, "0x6")]
+    pt = aa.pair_table(rows, total=27.9, scale=48)
     by = {p["pair"]: p for p in pt}
-    assert pt[0]["pair"] == "b/c" and not by["b/c"]["uncontested"]        # one arb only
-    assert by["a/b"]["uncontested"] and abs(by["a/b"]["tip_p50"] - 0.02) < 1e-9
+    assert pt[0]["pair"] == "d/e" and not by["d/e"]["uncontested"] and abs(by["d/e"]["tip_share"] - 6 / 10.9) < 1e-9
+    assert pt[1]["pair"] == "b/c" and not by["b/c"]["uncontested"]        # one arb only
+    assert by["a/b"]["uncontested"] and abs(by["a/b"]["tip_share"] - 0.02) < 1e-9
     assert abs(by["a/b"]["top_bot_share"] - 0.75) < 1e-9 and by["a/b"]["bots"] == 2
-    assert by["a/b"]["gross_day"] == 4.0 * 48 and abs(by["a/b"]["share"] - 4 / 17) < 1e-9
-    assert not by["a/c"]["uncontested"] and by["a/c"]["tip_p50"] == 0.5
+    assert by["a/b"]["gross_day"] == 4.0 * 48 and abs(by["a/b"]["share"] - 4 / 27.9) < 1e-9
+    assert not by["a/c"]["uncontested"] and by["a/c"]["tip_share"] == 0.5
 
 
 def test_tokens_line():
@@ -117,7 +120,7 @@ def test_merge(tmp=None):
         os.makedirs(os.path.join(d, name))
         with open(os.path.join(d, name, "pairs_1.csv"), "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["pair", "symbols", "gross_day", "tip_p50", "uncontested"])
+            w.writerow(["pair", "symbols", "gross_day", "tip_share", "uncontested"])
             for p, sy, g, u in rows:
                 w.writerow([p, sy, g, 0.01, u])
     L = aa.merge([os.path.join(d, "s1"), os.path.join(d, "s2")], lambda *_: None)

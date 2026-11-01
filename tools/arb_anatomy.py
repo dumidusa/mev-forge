@@ -145,7 +145,7 @@ CHAINS = {
     "hyperevm": dict(rpc="https://rpc.hyperliquid.xyz/evm", wrapped="0x5555555555555555555555555555555555555555",
                      pool_manager=None, pm=None),
 }
-UNCONTESTED_TIP = 0.05   # tip / GROSS below this on a pair = winners do not bid for it (nobody races)
+UNCONTESTED_TIP = 0.05   # all tips / all GROSS on a pair below this = winners do not bid for it (nobody races)
 
 
 def v4_by_initialize(rpc, ids, pools, pool_manager, end, say, window=50_000, max_windows=10):
@@ -213,10 +213,10 @@ def pair_table(rows, total, scale):
         bots = Counter()
         for r in rs:
             bots[r["bot"]] += r["gross_usd"]
-        tips = [r["tip_usd"] / r["gross_usd"] for r in rs if r["gross_usd"] > 0]
-        tip = statistics.median(tips) if tips else 0.0
+        # $-weighted (all tips / all GROSS): a median over many ~$0 arbs paying ~0 tip hides a fee war on the big ones
+        tip = sum(r["tip_usd"] for r in rs) / g if g > 0 else 0.0
         out.append(dict(pair=k, symbols=rs[0]["tokens"], arbs=len(rs), gross_usd=g, net_usd=sum(r["net_usd"] for r in rs),
-                        gross_day=g * scale, share=g / total if total else 0, tip_p50=tip,
+                        gross_day=g * scale, share=g / total if total else 0, tip_share=tip,
                         top_bot_share=(bots.most_common(1)[0][1] / g) if g > 0 else 0, bots=len(bots),
                         uncontested=tip < UNCONTESTED_TIP and len(rs) >= 2,
                         shapes="+".join(sorted({r["shape"] for r in rs})), kinds="+".join(sorted({r["kinds"] for r in rs}))[:40]))
@@ -297,7 +297,7 @@ def merge(dirs, say):
                 for r in csv.DictReader(f):
                     seen[r["pair"]][name] = r
     L = [f"MERGE of {len(names)} samples: {', '.join(names)}",
-         f"{'pair':40s} {'in':>3s} {'GROSS/day each sample (ESTIMATED)':40s} tip p50 · uncontested"]
+         f"{'pair':40s} {'in':>3s} {'GROSS/day per sample, order above (ESTIMATED)':40s} tip share · uncontested"]
     rows = []
     for k, per in seen.items():
         g = [float(per[n]["gross_day"]) if n in per else 0.0 for n in names]
@@ -305,7 +305,7 @@ def merge(dirs, say):
     for n_in, gsum, k, per, g in sorted(rows, key=lambda x: (-x[0], -x[1]))[:30]:
         any_r = next(iter(per.values()))
         unc = sum(1 for r in per.values() if r["uncontested"] == "True")
-        tips = "/".join(f"{100 * float(r['tip_p50']):.0f}%" for r in per.values())
+        tips = "/".join(f"{100 * float(r['tip_share']):.0f}%" for r in per.values())
         L.append(f"{any_r['symbols'][:40]:40s} {n_in:3d} {' '.join(f'${x:7,.0f}' for x in g):40s} {tips} · {unc} of {n_in}")
     say("\n".join(L))
     return L
@@ -425,16 +425,16 @@ def main():
         L += share_table(rows, key, total)[:10]
     pairs = pair_table(rows, total, scale)
     unc = [p for p in pairs if p["uncontested"]]
-    L.append(f"\nby PAIR / token set (idea 2) · tip p50 · top bot share · bots · ★ = uncontested (tip p50 < {100 * UNCONTESTED_TIP:.0f} %, 2+ arbs)")
+    L.append(f"\nby PAIR / token set (idea 2) · tip = all tips / all GROSS · top bot share · bots · ★ = uncontested ($-weighted tip < {100 * UNCONTESTED_TIP:.0f} % of GROSS, 2+ arbs)")
     for p in pairs[:15]:
         L.append(f"  {'★' if p['uncontested'] else ' '} {p['symbols'][:34]:34s} {p['arbs']:5d} arbs  GROSS ${p['gross_usd']:8,.2f} "
-                 f"({100 * p['share']:4.1f} %) ≈ ${p['gross_day']:7,.0f}/day  tip {100 * p['tip_p50']:3.0f} %  top bot {100 * p['top_bot_share']:3.0f} %  "
+                 f"({100 * p['share']:4.1f} %) ≈ ${p['gross_day']:7,.0f}/day  tip {100 * p['tip_share']:3.0f} %  top bot {100 * p['top_bot_share']:3.0f} %  "
                  f"{p['bots']} bots  {p['shapes']}")
     ug = sum(p["gross_usd"] for p in unc)
     L.append(f"\nUNCONTESTED (idea 1): {len(unc)} token sets · GROSS ${ug:,.2f} = {100 * ug / total if total else 0:.1f} % of GROSS "
              f"≈ ${ug * scale:,.0f}/day all bots (ESTIMATED)")
     for p in unc[:8]:
-        L.append(f"  ★ {p['symbols'][:40]:40s} {p['arbs']:4d} arbs ≈ ${p['gross_day']:6,.0f}/day  tip {100 * p['tip_p50']:.0f} %  "
+        L.append(f"  ★ {p['symbols'][:40]:40s} {p['arbs']:4d} arbs ≈ ${p['gross_day']:6,.0f}/day  tip {100 * p['tip_share']:.0f} %  "
                  f"top bot {100 * p['top_bot_share']:.0f} %  {p['kinds']}")
     tl = tokens_line(pairs, prices, wrapped)
     if a.chain == "base":
