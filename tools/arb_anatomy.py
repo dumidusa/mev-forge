@@ -142,6 +142,8 @@ CHAINS = {
                      pool_manager="0x9a13f98cb987694c9f086b1f5eb990eea8264ec3", pm=la.V4_POSITION_MANAGER["optimism"]),
     "ethereum": dict(rpc="https://ethereum-rpc.publicnode.com", wrapped=la.WRAPPED_NATIVE["ethereum"],
                      pool_manager="0x000000000004444c5dc75cb358380d2e3de08a90", pm=la.V4_POSITION_MANAGER["ethereum"]),
+    "unichain": dict(rpc="https://unichain-rpc.publicnode.com", wrapped="0x4200000000000000000000000000000000000006",
+                     pool_manager="0x1f98400000000000000000000000000000000004", pm=la.V4_POSITION_MANAGER["unichain"]),
     "hyperevm": dict(rpc="https://rpc.hyperliquid.xyz/evm", wrapped="0x5555555555555555555555555555555555555555",
                      pool_manager=None, pm=None),
 }

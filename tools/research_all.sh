@@ -20,7 +20,7 @@
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
 #   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger, pairs, uncontested) from public receipts, no keys
-#                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|ethereum|hyperevm · merges all samples)
+#                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|unichain|ethereum|hyperevm · merges all samples)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
