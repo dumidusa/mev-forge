@@ -66,6 +66,21 @@ Merge: `python3 tools/arb_anatomy.py --merge results/47-arb-anatomy/*/`
 - ⚠ 4 × 30 min · V4 ids older than the node's window stay unknown (56–116 per window, left out) · one arb = up to
   33 % of a window (Thu 19:30)
 
+## Run 6: Ethereum (`--chain ethereum`, 150 blocks = 30 min, **Sunday** 2026-11-01 09:59–10:29 UTC) — `eth-1101/`
+
+| | value |
+|---|---|
+| arbs | 89 priced (+37 txs with unknown pools; the public node refuses V4 Initialize scans = "archive") |
+| GROSS | **$11.00** → ≈ **$528/day** (ESTIMATED ×48, Sunday morning) · p50 $0.043 · top 10 = 61 % |
+| shape | multi 59 % · triangle 28 % · 2-pool 13 % · Uniswap V4 in ≥ 60 % |
+| tip | ~0 % priority fee → builders are paid by direct ETH transfer (not in receipts): tip + NET NOT usable |
+
+**Read:** ⚠ the top "arbs" are 12–23-hop txs over 6–8 tokens = most likely **solver / aggregator settlements**
+(CoW, UniswapX, 1inch Fusion keeping surplus), not arb bots → Ethereum's multi share is overstated. Ethereum's
+big MEV is CEX–DEX (one swap: invisible to this rule, needs a CEX) and builder bundles (58–82 % to builders,
+study 01) → on-chain atomic arb visible here ≈ $0.5k/day all bots on a quiet Sunday → **no extra work** (decision
+rule), Ethereum stays M2 parked. Other chains: run on the Mac (this cloud reaches only Base + Ethereum).
+
 ## Next
 
 | step | what | decides |
