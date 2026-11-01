@@ -42,7 +42,7 @@ def test_topics_keccak():
                 "WithdrawCollateral(bytes32,address,address,address,uint256)", "Withdraw(address,address,uint256)",
                 "WithdrawCollateral(address,address,address,uint256)", "DepositFinalized(address,address,address,address,uint256,bytes)",
                 "ERC20BridgeFinalized(address,address,address,address,uint256,bytes)", "ETHBridgeFinalized(address,address,uint256,bytes)",
-                "MintAndWithdraw(address,uint256,address)", "PoolBalanceChanged(bytes32,address,address[],int256[],uint256[])",
+                "MintAndWithdraw(address,uint256,address)", "MintAndWithdraw(address,uint256,address,uint256)", "PoolBalanceChanged(bytes32,address,address[],int256[],uint256[])",
                 "Withdrawn(address,uint256)", "Unstaked(address,uint256)", "RemoveLiquidity(address,uint256[],uint256[],uint256,uint256)",
                 "RemoveLiquidityOne(address,uint256,uint256,uint256)", "RemoveLiquidityOne(address,int128,uint256,uint256,uint256)"):
         assert k(sig) in ds.OWN_FUNDS, sig
@@ -59,6 +59,7 @@ def tx(logs, frm=BOT, to=BOTC, gas=100_000, price=10**7, l1=0):
     callers = {frm, to}
     fin, fout, paid = ds.tx_flows(logs, callers)
     return dict(block=1, hash="0xh", frm=frm, to=to, kind=ds.classify(logs), gas=gas, price=price, l1=l1,
+                sent=sorted(ds.sent_to(logs, callers)), n_logs=len(logs),
                 **{"in": dict(fin), "out": dict(fout), "paid": dict(paid),
                    "events": {p: ds.payer_event(logs, p) for (p, _) in paid}})
 
@@ -86,6 +87,24 @@ def test_native_eth_paid_in():
     t = tx([transfer(TOK, POOL, BOT, 10 * 10**18)])
     t["out"][WETH] = t["out"].get(WETH, 0) + 3 * 10**15
     assert ds.evaluate(t, PRICES, 2000.0) is None
+
+
+def test_issuance_and_wallet_transfer():
+    usdc_base = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    pr = dict(PRICES, **{usdc_base: (1.0, 6, "USDC")})
+    r = ds.evaluate(tx([transfer(usdc_base, ds.ZERO, BOT, 50_000_000)]), pr, 2000.0)     # Circle mint: issuance
+    assert r["kind"] == "own funds" and r["payer"] == "mint:" + usdc_base
+    r = ds.evaluate(tx([transfer(USDC, VAULT, BOT, 9_000_000)], to=USDC), PRICES, 2000.0)  # BOT calls USDC.transferFrom
+    assert r["kind"] == "wallet transfer"
+
+
+def test_unknown_dex_and_bare_payout():
+    # the bot pays 5 USDC to an unknown venue and gets 0.003 WETH ($6) back: a trade, not a door
+    logs = [transfer(USDC, BOTC, VAULT, 5_000_000), transfer(WETH, VAULT, BOTC, 3 * 10**15),
+            ev(VAULT, "0x" + "ab" * 32)]
+    assert ds.evaluate(tx(logs), PRICES, 2000.0)["kind"] == "trade (unknown DEX)"
+    # one bare Transfer of $60k from a contract with no event: a custody payout
+    assert ds.evaluate(tx([transfer(USDC, VAULT, BOT, 60_000 * 10**6)]), PRICES, 2000.0)["kind"] == "wallet transfer"
 
 
 def test_mint_payer_and_unpriced():

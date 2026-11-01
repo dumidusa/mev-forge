@@ -11,7 +11,9 @@ Big bots know the famous doors (Morpho, Aave, DEX arb). Small unknown doors = fe
       payer = the address that sent C the most $ (from 0x0 = a mint by that token)
       kind  = DEX arb (>= 2 swap logs: known, study 47) · liquidation (Morpho / Aave events: known, M1) ·
               own funds (LP burn / withdraw / unstake / bridge-in: the caller's own money) ·
-              1-swap trade (CEX-DEX / inventory: needs a CEX or capital, RULE 4) · door?
+              1-swap trade (CEX-DEX / inventory: needs a CEX or capital, RULE 4) ·
+              wallet transfer (payer has no code / the caller called the token / a bare 1-2 log payout) ·
+              trade (unknown DEX) (the caller also paid the payer: a swap we do not decode) · door?
       native ETH sent in (tx value, from the full block) counts as paid
   group by (kind, payer, the payer's own event) ──► txs · GROSS · NET (− gas + L1) · callers · top caller share
       ⭐ door candidate = kind "door?", >= 3 txs, <= 5 callers (a few bots, not many users)
@@ -80,6 +82,7 @@ OWN_FUNDS = {
     "0xd59c65b35445225835c83f50b6ede06a7be047d22e357073e250d9af537518cd",  # ERC20BridgeFinalized(...)
     "0x31b2166ff604fc5672ea5df08a78081d2bc6d746cadce880747f3643d819e83d",  # ETHBridgeFinalized(...)
     "0x1b2a7ff080b8cb6ff436ce0372e399692bbfb6d4ae5766fd8d58a7b8cc6142e6",  # MintAndWithdraw(address,uint256,address) CCTP
+    "0x50c55e915134d457debfa58eb6f4342956f8b0616d51a89a3659360178e1ab63",  # MintAndWithdraw(address,uint256,address,uint256) CCTP v2
     "0xe5ce249087ce04f05a957192435400fd97868dba0e6a4b4c049abf8af80dae78",  # PoolBalanceChanged(...) Balancer V2 join / exit
     "0x7084f5476618d8e60b11ef0d7d3f06914655adb8793e28ff7f018d4c76d505d5",  # Withdrawn(address,uint256) staking
     "0x0f5bb82176feb1b5e747e28471aa92156a04d9f3ab9f45f28e2d704232b93f75",  # Unstaked(address,uint256)
@@ -88,11 +91,28 @@ OWN_FUNDS = {
     "0x6f48129db1f37ccb9cc5dd7e119cb32750cabdf75b48375d730d26ce3659bbe1",  # RemoveLiquidityOne(address,int128,uint256,uint256,uint256) Curve
 }
 ZERO = "0x" + "0" * 40
+# a MINT of these = issuance / bridge-in (Circle, Coinbase), never a reward (run 1: "mint:USDC" = $332k in 30 min)
+ISSUED = {"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",   # USDC (Base)
+          "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42",   # EURC (Base)
+          "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",   # cbBTC
+          "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",   # USDC (Ethereum)
+          "0xdac17f958d2ee523a2206206994597c13d831ec7"}   # USDT (Ethereum)
 SEL_NAME, SEL_SYMBOL = "0x06fdde03", "0x95d89b41"    # name(), symbol()
 
 
 def word_addr(t):
     return ("0x" + t[-40:]).lower() if t else None
+
+
+def sent_to(logs, callers):
+    """addresses the caller set sent tokens to (a payer in this set = a trade with that payer, not a door)"""
+    out = set()
+    for lg in logs:
+        if lg.get("topic0") == T_TRANSFER and lg.get("topic1") and lg.get("topic2") and len(lg.get("data") or "") >= 66:
+            frm, to = word_addr(lg["topic1"]), word_addr(lg["topic2"])
+            if frm in callers and to not in callers:
+                out.add(to)
+    return out
 
 
 def tx_flows(logs, callers):
@@ -169,11 +189,21 @@ def evaluate(tx, prices, native_usd):
         if u > best_usd:
             best, best_usd = (payer, tok), u
     payer = best[0] if best else ZERO
+    kind = tx["kind"]
     if payer == ZERO and best:
         payer = "mint:" + best[1]
+        if best[1] in ISSUED:
+            kind = "own funds"                     # stablecoin / cbBTC issuance or bridge-in
+    if kind == "door?" and tx["to"] in tx["in"]:
+        kind = "wallet transfer"                   # the caller called the token itself (transfer / transferFrom)
+    if kind == "door?" and payer in tx.get("sent", ()):
+        kind = "trade (unknown DEX)"               # the caller paid the payer too: a swap on a venue we do not decode
+    ev_name = tx["events"].get(best[0] if best else ZERO, "?")
+    if kind == "door?" and ev_name == "Transfer only" and tx.get("n_logs", 99) <= 2:
+        kind = "wallet transfer"                   # a bare payout (custody / treasury / payment), no work done
     cost = (tx["gas"] * tx["price"] + tx["l1"]) / 1e18 * native_usd
     return dict(block=tx["block"], tx=tx["hash"], caller=tx["frm"], to=tx["to"], call=f'{tx["to"][:10]}.{tx.get("sel", "0x")}',
-                kind=tx["kind"], payer=payer,
+                kind=kind, payer=payer,
                 event=tx["events"].get(best[0] if best else ZERO, "?"), gross_usd=gross, cost_usd=cost, net_usd=gross - cost)
 
 
@@ -265,8 +295,9 @@ def collect(rpc, start, end, say, cache, native):
             for (payer, _tok) in paid:
                 ev[payer] = payer_event(logs, payer)
             topics = [lg.get("topic0") for lg in logs]
+            sent = sorted(sent_to(logs, callers))
             txs.append(dict(block=b, hash=rc["transactionHash"].lower(), frm=frm, to=to, kind=classify_topics(topics), sel=sel,
-                            topics=sorted({t for t in topics if t}),
+                            topics=sorted({t for t in topics if t}), sent=sent, n_logs=len(logs),
                             gas=aa.hx(rc.get("gasUsed")), price=aa.hx(rc.get("effectiveGasPrice")), l1=aa.hx(rc.get("l1Fee")),
                             **{"in": dict(fin), "out": dict(fout), "paid": dict(paid), "events": ev}))
         if (b - start + 1) % 50 == 0:
@@ -308,6 +339,19 @@ def main():
         if "topics" in tx:
             tx["kind"] = classify_topics(tx["topics"])
     rows = [r for r in (evaluate(tx, prices, native) for tx in txs) if r]
+    # a payer with no code = a wallet (payments, exchange withdrawals), not a door: check the door? payers
+    pay = sorted({r["payer"] for r in rows if r["kind"] == "door?" and r["payer"].startswith("0x")})
+    eoa = set()
+    for p_ in pay:
+        try:
+            if rpc.call("eth_getCode", [p_, "latest"]) in ("0x", "0x0", None):
+                eoa.add(p_)
+        except Exception:
+            pass
+    for r in rows:
+        if r["kind"] == "door?" and r["payer"] in eoa:
+            r["kind"] = "wallet transfer"
+    say(f"  {len(eoa)} of {len(pay)} door? payers are wallets (no code) -> wallet transfer")
     ds = doors(rows, scale)
     nm = names(rpc, {d["payer"].removeprefix("mint:") for d in ds[:80]})
     for d in ds:
@@ -321,7 +365,7 @@ def main():
          " · ".join(f"{k} ${v:,.2f} (≈ ${v * scale:,.0f}/day)" for k, v in sorted(tot.items(), key=lambda kv: -kv[1])),
          "⚠ gains paid in native ETH are not seen · a ⭐ must be checked by hand: who may call, capital, how it pays",
          "", f"{'':2s}{'kind':12s} {'payer (name)':44s} {'event':22s} {'txs':>5s} {'callers':>7s} {'GROSS':>9s} {'≈/day':>8s} {'NET':>8s} top caller"]
-    for d in [x for x in ds if x["kind"] != "own funds"][:40]:      # own funds: total only (the caller's own money)
+    for d in [x for x in ds if x["kind"] not in ("own funds", "wallet transfer", "trade (unknown DEX)")][:40]:  # totals only
         star = "⭐" if d["hint"].startswith("⭐") else "  "
         L.append(f"{star}{d['kind']:12s} {(d['payer'][:20] + ' ' + d['name'])[:44]:44s} {d['event'][:22]:22s} {d['txs']:5d} {d['callers']:7d} "
                  f"${d['gross_usd']:8,.2f} ${d['gross_day']:7,.0f} ${d['net_usd']:7,.2f} {100 * d['top_caller_share']:3.0f} %  {d['hint'] if not star.strip() else ''}")
@@ -329,7 +373,7 @@ def main():
     cg = sum(d["gross_usd"] for d in cand)
     L.append(f"\n⭐ door candidates: {len(cand)} · GROSS ${cg:,.2f} ≈ ${cg * scale:,.0f}/day all callers (ESTIMATED)")
     for d in cand[:15]:
-        L.append(f"  ⭐ {d['payer']} {d['name']:24s} {d['event']:22s} {d['txs']} txs · {d['callers']} callers · ≈ ${d['gross_day']:,.0f}/day · "
+        L.append(f"  ⭐ https://basescan.org/address/{d['payer'].removeprefix('mint:')} {d['name']:24s} {d['event']:22s} {d['txs']} txs · {d['callers']} callers · ≈ ${d['gross_day']:,.0f}/day · "
                  f"median ${d['median_usd']:.2f} · top caller {100 * d['top_caller_share']:.0f} % · call {d['top_call']}")
     say("\n".join(L))
     os.makedirs(a.out_dir, exist_ok=True)
