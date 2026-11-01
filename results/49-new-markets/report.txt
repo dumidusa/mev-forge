@@ -1,0 +1,28 @@
+NEW-MARKET STUDY · Morpho Blue Base · 54.4 days (blocks 51,022,043-53,372,042, 2026-09-08 → 2026-11-01) · OBSERVED unless marked
+markets created in the window: 112 · liquidations 5,590 priced (+285 without a DefiLlama price, left out) · GROSS $1,893,513 (ESTIMATED USD)
+new markets with >= 1 liquidation: 20 of 112
+
+                 liqs       GROSS      p50  winners  top bot    SVR  PUBLIC
+  OLD markets    5487 $ 1,875,825 $   7.82      199      19 %    45 %     55 %
+  NEW markets     103 $    17,694 $   6.53       35      50 %    58 %     42 %
+    < 1 day        22 $        35 $   0.43       14      36 %     0 %    100 %
+    1-7 days        2 $         1 $   0.75        2      56 %     0 %    100 %
+    7-30 days      38 $    10,610 $  10.81       14      84 %    61 %     39 %
+    > 30 days      41 $     7,047 $  14.93        9      37 %    90 %     10 %
+
+NEW-market share of GROSS: 0.9 % · per 30 days ≈ $9,758 all bots (ESTIMATED)
+time from CreateMarket to the FIRST liquidation: p10 0.0 d · p50 0.0 d · max 36.0 d
+
+top NEW markets by GROSS
+  cbZEC     /USDC   LLTV 62.5 %    67 liqs  $   16,654  19 winners · top 53 %  SVR  first after 2.2 d  id 0xe458a501c1
+  cbZEC     /USDC   LLTV 77.0 %     1 liqs  $      535  1 winners · top 100 %  PUBLIC  first after 36.0 d  id 0x3b82e29f08
+  cbHYPE    /USDC   LLTV 62.5 %    11 liqs  $      467  5 winners · top 52 %  SVR  first after 2.1 d  id 0x76629002c9
+  WETH      /USDC   LLTV 86.0 %     1 liqs  $       13  1 winners · top 100 %  PUBLIC  first after 0.0 d  id 0x51aaa09969
+  WETH      /USDC   LLTV 86.0 %     2 liqs  $        6  1 winners · top 100 %  PUBLIC  first after 0.0 d  id 0x651504151f
+  cbBTC     /USDC   LLTV 86.0 %     3 liqs  $        4  2 winners · top 67 %  PUBLIC  first after 0.0 d  id 0xec8f703608
+  WETH      /USDC   LLTV 86.0 %     2 liqs  $        4  2 winners · top 88 %  PUBLIC  first after 0.0 d  id 0x249f9056cc
+  WETH      /WETH   LLTV 38.5 %     3 liqs  $        4  2 winners · top 66 %  PUBLIC  first after 0.0 d  id 0x9197544ad5
+  WETH      /USDC   LLTV 86.0 %     1 liqs  $        4  1 winners · top 100 %  PUBLIC  first after 0.0 d  id 0xc4b2067a1c
+  WETH      /USDC   LLTV 86.0 %     1 liqs  $        1  1 winners · top 100 %  PUBLIC  first after 0.0 d  id 0xd64cfd519d
+  cbXRP     /USDC   LLTV 62.5 %     2 liqs  $        1  2 winners · top 59 %  PUBLIC  first after 0.0 d  id 0x925742619e
+  WETH      /USDC   LLTV 86.0 %     1 liqs  $        0  1 winners · top 100 %  PUBLIC  first after 0.0 d  id 0x4457d35bf7
