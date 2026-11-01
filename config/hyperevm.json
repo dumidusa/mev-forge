@@ -1,0 +1,43 @@
+{
+  "chain": "hyperevm",
+  "chain_id": 999,
+  "block_time_ms": 1000,
+  "max_head_lag_s": 10,
+  "rpc": {
+    "alchemy_network": "hyperliquid-mainnet",
+    "key_env": "ALCHEMY_KEY"
+  },
+  "hypersync": {
+    "url": "https://hyperliquid.hypersync.xyz/query",
+    "token_env": "ENVIO_API_TOKEN"
+  },
+  "features": {
+    "validity": false,
+    "flashblocks": false
+  },
+  "notes": [
+    "block_time_ms 1000 = HyperEVM small blocks (from memory, NOT verified: hyperliquid.gitbook.io was blocked in the cloud) - check the docs + doctor's measured block time",
+    "tx ordering inside a block (priority fee? arrival?) NOT verified from the official docs yet (CLAUDE.md §9: never assume) - read before any live tx",
+    "no DEX quoter yet (HyperSwap V3 etc. not verified) -> NET / M1 sale quotes OFF; add univ3_quoter_v2 (a Uniswap V3 fork QuoterV2) after checking it on the explorer",
+    "no Aave fork addresses yet (HyperLend, HypurrFi: Aave V3 forks, not verified) -> Morpho only",
+    "Morpho oracles here may be pull (Pyth / RedStone): price moves only when someone pushes = idea 2 (I4) territory"
+  ],
+  "contracts": {
+    "multicall3": {
+      "address": "0xcA11bde05977b3631167028862bE2a173976CA11",
+      "source": "mds1/multicall3 deployments.json: HyperEVM chainId 999 listed (hyperliquid.cloud.blockscout.com); doctor checks code exists"
+    },
+    "morpho_blue": {
+      "address": "0x68e37dE8d93d3496ae143F2E900490f6280C57cD",
+      "source": "morpho-org/sdks packages/morpho-ts/src/addresses.ts ChainId.HyperliquidMainnet.blue (deployed at block 1,988,429); doctor checks topics"
+    },
+    "weth": {
+      "address": "0x5555555555555555555555555555555555555555",
+      "source": "WHYPE = wrapped native (the 'weth' role: gas-token price + route mid); morpho-org/sdks addresses.ts HyperliquidMainnet.wNative"
+    },
+    "usdc": {
+      "address": "0xb88339CB7199b77E23DB6E890353E22632Ba630f",
+      "source": "morpho-org/sdks addresses.ts HyperliquidMainnet.usdc (native USDC with permit v2)"
+    }
+  }
+}

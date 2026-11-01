@@ -168,7 +168,15 @@ M4  ─────────────────────────�
       the Runner already lets bids grow with the day's profit (worst case = loss today + gas + tip ≤ loss/day)
 
 ## HyperEVM — chain #2, right after Week 6 ⬜   (diversify early: one chain is the biggest risk)
-- [ ] S1 HyperEVM: same adapters, new config → dry-run 1 week → live tiny $
+- [ ] S1 HyperEVM: same adapters, new config → dry-run 1 week → live tiny $ — 🟡 2026-11-01 code ✅: `config/hyperevm.json`
+  (Morpho Blue from morpho-org/sdks, Multicall3 from mds1/multicall3, WHYPE + USDC; `features` validity / flashblocks OFF;
+  Aave optional; DEX venues only from config keys). Sprint 1: Morpho $37k/30 d all bots but falling (Jul $67k → Oct $3k),
+  Aave forks steady $5–14k/month (OBSERVED, verified prices). ⏳ your side, in order:
+  1. `./bin/liqbot doctor -config config/hyperevm.json` (keys from env) → RPC, chain id 999, Multicall3 code, Morpho topics, block time
+  2. read the HyperEVM docs (dual blocks, tx ordering, mempool) → fix the 2 "NOT verified" notes in the config
+  3. `./bin/liqbot detect -config config/hyperevm.json -duration 1h` (dry run: positions, NEW flags, real liqs vs us)
+  4. verify a DEX QuoterV2 (HyperSwap V3 / Project X, Uniswap V3 fork) + Aave forks (HyperLend, HypurrFi) on the explorer → add to the config
+  5. after W6 is stable on Base (RULE: one live change at a time): deploy the Liquidator on HyperEVM, M1 dry-run 1 week
 - [ ] S1.1 target: no single chain > 80% of NET income (RULE 2a in CLAUDE.md)
 
 ## 2nd strategy — Ethereum arbitrage ⬜   (RULE 2b: different business, different risks)

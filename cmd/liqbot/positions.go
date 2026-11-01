@@ -62,7 +62,10 @@ func cmdPositions(args []string) int {
 		case "morpho":
 			useMorpho = true
 		case "aave":
-			useAave = true
+			useAave = cfg.HasAave()
+			if !useAave {
+				fmt.Printf("chain     %s: no Aave V3 addresses in the config -> Morpho only\n", cfg.Chain)
+			}
 		default:
 			fmt.Fprintf(os.Stderr, "error: unknown protocol %q (morpho, aave)\n", p)
 			return 1

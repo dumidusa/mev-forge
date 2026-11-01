@@ -11,6 +11,7 @@ package dexquote
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -58,21 +59,32 @@ type Venue struct {
 	Params  []int64
 }
 
-// BaseVenues lists the R1 venues; addresses come from the chain config.
-// Fee tiers and tick spacings are protocol constants (same as R1).
+// BaseVenues lists the R1 venues; addresses come from the chain config. Fee tiers and tick spacings are protocol
+// constants (same as R1). A venue whose config key is absent is left out (chain #2 has other DEXes: a Uniswap V3
+// fork goes under "univ3_quoter_v2"); no venue at all = an error (no sale can be priced).
 func BaseVenues(addr func(name string) string) ([]Venue, error) {
-	fac, err := ParseAddr(addr("aerodrome_pool_factory"))
-	if err != nil {
-		return nil, err
-	}
 	cl := []int64{1, 10, 50, 100, 200, 2000}
-	return []Venue{
-		{Name: "univ3", Kind: V3, Quoter: addr("univ3_quoter_v2"), Params: []int64{100, 500, 3000, 10000}},
-		{Name: "slip", Kind: CL, Quoter: addr("slipstream_quoter"), Params: cl},
-		{Name: "slip-caps", Kind: CL, Quoter: addr("slipstream_caps_quoter"), Params: cl},
-		{Name: "slip-g3", Kind: CL, Quoter: addr("slipstream_g3_quoter"), Params: cl},
-		{Name: "aero-v2", Kind: Solidly, Quoter: addr("aerodrome_router"), Factory: fac, Params: []int64{0, 1}},
-	}, nil
+	var out []Venue
+	if q := addr("univ3_quoter_v2"); q != "" {
+		out = append(out, Venue{Name: "univ3", Kind: V3, Quoter: q, Params: []int64{100, 500, 3000, 10000}})
+	}
+	for _, v := range []struct{ name, key string }{{"slip", "slipstream_quoter"}, {"slip-caps", "slipstream_caps_quoter"},
+		{"slip-g3", "slipstream_g3_quoter"}} {
+		if q := addr(v.key); q != "" {
+			out = append(out, Venue{Name: v.name, Kind: CL, Quoter: q, Params: cl})
+		}
+	}
+	if r, f := addr("aerodrome_router"), addr("aerodrome_pool_factory"); r != "" || f != "" {
+		fac, err := ParseAddr(f)
+		if err != nil || r == "" {
+			return nil, fmt.Errorf("dexquote: Aerodrome V2 needs aerodrome_router + aerodrome_pool_factory (%v)", err)
+		}
+		out = append(out, Venue{Name: "aero-v2", Kind: Solidly, Quoter: r, Factory: fac, Params: []int64{0, 1}})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("dexquote: no DEX quoter address in the config")
+	}
+	return out, nil
 }
 
 type Hop struct {

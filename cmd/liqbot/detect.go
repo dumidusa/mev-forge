@@ -116,6 +116,28 @@ func cmdDetect(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
+	// chain #2 (HyperEVM): what this chain does not have is switched off, never faked
+	if *useAave && !cfg.HasAave() {
+		fmt.Printf("chain     %s: no Aave V3 addresses in the config -> Morpho only\n", cfg.Chain)
+		*useAave = false
+	}
+	if !cfg.Validity() {
+		if *validityLive {
+			fmt.Fprintf(os.Stderr, "error: %s has no validity txs (features.validity false): drop -validity-live\n", cfg.Chain)
+			return 2
+		}
+		if *m1Wait {
+			fmt.Printf("chain     %s: no validity txs -> no waiting plans (normal txs only)\n", cfg.Chain)
+		}
+		*m1Wait = false
+	}
+	if !cfg.Flashblocks() && *flashblocks {
+		fmt.Printf("chain     %s: no Flashblocks -> block-level detection only\n", cfg.Chain)
+		*flashblocks = false
+	}
+	for _, n := range cfg.Notes {
+		fmt.Printf("chain     ⚠ %s\n", n)
+	}
 	if *cpuProf != "" { // C5: profile, don't guess
 		f, err := os.Create(*cpuProf)
 		if err != nil {

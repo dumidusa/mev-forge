@@ -32,11 +32,36 @@ type Config struct {
 		TokenEnv string `json:"token_env"`
 	} `json:"hypersync"`
 	Contracts map[string]Contract `json:"contracts"`
+	// Features of the chain the bot may use. nil = the Base defaults (both on): every config before chain #2.
+	// HyperEVM (2026-11-01): no validity txs (a Base sequencer feature), no Flashblocks.
+	Features *Features `json:"features,omitempty"`
+	// Notes: what is still unverified on this chain (printed by detect; never used as a value)
+	Notes []string `json:"notes,omitempty"`
 }
 
-// Required contract names; Load fails if one is missing.
-var Required = []string{
-	"morpho_blue", "aave_v3_pool", "aave_v3_pool_addresses_provider", "aave_v3_oracle",
+type Features struct {
+	Validity    bool `json:"validity"`    // Base validity txs (Cobalt): waiting plans parked in the sequencer
+	Flashblocks bool `json:"flashblocks"` // Base Flashblocks pre-confirmations (pendingLogs)
+}
+
+// Validity / Flashblocks: may the bot use them on this chain?
+func (c *Config) Validity() bool    { return c.Features == nil || c.Features.Validity }
+func (c *Config) Flashblocks() bool { return c.Features == nil || c.Features.Flashblocks }
+
+// Required contract names; Load fails if one is missing. Aave V3 is optional (a chain may have only Morpho) but
+// all-or-none: AaveGroup.
+var Required = []string{"morpho_blue", "multicall3"}
+
+var AaveGroup = []string{"aave_v3_pool", "aave_v3_pool_addresses_provider", "aave_v3_oracle"}
+
+// HasAave: the config names the whole Aave V3 group.
+func (c *Config) HasAave() bool {
+	for _, n := range AaveGroup {
+		if _, ok := c.Contracts[n]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 var addrRe = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
@@ -81,6 +106,15 @@ func (c *Config) validate() error {
 		if _, ok := c.Contracts[name]; !ok {
 			return fmt.Errorf("contracts.%s is missing", name)
 		}
+	}
+	n := 0
+	for _, name := range AaveGroup {
+		if _, ok := c.Contracts[name]; ok {
+			n++
+		}
+	}
+	if n != 0 && n != len(AaveGroup) {
+		return fmt.Errorf("contracts: Aave V3 needs all of %v (or none)", AaveGroup)
 	}
 	for name, k := range c.Contracts {
 		if !addrRe.MatchString(k.Address) {

@@ -56,3 +56,32 @@ func TestRedact(t *testing.T) {
 		t.Fatalf("secret leaked: %s", msg)
 	}
 }
+
+// Chain #2: HyperEVM loads with Morpho only, no validity / Flashblocks; Base keeps the defaults (features absent).
+func TestHyperEVMConfig(t *testing.T) {
+	h, err := Load("../../config/hyperevm.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.ChainID != 999 || h.Validity() || h.Flashblocks() || h.HasAave() || len(h.Notes) == 0 {
+		t.Fatalf("hyperevm: id %d validity %v flashblocks %v aave %v notes %d", h.ChainID, h.Validity(), h.Flashblocks(), h.HasAave(), len(h.Notes))
+	}
+	if h.Addr("morpho_blue") != "0x68e37de8d93d3496ae143f2e900490f6280c57cd" {
+		t.Fatal(h.Addr("morpho_blue"))
+	}
+	b, err := Load("../../config/base.json")
+	if err != nil || !b.Validity() || !b.Flashblocks() || !b.HasAave() {
+		t.Fatalf("base defaults: %v %v %v %v", err, b.Validity(), b.Flashblocks(), b.HasAave())
+	}
+}
+
+func TestAaveAllOrNone(t *testing.T) {
+	cfg := `{"chain":"x","chain_id":1,"block_time_ms":1,"max_head_lag_s":1,"rpc":{"alchemy_network":"a","key_env":"K"},
+	"hypersync":{"url":"u","token_env":"T"},"contracts":{
+	"morpho_blue":{"address":"0x0000000000000000000000000000000000000001","source":"s"},
+	"multicall3":{"address":"0x0000000000000000000000000000000000000002","source":"s"},
+	"aave_v3_pool":{"address":"0x0000000000000000000000000000000000000003","source":"s"}}}`
+	if _, err := Parse([]byte(cfg)); err == nil || !strings.Contains(err.Error(), "Aave V3 needs all") {
+		t.Fatalf("half an Aave group must fail: %v", err)
+	}
+}
