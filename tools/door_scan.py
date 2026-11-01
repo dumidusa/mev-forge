@@ -89,6 +89,11 @@ OWN_FUNDS = {
     "0xff4494cb68401397847e45d9cf6cb31930677fa2eed0d838e35267e1d7bcec06",  # RemoveLiquidity(address,uint256[],uint256[],uint256,uint256) Curve
     "0x5ad056f2e28a8cec232015406b843668c1e36cda598127ec3b8c59b8c72773a0",  # RemoveLiquidityOne(address,uint256,uint256,uint256) Curve
     "0x6f48129db1f37ccb9cc5dd7e119cb32750cabdf75b48375d730d26ce3659bbe1",  # RemoveLiquidityOne(address,int128,uint256,uint256,uint256) Curve
+    # deposits: the receipt token (aToken / vault share / LP token) minted back looks like a gain at DefiLlama prices
+    "0x2b627736bca15cd5381dcf80b0bf11fd197d01a037c52b927a881a10fb73ba61",  # Supply(address,address,address,uint256,uint16) Aave V3
+    "0x458f5fa412d0f69b08dd84872b0215675cc67bc1d5b6fd93300a1c3878b86196",  # Mint(address,address,uint256,uint256,uint256) aToken
+    "0xdcbc1c05240f31ff3ad067ef1ee35ce4997762752e3a095284754544f4c709d7",  # Deposit(address,address,uint256,uint256) ERC-4626
+    "0x4c209b5fc8ad50758f13e2e1088ba56a560dff690a1c6fef26394f4c03821c4f",  # Mint(address,uint256,uint256) Uniswap V2 add liquidity
 }
 ZERO = "0x" + "0" * 40
 # a MINT of these = issuance / bridge-in (Circle, Coinbase), never a reward (run 1: "mint:USDC" = $332k in 30 min)

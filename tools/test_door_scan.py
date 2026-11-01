@@ -44,7 +44,9 @@ def test_topics_keccak():
                 "ERC20BridgeFinalized(address,address,address,address,uint256,bytes)", "ETHBridgeFinalized(address,address,uint256,bytes)",
                 "MintAndWithdraw(address,uint256,address)", "MintAndWithdraw(address,uint256,address,uint256)", "PoolBalanceChanged(bytes32,address,address[],int256[],uint256[])",
                 "Withdrawn(address,uint256)", "Unstaked(address,uint256)", "RemoveLiquidity(address,uint256[],uint256[],uint256,uint256)",
-                "RemoveLiquidityOne(address,uint256,uint256,uint256)", "RemoveLiquidityOne(address,int128,uint256,uint256,uint256)"):
+                "RemoveLiquidityOne(address,uint256,uint256,uint256)", "RemoveLiquidityOne(address,int128,uint256,uint256,uint256)",
+                "Supply(address,address,address,uint256,uint16)", "Mint(address,address,uint256,uint256,uint256)",
+                "Deposit(address,address,uint256,uint256)", "Mint(address,uint256,uint256)"):
         assert k(sig) in ds.OWN_FUNDS, sig
     for sig in ("RewardPaid(address,uint256)", "RewardPaid(address,address,uint256)", "Harvest(address,uint256)",
                 "Harvested(address,uint256)", "Claimed(address,uint256)", "Approval(address,address,uint256)",
