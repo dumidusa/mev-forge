@@ -35,10 +35,32 @@ False doors found and fixed on the way: V3 Burn + Collect · USDC mints · custo
 Basescan / 4byte, so each needs a hand check: verified source? who may call? does it need capital / a whitelist?
 Also open: one-off big payers with event `0xc5a41753` ($1–11k, 1 tx each) — maybe intent / bridge repayments.
 
+## Runs 2–3 + merge: weekday windows (same filters; borrows = own funds since this run)
+
+`mon-1026-1500/` (Mon Oct 26 14:30–15:00 UTC, calm, NY) · `thu-1029-2200/` (Thu Oct 29 21:30–22:00, crash) ·
+`python3 tools/door_scan.py --merge results/48-doors/*/`
+
+Fixed on the way: **Morpho Blue `Borrow`** showed as a door (a loan = debt, not profit) → Borrow events (Morpho,
+Aave V3, Compound V2 forks) now = own funds.
+
+| payer (Basescan) | windows (of 3) | ≈ $/day per window Mon / Sun / Thu (ESTIMATED) | txs | callers | read |
+|---|---|---|---|---|---|
+| [0xf101…13c0](https://basescan.org/address/0xf101d8e533b8bc7a28ab9a8656247619f39113c0) | **3** (⭐ in all 3) | $684 / $568 / $482 | 7/6/5 | 4/3/5 | **the one real repeat door candidate** — same event 0x74ceb617, median ~$2 |
+| [0x0f7a…9fd2](https://basescan.org/address/0x0f7a3a8f4da01637d1202bb5443fcf7f88f99fd2) | 3 | $2,622 / $2,362 / $1,653 | 115/85/71 | 25/21/20 | repeats, but 20+ callers = contested (or users) |
+| [0x78eb…40f6](https://basescan.org/address/0x78ebda137c73c6c8cd233052b220a739eb4540f6) · [0xdb8e…06bf](https://basescan.org/address/0xdb8e22661d68ca61a97907a89ab3db6d9b8806bf) | 3 | $6.4k / 7.2k / 36.8k · $2.0k / 0.4k / 2.2k | 6/4/3 · 4/2/3 | = txs | every tx a DIFFERENT caller → users claiming their own (not a door) |
+| 0x7796…, 0x4ad4…, 0x663d… (Sunday ⭐) | 1 | — | — | — | did not come back on the weekdays → noise / one-off |
+| [0xd552…a3db](https://basescan.org/address/0xd55273357eb916e62e7b23114312989dfee4a3db) · [0x52aa…e497](https://basescan.org/address/0x52aa899454998be5b000ad077a46bbe360f4e497) · [0x00fc…223e](https://basescan.org/address/0x00fc00edbe7c003b006f870068c548940000223e) | 1–2 | $0.2–3.5M (!) | 3–4 | 1–2 | medians $1–15k, 1 caller → most likely OTC / intent repayments or a loan type not filtered yet: check by hand, do not count |
+
+**Read:** after 3 windows only **one** door repeats with few callers: `0xf101…` ≈ **$500–700/day for all callers**
+(3–5 bots, OBSERVED amounts, ESTIMATED /day). If real and open to anyone: a 1-of-4 share ≈ $120–170/day GROSS ≈
+$3.5–5k/month (ASSUMED share, before gas + checks) → worth the hand check. The rest = users, contested, or one-offs.
+The scan's main job is done: most "free money" on Base is own funds, loans, wallets or known trades.
+
 ## Next
 
 | step | what | decides |
 |---|---|---|
-| hand check | open the 5 Basescan links: contract name, verified source, the function the bot calls | real door or not |
-| repeat | `make research-doors` on 2–3 more windows (a weekday, NY hours) | does each door repeat? |
+| ✅ repeat | Mon (calm) + Thu (crash) + Sun: one repeat door, `0xf101…` | done |
+| hand check `0xf101…` | Basescan: name, verified source, the function its 3–5 callers call, any whitelist / capital | real door or not |
+| hand check big one-offs | 0xd552 / 0x52aa / 0x00fc: what kind of payout | another filter or a real big door |
 | if a door repeats ≥ $500/month for us | card in docs/IDEAS.md, then a module (RULE 4: no capital, OFF by default, 1 week dry run) | build |

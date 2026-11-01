@@ -94,6 +94,10 @@ OWN_FUNDS = {
     "0x458f5fa412d0f69b08dd84872b0215675cc67bc1d5b6fd93300a1c3878b86196",  # Mint(address,address,uint256,uint256,uint256) aToken
     "0xdcbc1c05240f31ff3ad067ef1ee35ce4997762752e3a095284754544f4c709d7",  # Deposit(address,address,uint256,uint256) ERC-4626
     "0x4c209b5fc8ad50758f13e2e1088ba56a560dff690a1c6fef26394f4c03821c4f",  # Mint(address,uint256,uint256) Uniswap V2 add liquidity
+    # loans: borrowed tokens arrive with no outflow but are debt, not profit (weekday run: Morpho Blue "doors")
+    "0x570954540bed6b1304a87dfe815a5eda4a648f7097a16240dcd85c9b5fd42a43",  # Borrow(bytes32,address,address,address,uint256,uint256) Morpho
+    "0xb3d084820fb1a9decffb176436bd02558d15fac9b0ddfed8c465bc7359d7dce0",  # Borrow(address,address,address,uint256,uint8,uint256,uint16) Aave V3
+    "0x13ed6866d4e1ee6da46f845c46d7e54120883d75c5ea9a2dacc1c4ca8984ab80",  # Borrow(address,uint256,uint256,uint256) Compound V2 forks
 }
 ZERO = "0x" + "0" * 40
 # a MINT of these = issuance / bridge-in (Circle, Coinbase), never a reward (run 1: "mint:USDC" = $332k in 30 min)

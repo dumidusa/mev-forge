@@ -1,54 +1,55 @@
 DOOR SCAN · base blocks 53,369,562-53,370,461 (30 min, 2026-11-01 10:21 UTC) · OBSERVED unless marked
-txs where the caller gained > $0.01 (priced): 6,780 · GROSS by kind (per day ESTIMATED x48): own funds $354,929,765.88 (≈ $17,036,628,762/day) · wallet transfer $435,183.17 (≈ $20,888,792/day) · door? $40,199.34 (≈ $1,929,568/day) · DEX arb $8,285.18 (≈ $397,689/day) · 1-swap trade $7,133.41 (≈ $342,404/day) · trade (unknown DEX) $85.19 (≈ $4,089/day)
+txs where the caller gained > $0.01 (priced): 6,858 · GROSS by kind (per day ESTIMATED x48): own funds $355,016,158.18 (≈ $17,040,775,593/day) · wallet transfer $434,977.45 (≈ $20,878,918/day) · door? $40,222.81 (≈ $1,930,695/day) · DEX arb $8,449.94 (≈ $405,597/day) · 1-swap trade $8,218.83 (≈ $394,504/day) · trade (unknown DEX) $81.93 (≈ $3,933/day)
 ⚠ gains paid in native ETH are not seen · a ⭐ must be checked by hand: who may call, capital, how it pays
 
   kind         payer (name)                                 event                    txs callers     GROSS    ≈/day      NET top caller
-  door?        0x1a28c9bd3b9bea9597                         0xc5a41753                 1       1 $10,717.86 $514,457 $10,717.86 100 %  
-  door?        0x1609974c63db33aa5c                         0xc5a41753                 1       1 $10,189.54 $489,098 $10,189.54 100 %  
-  door?        0x77b556430b647a8d6e                         0xc5a41753                 1       1 $6,301.37 $302,466 $6,301.37 100 %  
-  DEX arb      0x8f10b468b06c6fd214                         0xa6fee243               185       4 $3,796.31 $182,223 $3,788.06  99 %  
-  1-swap trade 0x8f10b468b06c6fd214                         0xa6fee243               225      29 $3,049.30 $146,366 $3,042.84  99 %  
-  door?        0x7d6839415693801e94                         Transfer only              2       2 $3,037.57 $145,803 $3,037.51 100 %  
-  door?        0x00fc00edbe7c003b00                         0x6d1ab3c9                 2       2 $2,153.71 $103,378 $2,153.71  92 %  
-  DEX arb      0x02abb0c71c407b2bce                         Transfer only              1       1 $2,099.25 $100,764 $2,099.16 100 %  
+  door?        0x1a28c9bd3b9bea9597                         0xc5a41753                 1       1 $10,717.98 $514,463 $10,717.98 100 %  
+  door?        0x1609974c63db33aa5c                         0xc5a41753                 1       1 $10,189.65 $489,103 $10,189.65 100 %  
+  door?        0x77b556430b647a8d6e                         0xc5a41753                 1       1 $6,301.44 $302,469 $6,301.44 100 %  
+  DEX arb      0x8f10b468b06c6fd214                         0xa6fee243               185       4 $3,795.55 $182,186 $3,787.29  99 %  
+  1-swap trade 0x8f10b468b06c6fd214                         0xa6fee243               228      30 $3,069.06 $147,315 $3,062.55  98 %  
+  door?        0x7d6839415693801e94                         Transfer only              2       2 $3,037.22 $145,787 $3,037.16 100 %  
+  door?        0x00fc00edbe7c003b00                         0x6d1ab3c9                 2       2 $2,153.74 $103,379 $2,153.73  92 %  
+  DEX arb      0x02abb0c71c407b2bce                         Transfer only              1       1 $2,100.93 $100,845 $2,100.85 100 %  
   door?        0x61256af07866174f49                         Transfer only              1       1 $1,668.04 $ 80,066 $1,668.03 100 %  
-  door?        0x2d6e3ebb03c39fe685                         0xc5a41753                 1       1 $1,292.84 $ 62,057 $1,292.84 100 %  
-  door?        0xcb1787261b7afef581                         0xc5a41753                 1       1 $  999.74 $ 47,988 $ 999.74 100 %  
-  door?        0x0f8dbbd0838eecf6b1                         Transfer only             49       9 $  818.05 $ 39,266 $ 817.92  29 %  
-  DEX arb      0x6ce8761b99fc0454cd                         Transfer only              1       1 $  769.35 $ 36,929 $ 769.30 100 %  
-  1-swap trade 0x498581ff718922c3f8                         0x40e9cecb                58      40 $  508.47 $ 24,407 $ 507.69  26 %  
-  door?        0x63be8aa75d74f82784                         0xc5a41753                 1       1 $  415.76 $ 19,957 $ 415.76 100 %  
-  door?        mint:0x3f5bf3edac59d                         Transfer only             20      16 $  387.68 $ 18,608 $ 387.51  66 %  users? (own claims)
-  DEX arb      0x7d6839415693801e94                         Transfer only             29       8 $  362.28 $ 17,390 $ 361.30  83 %  
-  door?        0x70e3ae570d864b45b7                         0xc5a41753                 1       1 $  320.34 $ 15,376 $ 320.34 100 %  
-  1-swap trade 0x6249af7ca9887b98cf                         0xc42079f9                 4       2 $  304.99 $ 14,640 $ 302.50 100 %  
-  door?        0x8e9cdc4fd89ff89a24                         0xe346f5c9                 1       1 $  285.82 $ 13,719 $ 285.82 100 %  
+  door?        0x2d6e3ebb03c39fe685                         0xc5a41753                 1       1 $1,292.86 $ 62,057 $1,292.86 100 %  
+  door?        0xcb1787261b7afef581                         0xc5a41753                 1       1 $  999.75 $ 47,988 $ 999.75 100 %  
+  door?        0x0f8dbbd0838eecf6b1                         Transfer only             49       9 $  818.06 $ 39,267 $ 817.93  29 %  
+  DEX arb      0x6ce8761b99fc0454cd                         Transfer only              1       1 $  769.97 $ 36,958 $ 769.92 100 %  
+  1-swap trade 0xbb5507daae822ba89c                         0xc42079f9                64      18 $  670.35 $ 32,177 $ 669.10  71 %  
+  DEX arb      0x7d6839415693801e94                         Transfer only             32       9 $  460.53 $ 22,105 $ 459.52  65 %  
+  door?        0x63be8aa75d74f82784                         0xc5a41753                 1       1 $  415.77 $ 19,957 $ 415.77 100 %  
+  door?        mint:0x3f5bf3edac59d                         Transfer only             20      16 $  387.68 $ 18,608 $ 387.50  66 %  users? (own claims)
+  1-swap trade 0x498581ff718922c3f8                         0x40e9cecb                56      39 $  377.88 $ 18,138 $ 377.12  35 %  
+  door?        0x70e3ae570d864b45b7                         0xc5a41753                 1       1 $  320.34 $ 15,377 $ 320.34 100 %  
+  1-swap trade 0x6249af7ca9887b98cf                         0xc42079f9                 4       2 $  305.00 $ 14,640 $ 302.51 100 %  
+  1-swap trade 0xec3c3755b9ded4a296                         0xc42079f9                30       8 $  288.47 $ 13,847 $ 288.13  35 %  
+  door?        0x8e9cdc4fd89ff89a24                         0xe346f5c9                 1       1 $  285.83 $ 13,720 $ 285.82 100 %  
   1-swap trade 0x6a8a450e2b4674c662                         0x03b031f5                11       1 $  278.54 $ 13,370 $ 278.13 100 %  
-  1-swap trade 0xb2cc224c1c9fee385f                         0xc42079f9                26      13 $  268.23 $ 12,875 $ 268.01  98 %  
-  1-swap trade 0x7d6839415693801e94                         Transfer only             26      12 $  232.97 $ 11,183 $ 232.52  92 %  
-  DEX arb      0x498581ff718922c3f8                         0x40e9cecb                63      42 $  225.76 $ 10,836 $ 216.61  54 %  
-  1-swap trade 0x2df380544b88adb3ad                         0xc42079f9               413      44 $  222.56 $ 10,683 $ 216.31   8 %  
-  1-swap trade 0xbe4c36b9542610df83                         0xc42079f9                48      25 $  215.09 $ 10,324 $ 213.96  51 %  
+  1-swap trade 0x7d6839415693801e94                         Transfer only             30      15 $  271.51 $ 13,033 $ 271.04  79 %  
+  1-swap trade 0xb2cc224c1c9fee385f                         0xc42079f9                19      13 $  264.55 $ 12,699 $ 264.32  99 %  
+  DEX arb      0x498581ff718922c3f8                         0x40e9cecb                60      39 $  217.44 $ 10,437 $ 208.23  56 %  
+  1-swap trade 0x2df380544b88adb3ad                         0xc42079f9               400      44 $  216.98 $ 10,415 $ 210.73   7 %  
+  1-swap trade 0xbe4c36b9542610df83                         0xc42079f9                48      25 $  215.13 $ 10,326 $ 214.00  51 %  
+  1-swap trade 0x67d03631fe51b741c0                         0x77243948               122      21 $  211.09 $ 10,133 $ 207.15  71 %  
   door?        0x3c5f3d9a2b407af004                         0xc5a41753                 1       1 $  209.59 $ 10,060 $ 209.59 100 %  
-  door?        0x841586c455c020d798                         0xf163e724                 1       1 $  201.54 $  9,674 $ 201.53 100 %  
-  door?        0x52aa899454998be5b0                         0x4d93b232                 1       1 $  199.99 $  9,599 $ 199.99 100 %  
-  DEX arb      0xb94b22332abf5f8987                         0x19b47279                 5       5 $  198.39 $  9,523 $ 198.21 100 %  users? (own claims)
-  1-swap trade 0x67d03631fe51b741c0                         0x77243948               121      21 $  197.61 $  9,485 $ 193.34  54 %  
-  DEX arb      0x6a8a450e2b4674c662                         0x03b031f5                10       1 $  173.78 $  8,341 $ 173.33 100 %  
-  1-swap trade 0x0729e2a4716d9f7dd1                         0xafbab204                 3       2 $  155.63 $  7,470 $ 155.60  96 %  
-  1-swap trade 0x0ab02e160f0df68dc0                         0xc42079f9               212      31 $  151.29 $  7,262 $ 149.27  30 %  
+  door?        0x841586c455c020d798                         0xf163e724                 1       1 $  201.54 $  9,674 $ 201.54 100 %  
+  door?        0x52aa899454998be5b0                         0x4d93b232                 1       1 $  199.99 $  9,600 $ 199.99 100 %  
+  DEX arb      0xb94b22332abf5f8987                         0x19b47279                 4       4 $  198.33 $  9,520 $ 198.17 100 %  users? (own claims)
+  DEX arb      0x6a8a450e2b4674c662                         0x03b031f5                10       1 $  173.77 $  8,341 $ 173.32 100 %  
+  1-swap trade 0x0729e2a4716d9f7dd1                         0xafbab204                 3       2 $  155.63 $  7,470 $ 155.61  96 %  
+  1-swap trade 0x0ab02e160f0df68dc0                         0xc42079f9               212      31 $  151.41 $  7,268 $ 149.39  30 %  
 ⭐door?        0x78ebda137c73c6c8cd                         Transfer only              4       4 $  150.35 $  7,217 $ 150.34  48 %  
-  DEX arb      0xd56da2b74ba826f190                         0xc42079f9                 1       1 $  146.67 $  7,040 $ 145.84 100 %  
-  1-swap trade 0x3300bff3ce45825c84                         0x87e28472                 7       1 $  145.19 $  6,969 $ 144.93 100 %  
-  DEX arb      0x663dc15d3c1ac63ff1                         0xdde2f371                 2       1 $  137.79 $  6,614 $ 137.72 100 %  
-  door?        0xa09ee0585d114bcb7b                         0xc5a41753                 1       1 $  133.64 $  6,415 $ 133.64 100 %  
-  1-swap trade 0x2836e062a3fe75943a                         0xc42079f9                69      15 $  127.67 $  6,128 $ 126.75  57 %  
+  DEX arb      0xd0b53d9277642d899d                         0xc42079f9                 2       2 $  146.86 $  7,049 $ 146.00 100 %  
+  1-swap trade 0x3300bff3ce45825c84                         0x87e28472                 7       1 $  145.18 $  6,969 $ 144.92 100 %  
+  DEX arb      0x663dc15d3c1ac63ff1                         0xdde2f371                 2       1 $  137.82 $  6,616 $ 137.75 100 %  
 
-⭐ door candidates: 7 · GROSS $205.42 ≈ $9,860/day all callers (ESTIMATED)
+⭐ door candidates: 8 · GROSS $205.82 ≈ $9,879/day all callers (ESTIMATED)
   ⭐ https://basescan.org/address/0x78ebda137c73c6c8cd233052b220a739eb4540f6                          Transfer only          4 txs · 4 callers · ≈ $7,217/day · median $36.69 · top caller 48 % · call 0x6e9250ed.0xf8125cb5
-  ⭐ https://basescan.org/address/0x7796fc53b75960a9762ba267c19f5da9868b7853                          0x121cb44e             13 txs · 2 callers · ≈ $1,008/day · median $1.70 · top caller 73 % · call 0xbc1d9760.0xd984396a
+  ⭐ https://basescan.org/address/0x7796fc53b75960a9762ba267c19f5da9868b7853                          0x121cb44e             13 txs · 2 callers · ≈ $1,005/day · median $1.70 · top caller 73 % · call 0xbc1d9760.0xd984396a
   ⭐ https://basescan.org/address/0x4ad4efa871b9a9d943cd69fd779c4d0230eb021f                          0x2d491e87             13 txs · 1 callers · ≈ $592/day · median $0.86 · top caller 100 % · call 0x670059ff.0xac9650d8
   ⭐ https://basescan.org/address/0xf101d8e533b8bc7a28ab9a8656247619f39113c0                          0x74ceb617             6 txs · 3 callers · ≈ $568/day · median $1.97 · top caller 33 % · call 0x24746d31.0x6171d1c9
   ⭐ https://basescan.org/address/0x663dc15d3c1ac63ff12e45ab68fea3f0a883c251                          0xdde2f371             3 txs · 3 callers · ≈ $419/day · median $2.91 · top caller 39 % · call 0x286cc644.0xec6e7ad3
   ⭐ https://basescan.org/address/0x7f84b6cd975db619e3f872e3f8734960353c7a09                          0xf196aa03             3 txs · 1 callers · ≈ $51/day · median $0.28 · top caller 100 % · call 0x31505c61.0x62e89cdc
-  ⭐ https://basescan.org/address/0xad4c87feedad39597281b898f0ae8ee2e3ab4781                          0xcad09799             6 txs · 5 callers · ≈ $5/day · median $0.01 · top caller 50 % · call 0xba7bc686.0x00041455
+  ⭐ https://basescan.org/address/0x3dbe077e7986657e95e1cc50089f17a5a4af0aae                          Transfer only          8 txs · 5 callers · ≈ $25/day · median $0.05 · top caller 45 % · call 0x4d4c7698.0x00000000
+  ⭐ https://basescan.org/address/0x25a4d8202b33e19219188bb53a2df3a6f71a358e                          Transfer only          3 txs · 2 callers · ≈ $3/day · median $0.02 · top caller 58 % · call 0x4d4c7698.0x00000000

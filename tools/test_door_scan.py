@@ -46,7 +46,9 @@ def test_topics_keccak():
                 "Withdrawn(address,uint256)", "Unstaked(address,uint256)", "RemoveLiquidity(address,uint256[],uint256[],uint256,uint256)",
                 "RemoveLiquidityOne(address,uint256,uint256,uint256)", "RemoveLiquidityOne(address,int128,uint256,uint256,uint256)",
                 "Supply(address,address,address,uint256,uint16)", "Mint(address,address,uint256,uint256,uint256)",
-                "Deposit(address,address,uint256,uint256)", "Mint(address,uint256,uint256)"):
+                "Deposit(address,address,uint256,uint256)", "Mint(address,uint256,uint256)",
+                "Borrow(bytes32,address,address,address,uint256,uint256)",
+                "Borrow(address,address,address,uint256,uint8,uint256,uint16)", "Borrow(address,uint256,uint256,uint256)"):
         assert k(sig) in ds.OWN_FUNDS, sig
     for sig in ("RewardPaid(address,uint256)", "RewardPaid(address,address,uint256)", "Harvest(address,uint256)",
                 "Harvested(address,uint256)", "Claimed(address,uint256)", "Approval(address,address,uint256)",
