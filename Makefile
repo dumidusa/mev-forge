@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending
 
 test:
 	go test ./... -count=1
@@ -89,6 +89,10 @@ research-doors:
 # idea A (W2.5 proof): new Morpho markets on Base vs old ones (public getLogs, no keys)
 research-newmarkets:
 	./tools/research_all.sh newmarkets
+
+# idea C: Stage 1 for lending protocols / chains not covered yet (Liquity v2 forks, Silo v2, Dolomite, new chains)
+research-lending:
+	./tools/research_all.sh lending
 
 # W6.1: which in-time races of the newest detect run were PUBLIC (winnable) vs SVR (never ours)
 research-races:

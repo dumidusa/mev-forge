@@ -140,6 +140,23 @@ class TestDecode(unittest.TestCase):
                                                        "transaction_hash": "0x1", "topic1": t(0xB0), "topic2": t(0x77)},
                                                       data=ret(1, 2, 3))))
 
+    def test_liquity2_topic_and_decode(self):
+        try:
+            from Crypto.Hash import keccak
+        except ImportError:
+            self.skipTest("pycryptodome not installed")
+        k = lambda sig: "0x" + keccak.new(digest_bits=256, data=sig.encode()).hexdigest()
+        self.assertEqual(s1.T_LIQUITY2, k("Liquidation(" + ",".join(["uint256"] * 10) + ")"))
+        self.assertEqual(s1.SEL["activePool"], k("activePool()")[:10])
+        self.assertEqual(s1.SEL["collToken"], k("collToken()")[:10])
+        self.assertEqual(s1.TOPICS[s1.T_LIQUITY2], "liquity2")
+        vals = [5000 * E18, 0, 375 * E18 // 10000, 5 * E18 // 100, 995 * E18 // 100, 0, 0, 1, 1, 2000 * E18]
+        lg = dict(block_number="0x10", log_index="0x1", transaction_hash="0xT", address=A(0x77), topic0=s1.T_LIQUITY2,
+                  data="0x" + "".join(word(v) for v in vals))
+        e = s1.decode("liquity2", lg)
+        self.assertEqual((e["eth_gas"], e["coll_gas"], e["price"], e["repaid"]), (vals[2], vals[3], vals[9], 0))
+        self.assertIsNone(s1.decode("liquity2", dict(lg, data="0x" + word(1))))
+
     def test_malformed_is_skipped(self):
         self.assertIsNone(s1.decode("aave", {"address": A(1), "block_number": 1, "log_index": 0,
                                              "transaction_hash": "0x1", "data": "0x"}))
@@ -317,6 +334,21 @@ class TestValuation(unittest.TestCase):
         self.assertEqual((e["pair"], e["tok_c"]), ("WETH/USDC", WETH))
         self.assertAlmostEqual(e["px_c"], 3000.0, places=6)
         self.assertAlmostEqual(e["px_d"], 1.0, places=6)
+
+    def test_liquity2_gas_compensation_hand_computed(self):
+        # one 10-WETH trove at $2,000 (branch oracle): 0.0375 WETH x $3,000 (FakeUSD eth; no ref -> eth) = $112.50
+        # + 0.5 % x 10 = 0.05 WETH x $2,000 = $100 -> GROSS for the liquidator $212.50, nothing repaid
+        TM, AP = A(0x71), A(0x72)
+        self.rpc.on(TM, s1.SEL["activePool"], ret(int(AP, 16)))
+        self.rpc.on(AP, s1.SEL["collToken"], ret(int(WETH, 16)))
+        e = self.v.value(ev(protocol="liquity2", venue=TM, eth_gas=375 * E18 // 10000, coll_gas=5 * E18 // 100,
+                            coll_sp=995 * E18 // 100, debt_offset=15000 * E18, price=2000 * E18, repaid=0, seized=5 * E18 // 100))
+        self.assertAlmostEqual(e["bonus_usd"], 212.5, places=6)
+        self.assertAlmostEqual(e["repaid_usd"], 0.0)
+        self.assertEqual((e["pair"], e["tok_c"], e["tok_d"]), ("WETH/gas-comp", WETH, WETH))
+        self.assertAlmostEqual(e["px_c"], 2000.0, places=6)
+        self.assertAlmostEqual(e["sp_bonus_usd"], 9.95 * 2000 - 15000, places=6)   # the SP's $4,900, not ours
+        self.assertAlmostEqual(s1.liquity2_usd(375 * E18 // 10000, 5 * E18 // 100, 2000 * E18, 18, 3000.0), 212.5)
 
     def test_suspicious_and_missing_prices_are_excluded(self):
         pool = self.aave_setup()

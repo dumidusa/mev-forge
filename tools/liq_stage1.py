@@ -64,10 +64,16 @@ T_FLUID = "0x80fd9cc6b1821f4a510e45ffce6852ea3404807b5d3d833ffa85664408afcb66"  
 T_SILO = "0x3a84f64446e8eada995aa9da2ddbfcd9b5d5d650503b19f024096d04c05ef2a9"    # LiquidationCall(a idx,a idx,a idx,u,u,bool)
 #   Dolomite dolomite-margin contracts/protocol/lib/Events.sol (4 x BalanceUpdate = ((bool,uint256),(bool,uint128)))
 T_DOLOMITE = "0x1b9e65b359b871d74b1af1fc8b13b11635bfb097c4631b091eb762fda7e67dc7"  # LogLiquidate(a idx,u,a idx,u,u,u,BU,BU,BU,BU)
-# Not covered (honest): Fluid smart vaults T2-T4 (collateral = DEX shares, no exact simple price) ·
-# Liquity v2 forks (the bonus goes to the Stability Pool; a liquidator only gets the gas compensation)
+#   Liquity v2 (BOLD) + forks (Felix, Nerite, ...) liquity/bold contracts/src/Interfaces/ITroveEvents.sol, emitted by
+#   each branch's TroveManager. The bonus goes to the Stability Pool; the LIQUIDATOR gets only the gas compensation
+#   (TroveManager._sendGasCompensation: ETH_GAS_COMPENSATION 0.0375 WETH per trove + min(0.5 % coll, 2 coll)) = a
+#   bounty with no repay and no collateral sale (idea C, 2026-11-01). Fields used: [2] ETHGasCompensation (the 3rd
+#   field is named _boldGasCompensation but TroveManager emits totals.ETHGasCompensation), [3] collGasCompensation,
+#   [9] price (the branch oracle, BOLD 18-dec per coll)
+T_LIQUITY2 = "0x7243af9a1cff94d3429b2ee00b78c1c10589259f20dc167cb67704f38f9e824e"  # Liquidation(10 x uint256)
+# Not covered (honest): Fluid smart vaults T2-T4 (collateral = DEX shares, no exact simple price)
 TOPICS = {T_AAVE: "aave", T_COMPV2: "compv2", T_MORPHO: "morpho", T_BUY: "comet", T_EULER: "euler",
-          T_FLUID: "fluid", T_SILO: "silo", T_DOLOMITE: "dolomite"}
+          T_FLUID: "fluid", T_SILO: "silo", T_DOLOMITE: "dolomite", T_LIQUITY2: "liquity2"}
 USD_UNIT = "0x0000000000000000000000000000000000000348"   # Euler unit of account "USD" (ISO 4217 code 840)
 NATIVE_EEE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"   # Fluid native coin placeholder
 
@@ -78,6 +84,7 @@ SEL = {
     "protocolSeizeShareMantissa": "0x6752e702", "underlying": "0x6f307dc3", "getPrice": "0x41976e09",
     "baseTokenPriceFeed": "0xe7dad6bd", "getAssetInfoByAddress": "0x3b3bec2e", "baseScale": "0x44c1e5eb",
     "baseToken": "0xc55dae63", "idToMarketParams": "0x2c3c9157", "price": "0xa035b1fe",
+    "activePool": "0x7f7dde4a", "collToken": "0x31b8c946",
     "unitOfAccount": "0x3e833364", "asset": "0x38d52e0f", "getQuote": "0xae68676c",
     "convertToAssets": "0x07a2d13a", "constantsView": "0xb7791bf2", "getExchangeRateLiquidate": "0xf3190c89",
     # Silo v2 (ISilo.config, ISiloConfig.getSilos / getConfig, ISiloOracle.quote / quoteToken)
@@ -226,6 +233,8 @@ def collect(hs, start, end, protocols=None):
             continue
         ts, bf = blocks.get(e["block"], (0, 0))
         eff = m.ih(tx.get("effective_gas_price") or 0)
+        if not e.get("bot"):
+            e["bot"] = (tx.get("to") or tx.get("from") or "").lower()   # liquity2: no liquidator field -> the called contract
         e.update(ts=ts, eoa=(tx.get("from") or "").lower(), to=(tx.get("to") or "").lower(),
                  txi=m.ih(tx.get("transaction_index") or 0),
                  gas_wei=m.ih(tx.get("gas_used") or 0) * eff + m.ih(tx.get("l1_fee") or 0),
@@ -290,6 +299,14 @@ def decode(kind, lg):
             return None
         return dict(base, bot=_topic_addr(t1), borrower=_topic_addr(t2), held_market=w[2], owed_market=w[3],
                     seized=w[5], repaid=w[9])
+    if kind == "liquity2":
+        # Liquidation(debtOffsetBySP, debtRedistributed, ETHGasComp, collGasComp, collSentToSP, collRedistributed,
+        #             collSurplus, L_coll, L_boldDebt, price); nothing indexed; emitter = TroveManager; no liquidator
+        #             field -> the tx sender (filled in collect)
+        if len(w) < 10:
+            return None
+        return dict(base, bot="", borrower="", eth_gas=w[2], coll_gas=w[3], coll_sp=w[4], debt_offset=w[0],
+                    price=w[9], repaid=0, seized=w[3])
     if kind == "fluid":
         # LogLiquidate(liquidator, colAmt, debtAmt, to); nothing indexed; emitter = vault
         if len(w) < 4:
@@ -604,7 +621,35 @@ def _dolomite(self, e):
     e["price_src"] = "dolomite getMarketPrice@block"
 
 
-Valuer._silo, Valuer._dolomite = _silo, _dolomite
+def liquity2_usd(eth_gas, coll_gas, price, coll_dec, native_px):
+    """the liquidator's GROSS of one Liquidation event: gas-comp native (wei) x native price + coll gas-comp x the
+    branch oracle price (BOLD with 18 decimals per whole coll unit)"""
+    return eth_gas / 1e18 * native_px + coll_gas / 10 ** coll_dec * price / 1e18
+
+
+def _liquity2(self, e):
+    ap = self.addr(e["venue"], SEL["activePool"])
+    tok_c = self.addr(ap, SEL["collToken"]) if ap else None
+    if not tok_c:
+        e["price_src"] = "liquity2 activePool / collToken missing"
+        return
+    sym_c, dec_c = self.token(tok_c)
+    ref = getattr(self.usd, "ref", None)
+    nat = ref(self.chain, "native", e["ts"], m.CHAINS[self.chain][2]) if ref else None
+    nat = nat if nat else self.usd.eth(e["ts"])      # gas comp = the chain's wrapped native (BOLD: WETH; forks ASSUMED)
+    if None in (dec_c, nat):
+        e["price_src"] = "liquity2 decimals / native price missing"
+        return
+    px_c = e["price"] / 1e18
+    e["pair"] = f"{sym_c}/gas-comp"
+    e["seized_usd"] = liquity2_usd(e["eth_gas"], e["coll_gas"], e["price"], dec_c, nat)
+    e["repaid_usd"] = 0.0                              # nothing repaid by the liquidator (the Stability Pool offsets)
+    e.update(tok_c=tok_c, tok_d=tok_c, px_c=px_c, px_d=px_c)  # both sides = the collateral: DefiLlama-checked once
+    e["sp_bonus_usd"] = e["coll_sp"] / 10 ** dec_c * px_c - e["debt_offset"] / 1e18   # NOT ours: the SP depositors'
+    e["price_src"] = "liquity2 gas compensation (branch oracle price + native)"
+
+
+Valuer._silo, Valuer._dolomite, Valuer._liquity2 = _silo, _dolomite, _liquity2
 
 
 class UsdPrices:
@@ -921,7 +966,7 @@ def main():
     ap.add_argument("--days", type=int, default=90)
     ap.add_argument("--start", help="YYYY-MM-DD (overrides --days)")
     ap.add_argument("--end", help="YYYY-MM-DD (default: now)")
-    ap.add_argument("--protocols", default="", help="limit to: aave,compv2,comet,morpho,euler,fluid,silo,dolomite")
+    ap.add_argument("--protocols", default="", help="limit to: aave,compv2,comet,morpho,euler,fluid,silo,dolomite,liquity2")
     ap.add_argument("--big-usd", type=float, default=1000)
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--rps", type=float, default=15, help="RPC requests/second per chain")

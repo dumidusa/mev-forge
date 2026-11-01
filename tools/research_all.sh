@@ -24,6 +24,7 @@
 #   make research-doors    I12: which contracts pay their CALLER (keeper bounties, fee auctions, unknown liquidations), no keys
 #                          (DOOR_BLOCKS=900 = 30 min on Base · DOOR_CHAIN=...)
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
+#   make research-lending  idea C: Stage 1 for Liquity v2 forks + Silo v2 + Dolomite + new chains (90 d, ENVIO + ALCHEMY)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
 #   make research-triggers R21 interest-driven liquidations + R13 hard-exit collateral + R22 bot teardown + gaps
@@ -227,6 +228,23 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "lending" ]; then
+  # idea C: lending protocols / chains Stage 1 did not cover yet (I2 + I5 + Liquity v2 forks), 90 days, verified prices
+  LD="results/04-stage1-lending/idea_c"
+  run "idea C: Liquity v2 + forks (gas-comp bounty), 90 days" "$PY" tools/liq_stage1.py \
+    --chains "${LQ_CHAINS:-ethereum,arbitrum,base,optimism,hyperevm,sonic,avalanche,berachain}" --protocols liquity2 --days 90 --out-dir "$LD/liquity2"
+  run "idea C: Silo v2 + Dolomite, 90 days" "$PY" tools/liq_stage1.py \
+    --chains "${SD_CHAINS:-ethereum,arbitrum,sonic,avalanche,berachain,mantle,base,polygon}" --protocols silo,dolomite --days 90 --out-dir "$LD/silo_dolomite"
+  run "idea C: chain probe (Linea, Sei, Mantle, Fraxtal, Metis, Mode)" "$PY" tools/chain_probe.py --chains linea,sei,mantle,fraxtal,metis,mode
+  NEW="$(cat results/25-strategies/chains_ok.txt 2>/dev/null)"
+  if [ -z "$NEW" ]; then skip "idea C: Stage 1 on new chains" "no chain passed the probe (see results/25-strategies/chain_probe.txt)"
+  else run "idea C: Stage 1 on new chains ($NEW, all protocols, 90 days)" "$PY" tools/liq_stage1.py --chains "$NEW" --days 90 --out-dir "$LD/new_chains"
+  fi
+  say ""
+  say "Reports:  $LD/liquity2/ · $LD/silo_dolomite/ · $LD/new_chains/ (each: report.txt per chain) · results/25-strategies/chain_probe.txt"
   ok=0
 fi
 

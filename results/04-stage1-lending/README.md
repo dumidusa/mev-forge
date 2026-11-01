@@ -34,7 +34,7 @@ Build order:  1. Base (Morpho + Aave)   2. HyperEVM (same protocols → same bot
 **TRUST**
 - ✅ Mock tokens / broken oracles are EXCLUDED and listed in each report.
 - ⚠️ "est. you" = average of bots #2–#10 (ESTIMATED). Bonus is GROSS (before gas, swap cost, builder fees).
-- Not covered: Fluid smart vaults (T2–T4), Silo, Dolomite, Liquity-style.
+- Not covered: Fluid smart vaults (T2–T4). Silo v2 + Dolomite + **Liquity v2 forks** (gas-comp bounty: 0.0375 WETH + 0.5 % coll per trove, EXACT from liquity/bold source) are decoded since 2026-10-22 / 2026-11-01 → `make research-lending` (idea C) writes `idea_c/`.
 
 ## FOLDERS
 | Folder | Chains · protocols |
