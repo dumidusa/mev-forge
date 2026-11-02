@@ -57,13 +57,14 @@ func TestRedact(t *testing.T) {
 	}
 }
 
-// Chain #2: HyperEVM loads with Morpho only, no validity / Flashblocks; Base keeps the defaults (features absent).
+// Chain #2: HyperEVM loads with Morpho + its Aave V3 fork, no validity / Flashblocks; Base keeps the defaults (features absent).
 func TestHyperEVMConfig(t *testing.T) {
 	h, err := Load("../../config/hyperevm.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.ChainID != 999 || h.Validity() || h.Flashblocks() || h.HasAave() || len(h.Notes) == 0 {
+	// 2026-11-02: the Aave V3 fork seen in the winning HyperEVM liquidations (pool, provider, oracle) is in the config
+	if h.ChainID != 999 || h.Validity() || h.Flashblocks() || !h.HasAave() || len(h.Notes) == 0 {
 		t.Fatalf("hyperevm: id %d validity %v flashblocks %v aave %v notes %d", h.ChainID, h.Validity(), h.Flashblocks(), h.HasAave(), len(h.Notes))
 	}
 	if h.Addr("morpho_blue") != "0x68e37de8d93d3496ae143f2e900490f6280c57cd" {

@@ -19,8 +19,8 @@
     "block_time_ms 1000 VERIFIED by doctor 2026-11-02 (Mac): new heads p50 1004 ms p95 1051 ms, 20 blocks, 0 skipped (OBSERVED); big blocks not measured",
     "tx ordering inside a block (priority fee? arrival?) NOT verified from the official docs yet (CLAUDE.md §9: never assume) - read before any live tx",
     "no DEX quoter yet (HyperSwap V3 etc. not verified) -> NET / M1 sale quotes OFF; add univ3_quoter_v2 (a Uniswap V3 fork QuoterV2) after checking it on the explorer",
-    "no Aave fork addresses yet (HyperLend, HypurrFi: Aave V3 forks, not verified) -> Morpho only",
-    "PULL oracles MEASURED (svr_multi sprint 1, biggest txs): Aave forks 92 % of GROSS won by bots that push the Pyth price in their own tx, Morpho 7 %, 0 % SVR -> M1 here needs the I4 Pyth-push step (on-chain price is stale until someone pushes)"
+    "PULL oracles MEASURED (svr_multi sprint 1, biggest txs): Aave forks 92 % of GROSS won by bots that push the Pyth price in their own tx, Morpho 7 %, 0 % SVR -> M1 here needs the I4 Pyth-push step (on-chain price is stale until someone pushes)",
+    "Aave fork 0x00a8...1a8b: winners push RedStone (not Pyth) data in their tx: 3 winning liqs had NO Pyth PriceFeedUpdate log -> svr_multi PULL_SELF came from the RedStone calldata marker (to confirm: marker + adapter in the tx); M1 cannot win here until it can build a RedStone payload"
   ],
   "contracts": {
     "multicall3": {
@@ -38,6 +38,18 @@
     "usdc": {
       "address": "0xb88339CB7199b77E23DB6E890353E22632Ba630f",
       "source": "morpho-org/sdks addresses.ts HyperliquidMainnet.usdc (native USDC with permit v2)"
+    },
+    "aave_v3_pool": {
+      "address": "0x00a89d7a5a02160f20150ebea7a2b5e4879a1a8b",
+      "source": "OBSERVED 2026-11-02 (Mac, Alchemy): pool that emitted LiquidationCall in 3 winning PULL_SELF liqs (svr_multi sprint 1, e.g. tx 0xbfb8af8e94bd7c91...); Aave V3 fork, name not verified yet (provider.getMarketId); doctor: provider.getPool() must match"
+    },
+    "aave_v3_pool_addresses_provider": {
+      "address": "0x72c98246a98bfe64022a3190e7710e157497170c",
+      "source": "OBSERVED 2026-11-02 (Mac, Alchemy): pool that emitted LiquidationCall in 3 winning PULL_SELF liqs (svr_multi sprint 1, e.g. tx 0xbfb8af8e94bd7c91...); = pool.ADDRESSES_PROVIDER()"
+    },
+    "aave_v3_oracle": {
+      "address": "0xc9fb4fbe842d57eac1df3e641a281827493a630e",
+      "source": "OBSERVED 2026-11-02 (Mac, Alchemy): pool that emitted LiquidationCall in 3 winning PULL_SELF liqs (svr_multi sprint 1, e.g. tx 0xbfb8af8e94bd7c91...); = provider.getPriceOracle(); its sources are likely RedStone PULL adapters (payload in calldata), check getSourceOfAsset"
     }
   }
 }
