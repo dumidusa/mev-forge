@@ -83,9 +83,12 @@ def main():
     q = {"logs": [{"address": [ADAPTER], "topics": [[T_VALUE_UPDATE]]}],
          "field_selection": {"log": ["transaction_hash", "data", "block_number"], "transaction": ["hash", "from"]}}
     txs, senders, feeds = set(), collections.Counter(), collections.Counter()
+    last_by_sender = {}
     for bt in hs.all(q, head - a.blocks, head, "ValueUpdate logs"):
         for t in bt.get("transactions") or []:
-            senders[(t.get("from") or "").lower()] += 1
+            f = (t.get("from") or "").lower()
+            senders[f] += 1
+            last_by_sender[f] = t["hash"]
         for lg in bt.get("logs") or []:
             txs.add(lg["transaction_hash"].lower())
             d = (lg.get("data") or "0x")[2:]
@@ -109,7 +112,23 @@ def main():
             except Exception as e:
                 out.append(f"{label} ERR {str(e)[:60]}")
         print(f"  {name} source {src}: " + " · ".join(out))
-    # the decisive test: the winner's own RedStone data, pushed by a random address at the block before its tx
+    # the decisive test, v2: a regular pusher's tx, replayed UNCHANGED (same to, same calldata) from a random address
+    # at the block before it. The first replay (winner's payload into updateDataFeedsValues) failed even for the winner
+    # = a wrong call shape (multi-feed adapter, and the winner's CONTRACT made the call), not a whitelist proof.
+    for snd, h in list(last_by_sender.items())[:2]:
+        t = rpc.call("eth_getTransactionByHash", [h])
+        blk = hex(int(t["blockNumber"], 16) - 1)
+        print(f"\n  pusher {snd[:12]}… tx {h[:12]}…: to {t['to']} ({'= adapter' if t['to'].lower() == ADAPTER else 'NOT the adapter'}) · "
+              f"function {t['input'][:10]} · calldata {len(t['input']) // 2 - 1} bytes · RedStone marker "
+              f"{bytes.fromhex(t['input'][2:]).rfind(MARKER) >= 0}")
+        for who, frm in (("random address", RANDOM), ("the pusher itself", snd)):
+            try:
+                r = rpc.call("eth_call", [{"from": frm, "to": t["to"], "data": t["input"]}, blk])
+                print(f"    replay from {who:18s} at block-1 -> ✅ OK ({r[:20]})")
+            except Exception as e:
+                print(f"    replay from {who:18s} at block-1 -> ❌ REVERT {revert_reason(str(e))}")
+
+    # v1 (kept for the record): the winner's own RedStone data, pushed by a random address at the block before its tx
     t = rpc.call("eth_getTransactionByHash", [a.replay])
     cd = bytes.fromhex(t["input"][2:])
     pre, ts = payload_of(cd)
@@ -124,7 +143,8 @@ def main():
                 print(f"    push from {who:18s} at block-1 -> ✅ OK ({r[:20]})")
             except Exception as e:
                 print(f"    push from {who:18s} at block-1 -> ❌ REVERT {revert_reason(str(e))}")
-    print("READ: random address ✅ = anyone with RedStone data may push (open race) · random ❌ + winner ✅ = whitelist")
+    print("READ v2: pusher replay from a random address ✅ = anyone with RedStone data may push (open race) · "
+          "random ❌ + pusher ✅ = whitelist · both ❌ = the replay itself is off (state / time), not an answer")
     print("READ (logs): many senders + a payload-type revert = open race (anyone with RedStone data) · "
           "1-2 senders + an 'updater' revert = whitelist (idea 2 closed on HyperLend)")
 
