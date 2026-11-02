@@ -65,7 +65,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
 | I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |
-| O1 | more in-tx collateral exits (ERC-4626, unwrap, Pendle PT redeem/swap, Midas instant redeem) | 7 | 2 scored | after W6 start; reopens R23 gap markets (docs/OSS_SCAN.md) |
+| O1 | more in-tx collateral exits (ERC-4626, unwrap, Pendle PT redeem/swap, Midas instant redeem) | 7 | ✅ tested 2026-11-02 | ❌ Midas exit open (no greenlist, ~$15k capacity) but mBASIS liqs $45/54 d, 7 bots; PT gap = 1 event, leader 97 % (results/32-exit) |
 | O2 | CEX price ranks which waiting plans get a validity lane + early re-price | 8 | 3 research | step 1 `make research-cex` (Binance lead over Chainlink, results/37) → step 2 lane replay |
 | O3 | volatility regime flag (Binance CEX liquidation stream + Deribit DVOL) | 7 | 2 scored | DVOL part testable now (public history); forceOrder must be recorded forward |
 | O4 | market whitelist from curated MetaMorpho vaults | – | safety | cheap add-on next to the DefiLlama check |

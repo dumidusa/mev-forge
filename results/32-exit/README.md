@@ -26,3 +26,27 @@ Limit: on-chain quotes = Uniswap V3 only; Curve / Balancer / Pendle routes come 
 **Verdict:** the gaps are a **capital strategy** (seize → hold → redeem after the cooldown / PT maturity), not a
 no-capital module. RULE 4: capital → only if ≥ $2k/month for us; the steady part (without the one PT-reUSD event)
 ≈ $70k/30d all bots with leaders 50–100 % → park as **C1 "hold-and-redeem"** until M1 earns capital.
+
+## O1 re-check (2026-11-02): the two exits R23 did not test — Midas instant redeem + Pendle direct
+
+**Midas `redeemInstant` (mBASIS, Base)** — source `midas-apps/contracts` (RedemptionVault, ManageableVault,
+Greenlistable): the caller passes `onlyGreenlisted` only when the vault's `greenlistEnabled` is on. Live on Base
+(vault addresses from `config/constants/addresses.ts`, OBSERVED):
+
+| mBASIS RedemptionVaultWithSwapper `0xF804…9840` | value |
+|---|---|
+| greenlistEnabled | **false** → any caller (blacklist / sanctions still checked) |
+| instant fee · daily limit | 0.5 % · 100,000 mBASIS (10 used today) |
+| USDC in the vault | $0.04 → the swapper pulls mTBILL from a liquidity provider (allowance 14,708 mTBILL) and redeems it at the mTBILL vault ($151k USDC, 0 % fee) |
+| → in-tx exit capacity now | ≈ **$15k** at 0.5 % |
+| Morpho collateral in mBASIS | 20,480 mBASIS (≈ $21k) |
+| mBASIS liquidations on Base, 54 days (results/49) | **10 liqs, $45 GROSS, 7 winners** · mTBILL 1 liq $4 |
+
+**Pendle PT:** no PT collateral market was liquidated on Base in 54 days. The PT gaps are on Ethereum / HyperEVM;
+the big one (PT-reUSD/USDC $285k) was ONE event with a 97 % leader → CLAUDE.md §6 "no extra work if leader > 80 %",
+so a direct Pendle quoter (RouterStatic `swapExactPtForTokenStatic`, addresses in pendle-core-v2-public
+deployments) would not change the decision; not built.
+
+**Verdict O1: ❌ no extra work.** The Midas exit is real and open, but its market is ≈ $0 and already taken by 7 bots;
+the PT gap is one event with a 97 % leader; the rest needs capital (C1, parked). Re-check if a big Midas / PT market
+opens on a chain we run (R8 monthly).
