@@ -418,6 +418,17 @@ class TestSafetyChecks(unittest.TestCase):
         s1.verify([e], FakeRef(), "base", "ethereum")
         self.assertFalse(e["verified"])
 
+    def test_usd_oracle_read_as_eth_is_divided_back(self):
+        # Mantle Aave fork (2026-11-02 run): no BASE_CURRENCY_UNIT -> taken as ETH-based -> every price x $3000
+        # USDC "$3000", WETH "$9,000,000" -> divided by the native / ETH price -> $1 and $3000, verified
+        e = ev(bonus_usd=150.0, seized_usd=3150.0, repaid_usd=3000.0, price_src="aave v2 oracle@block (ETH-based)",
+               pair="WETH/USDC", tok_c=WETH, px_c=9_000_000.0, tok_d=USDC, px_d=3000.0)
+        s1.verify([e], FakeRef(), "base", "ethereum")
+        self.assertTrue(e["verified"], e["check"])
+        self.assertIn("divided back", e["check"])
+        self.assertAlmostEqual(e["bonus_usd"], 0.05)
+        self.assertAlmostEqual(e["px_d"], 1.0)
+
     def test_wrong_decimals_unit_is_converted(self):
         # an oracle in USD with 8 decimals read as 18 -> both prices 1e10 too small
         e = ev(bonus_usd=50e-10, seized_usd=1050e-10, repaid_usd=1000e-10, price_src="aave oracle@block",

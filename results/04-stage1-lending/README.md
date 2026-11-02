@@ -46,3 +46,22 @@ Build order:  1. Base (Morpho + Aave)   2. HyperEVM (same protocols → same bot
 | `euler_fluid_base_arbitrum_ethereum/` | Base, Arbitrum, Ethereum · Euler + Fluid only |
 | `celo/` | Celo · all protocols |
 | `_superseded/` | Ethereum, Optimism, Polygon before the Aave V2 fix (**Optimism numbers only here**) |
+
+## Idea C run (2026-11-02, Mac, `make research-lending`, 90 days 2026-08-04 → 11-02, verified prices, GROSS all bots)
+
+Log: `results/_runs/2026-11-02_1121_lending.log` (on the Mac). Reports in `idea_c/` there.
+
+| part | GROSS $/30 d | bots · leader | verdict |
+|---|---|---|---|
+| **Liquity v2 + forks** (ETH, ARB, Base, OP, HyperEVM, Sonic, Avalanche, Berachain) | **$44** (4 liqs: ETH 2, ARB 2; HyperEVM 0) | 1 · 100 % | ❌ liquidations almost never happen (redemptions + high collateral keep troves safe) |
+| **Dolomite** | $8.3k: Berachain $4.4k (WBERA/USDC.e, 98 % big, one month), ETH $2.2k, ARB $1.7k | leaders **99–100 %** | ❌ CLAUDE.md §6: no extra work if leader > 80 % |
+| **Silo v2** | $0.2k (Sonic 347 of 408 not priced: "silo quote missing") | 82–100 % | ❌ |
+| chain probe | Mantle, Fraxtal, Mode usable · Linea, Sei (no archive), Metis (no HyperSync) skipped | | |
+| Fraxtal · Mode (all protocols) | $0.19k · $0.002k | | ❌ |
+| **Mantle Aave fork** | **reported $2, but 7,155 liqs EXCLUDED**: every price x the ETH price of that day (USDC "$2,436", WMNT "$1,294", mETH "$6.6M") | ? | ⚠ **tool bug, fixed 2026-11-02** |
+
+**Mantle bug:** the fork's oracle has no `BASE_CURRENCY_UNIT` → Stage 1 took it as ETH-based and multiplied by the ETH
+price; it is a USD oracle. The DefiLlama cross-check rightly excluded it (a guard, not a loss), but hid real money.
+Rough correction: excluded "claimed" ≈ $33M ÷ ~2,450 ≈ **$13k / 90 d ≈ $4.5k / 30 d GROSS all bots** (ESTIMATED).
+Fix: `verify()` / `unit_factor()` also try **÷ native / ÷ ETH** (both sides must still match DefiLlama).
+⏳ re-run Mantle: `python3 tools/liq_stage1.py --chains mantle --days 90 --out-dir results/04-stage1-lending/idea_c/mantle_fixed`

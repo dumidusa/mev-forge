@@ -732,6 +732,9 @@ def unit_factor(usd, chain, sides, ts, native_id):
     eth = usd.eth(ts) if hasattr(usd, "eth") else None
     if eth and (not nat or abs(eth / nat - 1) > 0.01):
         cands.append((eth, "ETH"))
+    # the reverse: a USD oracle we took for ETH-based (Aave fork without BASE_CURRENCY_UNIT, e.g. Mantle 2026-11-02:
+    # every price x the ETH price of that day) -> divide back. Both sides must still match DefiLlama after it.
+    cands += [(1 / k, f"USD read as {label}-based, divided back") for k, label in list(cands) if k]
     cands += [(p, f"USD x 1e{round(math.log10(p))}") for p in UNIT_POWERS]
     for k, label in cands:
         if all(px and _check_side(usd, chain, tok, px, ts, native_id, k)[0] is None for _, tok, px in sides):
