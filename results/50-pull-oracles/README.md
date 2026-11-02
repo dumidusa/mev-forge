@@ -33,3 +33,10 @@ data → only if RedStone gives a key for free (liquidators / integrators). ⏳ 
 contact) for a liquidator API key and its price. If free → build: fetch 3 signed packages for HYPE / kHYPE / UBTC
 each 10 s, compute HyperLend health with the fresh price, dry-run "would push + liquidate", compare with winners.
 Value for us (ESTIMATED): ≈ $0.8–1.5k / month (sprint-1 #2–#10 average) = cheap add-on tier.
+
+## 4. RedStone's own settings for HyperLend (app.redstone.finance/push-feeds, 2026-11-02, OBSERVED)
+
+HyperLend has its own relayer **`hyperevmHyperLendMultiFeed`**; its feeds (HYPE `0xb602…2c94`, USDC `0xEdC6…3add4` = the
+sources HyperLend's oracle reads ✅, kHYPE_FUNDAMENTAL/USD, UBTC, BTC, ETH, SOL, USDT, USDe, sUSDe, wstHYPE, beHYPE) all
+update at **0.5 % deviation or a 6 h heartbeat**. → between relayer pushes the on-chain price can lag by up to ~0.5 %:
+that is the window the push-it-yourself winners take (matches the 92 %). The page says nothing about API keys.
