@@ -16,11 +16,11 @@
     "flashblocks": false
   },
   "notes": [
-    "block_time_ms 1000 = HyperEVM small blocks (from memory, NOT verified: hyperliquid.gitbook.io was blocked in the cloud) - check the docs + doctor's measured block time",
+    "block_time_ms 1000 VERIFIED by doctor 2026-11-02 (Mac): new heads p50 1004 ms p95 1051 ms, 20 blocks, 0 skipped (OBSERVED); big blocks not measured",
     "tx ordering inside a block (priority fee? arrival?) NOT verified from the official docs yet (CLAUDE.md §9: never assume) - read before any live tx",
     "no DEX quoter yet (HyperSwap V3 etc. not verified) -> NET / M1 sale quotes OFF; add univ3_quoter_v2 (a Uniswap V3 fork QuoterV2) after checking it on the explorer",
     "no Aave fork addresses yet (HyperLend, HypurrFi: Aave V3 forks, not verified) -> Morpho only",
-    "Morpho oracles here may be pull (Pyth / RedStone): price moves only when someone pushes = idea 2 (I4) territory"
+    "PULL oracles MEASURED (svr_multi sprint 1, biggest txs): Aave forks 92 % of GROSS won by bots that push the Pyth price in their own tx, Morpho 7 %, 0 % SVR -> M1 here needs the I4 Pyth-push step (on-chain price is stale until someone pushes)"
   ],
   "contracts": {
     "multicall3": {

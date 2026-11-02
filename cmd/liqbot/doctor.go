@@ -188,13 +188,18 @@ func (d *doctor) checkContracts(ctx context.Context, rpc *eth.Client) {
 	}
 	// The provider is Aave's own registry: it must point at our pool and oracle.
 	provider := d.cfg.Contracts["aave_v3_pool_addresses_provider"].Address
-	for _, c := range []struct {
+	aaveChecks := []struct {
 		fn, want string
 		sel      []byte
 	}{
 		{"getPool()", "aave_v3_pool", aave.SelectorGetPool},
 		{"getPriceOracle()", "aave_v3_oracle", aave.SelectorGetPriceOracle},
-	} {
+	}
+	if !d.cfg.HasAave() { // chain #2 can be Morpho only (config/hyperevm.json)
+		d.line("SKIP", "aave", "no Aave V3 addresses in the config (Morpho only)")
+		aaveChecks = nil
+	}
+	for _, c := range aaveChecks {
 		var out []byte
 		_, err := timed(ctx, func(cx context.Context) (e error) {
 			var res string
@@ -240,7 +245,9 @@ func (d *doctor) checkHyperSync(ctx context.Context, rpcHead, window uint64) {
 	hs.Logf = func(format string, a ...any) { fmt.Fprintln(os.Stderr, d.cfg.Redact(fmt.Sprintf(format, a...))) }
 	d.section(fmt.Sprintf("event topics, blocks %d..%d (%d blocks)", from, to, window))
 	d.topics(ctx, hs, "morpho", d.cfg.Addr("morpho_blue"), morpho.Events, from, to)
-	d.topics(ctx, hs, "aave", d.cfg.Addr("aave_v3_pool"), aave.Events, from, to)
+	if d.cfg.HasAave() {
+		d.topics(ctx, hs, "aave", d.cfg.Addr("aave_v3_pool"), aave.Events, from, to)
+	}
 }
 
 // topics counts logs per topic0 from one contract. A topic we compute that
