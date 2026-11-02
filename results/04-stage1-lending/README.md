@@ -64,4 +64,15 @@ Log: `results/_runs/2026-11-02_1121_lending.log` (on the Mac). Reports in `idea_
 price; it is a USD oracle. The DefiLlama cross-check rightly excluded it (a guard, not a loss), but hid real money.
 Rough correction: excluded "claimed" ≈ $33M ÷ ~2,450 ≈ **$13k / 90 d ≈ $4.5k / 30 d GROSS all bots** (ESTIMATED).
 Fix: `verify()` / `unit_factor()` also try **÷ native / ÷ ETH** (both sides must still match DefiLlama).
-⏳ re-run Mantle: `python3 tools/liq_stage1.py --chains mantle --days 90 --out-dir results/04-stage1-lending/idea_c/mantle_fixed`
+✅ re-run 2026-11-02 (Mac, `idea_c/mantle_fixed/`): **7,123 of 7,156 now priced** (divided back), 100 % checked.
+
+| Mantle Aave fork | value |
+|---|---|
+| GROSS / 30 d all bots | **$4,620** (Aug $4.4k · Sep $7.0k · Oct $2.5k) |
+| bots · leader | **49 · 29 %** (no dominant bot) |
+| median liq | **$0** (tiny) · big% 13 % |
+| est. you (#2–#10 avg) | **≈ $344 / month** (ESTIMATED) |
+| top markets | mETH/mETH $1.6k · mETH/USDC $1.3k · mETH/WETH $0.8k (mETH ≈ 80 % ⚠ concentration) |
+
+**Verdict:** real but crowded → est. you < $500 → no extra work now. Our Aave V3 adapter fits → chain #3 = config
+only later (oracle type / SVR on Mantle not checked yet).
