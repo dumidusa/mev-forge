@@ -665,6 +665,10 @@ func cmdDetect(args []string) int {
 	defer driftT.Stop()
 	defer statusT.Stop()
 	fmt.Printf("following live for %s (Ctrl-C to stop) · NEW = became liquidatable · GONE = not any more · LIQ = a real liquidation\n\n", *dur)
+	// the header our state is AT: drift checks compare our state with the chain at THIS block, never the newest head
+	// (HyperEVM 2026-11-02: 1 s blocks, applying 0.4-1.9 s -> tracker.Tip() was 1-2 blocks ahead -> false drifts:
+	// IRM "69 of 113 differ" + demoted, 36 position and 31 oracle mismatches)
+	var lastApplied chain.Header
 loop:
 	for {
 		select {
@@ -753,6 +757,7 @@ loop:
 				continue
 			}
 			tip := applied[len(applied)-1]
+			lastApplied = tip
 			tScan := time.Now()
 			s := d.scan(ctx, tip, h.SeenAt, caughtUp)
 			mo.applied(tip.Number, float64(s.decided.Sub(h.SeenAt).Microseconds())/1000)
@@ -833,7 +838,7 @@ loop:
 			driftTurn++
 			if turn == 1 && caughtUp && !posDriftBusy { // B7: positions drift-checked here too (same jobs as `positions`)
 				posDriftBusy = true
-				tip := tracker.Tip()
+				tip := lastApplied
 				mJob := msy.PrepareDrift(driftSample(msy, 200), tip.Hash)
 				var aJob *aavesync.DriftJob
 				if as != nil {
@@ -855,7 +860,7 @@ loop:
 				}()
 			}
 			if turn == 2 && caughtUp {
-				tip := tracker.Tip()
+				tip := lastApplied
 				d.refreshRates(ctx, tip)
 				d.proveAaveMath(ctx, tip)
 			}
@@ -863,7 +868,7 @@ loop:
 				continue
 			}
 			driftBusy = true
-			tip := tracker.Tip()
+			tip := lastApplied
 			job := osy.PrepareDrift(tip.Hash)
 			go func() {
 				c, cancel := context.WithTimeout(ctx, 30*time.Second)

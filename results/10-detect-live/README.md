@@ -113,3 +113,11 @@ for RedStone / Pyth feeds react to the adapter's `ValueUpdate` / `PriceFeedUpdat
 cause of the oracle drift: pull prices change with no Chainlink event) · (2) why the AdaptiveCurveIrm proof fails on
 HyperEVM (`ProveIRM` → position drift) · (3) which markets hold the 342 stuck positions (hits CSV) · (4) the summary
 said "Base": fixed (prints the config's chain).
+
+**Root cause found (2026-11-02, alerts.csv):** the 3 drift checks (positions, IRM proof, oracles) read the chain at
+`tracker.Tip()` = the NEWEST head, while our state was still at the last APPLIED block. On HyperEVM (1 s blocks,
+apply 0.4–1.9 s) that is 1–2 blocks apart → markets touched in between look "wrong": IRM 0xd4a4… "differs for 69 of 113
+markets" → demoted for good · position drift 36 · oracle drift = vault-rate oracles (0x10e8…, 0x9bee…, 0xd767…) growing
+every second, gaps ≈ 6e-10 relative. Base (2 s blocks, short catch-up) rarely showed it. **Fix:** all three use the
+last applied header (`lastApplied`). ⏳ re-run HyperEVM 30–60 min: expect IRM proven, drift ≈ 0. The 342 stuck
+positions: start-time unhealthy ones are counted, not written to hits.csv → still unknown.
