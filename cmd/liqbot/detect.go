@@ -923,7 +923,7 @@ loop:
 		w = io.MultiWriter(os.Stdout, f)
 		defer f.Close()
 	}
-	fmt.Fprintf(w, "\n== summary (liqbot detect, Base, %s UTC, %s live)\n", stamp, time.Since(followStart).Round(time.Second))
+	fmt.Fprintf(w, "\n== summary (liqbot detect, %s, %s UTC, %s live)\n", d.cfg.Chain, stamp, time.Since(followStart).Round(time.Second))
 	fmt.Fprintf(w, "%-34s %d blocks, %d markets with debt, %d Morpho borrowers indexed, %d oracles (OBSERVED)\n",
 		"followed", msy.Stats.Blocks, d.lastStats.Markets, idx.Len(), len(osy.S.Oracles))
 	fmt.Fprintf(w, "%-34s morpho opened %d, live at exit %d · aave opened %d, live at exit %d\n",

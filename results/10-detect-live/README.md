@@ -97,3 +97,19 @@ races (**8 %**, OBSERVED winners). Winners' priority fee per gas p10 / p50 / p90
 0.02 / 0.08 / 1.39 gwei. The run's tips used 1.9M gas per tx (before PR #51) → ~3× too low, but even ×3 our p50
 (~0.24 gwei) is far below the winners' 1.38 → **the 3 % rule loses most validity races**. Corrects R6 (PUBLIC winners
 p50 0.24 gwei: that sample had no same-block validity wins). Fix = X1 (opt-ev-bid) → set bid_waiting_share_bps.
+
+## HyperEVM first dry run (S1) — `detect -config config/hyperevm.json`, 2026-11-02 06:12 UTC, 36 min, Mac (Sri Lanka)
+
+| | result (OBSERVED) |
+|---|---|
+| followed | 2,404 blocks (≈ 1 block/s), 114 Morpho markets with debt, 6,586 borrowers, 96 oracles · Aave fork: 0 borrowers checked (HyperLend added to the config after this run's start? → re-check) |
+| caught up / missed / unexplained | ✅ / 0 / 0 · 0 real liquidations in the window (calm) |
+| seen → decided | ❌ p50 420 ms, **p95 1,855 ms** (1 s blocks) · Alchemy free tier **429s: hot 620, bulk 188** · oracle poll 395 ms avg |
+| oracle drift | ❌ 31 / 1,152 · position drift ❌ 36 / 2,400 · **0 proven IRMs** (1 demoted by the re-proof) |
+| unhealthy at start, never liquidated | 342 Morpho positions (likely AVLT = no-exit market, or stale PULL prices) |
+
+**Read / to do (not guessed):** (1) the 429s + 1 s blocks: polling 96 oracles every block is too much for a free RPC →
+for RedStone / Pyth feeds react to the adapter's `ValueUpdate` / `PriceFeedUpdate` logs instead of polling (also the likely
+cause of the oracle drift: pull prices change with no Chainlink event) · (2) why the AdaptiveCurveIrm proof fails on
+HyperEVM (`ProveIRM` → position drift) · (3) which markets hold the 342 stuck positions (hits CSV) · (4) the summary
+said "Base": fixed (prints the config's chain).
