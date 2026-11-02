@@ -37,6 +37,29 @@ def test_payload_of():
     assert rc.payload_of(b"no marker here") == (None, None)
 
 
+def test_decode_payload():
+    # 2 signed packages, 1 data point each (HYPE, BTC; 32-byte values), metadata "1.0#redstone-primary-prod"
+    def pkg(feed, val, ts, sig):
+        return feed.ljust(32, b"\0") + val.to_bytes(32, "big") + ts.to_bytes(6, "big") + (32).to_bytes(4, "big") + \
+            (1).to_bytes(3, "big") + sig * 65
+    meta = b"1.0#redstone-primary-prod"
+    payload = pkg(b"HYPE", 42 * 10**8, 1_761_000_000_000, b"\x01") + pkg(b"BTC", 70000 * 10**8, 1_761_000_000_000, b"\x02") + \
+        (2).to_bytes(2, "big") + meta + len(meta).to_bytes(3, "big") + rc.MARKER
+    d = rc.decode_payload(b"\xb7\xa1\x62\x51" + b"\x00" * 64 + payload)
+    assert d["meta"] == "1.0#redstone-primary-prod" and len(d["packages"]) == 2, d
+    assert d["packages"][0]["feeds"] == [("HYPE", 42 * 10**8)] and d["packages"][1]["feeds"] == [("BTC", 70000 * 10**8)]
+    assert d["packages"][0]["ts"] == 1_761_000_000_000 and d["packages"][0]["sig"].startswith("0101")
+    assert rc.decode_payload(b"nothing") is None
+
+
+def test_partial_selector():
+    try:
+        from Crypto.Hash import keccak
+    except ImportError:
+        return
+    assert rc.SEL_PARTIAL == "0x" + keccak.new(digest_bits=256, data=b"updateDataFeedsValuesPartial(bytes32[])").hexdigest()[:8]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

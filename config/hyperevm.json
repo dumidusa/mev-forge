@@ -19,8 +19,7 @@
     "block_time_ms 1000 VERIFIED by doctor 2026-11-02 (Mac): new heads p50 1004 ms p95 1051 ms, 20 blocks, 0 skipped (OBSERVED); big blocks not measured",
     "tx ordering inside a block (priority fee? arrival?) NOT verified from the official docs yet (CLAUDE.md §9: never assume) - read before any live tx",
     "no DEX quoter yet (HyperSwap V3 etc. not verified) -> NET / M1 sale quotes OFF; add univ3_quoter_v2 (a Uniswap V3 fork QuoterV2) after checking it on the explorer",
-    "PULL oracles MEASURED (svr_multi sprint 1, biggest txs): Aave forks 92 % of GROSS won by bots that push the Pyth price in their own tx, Morpho 7 %, 0 % SVR -> M1 here needs the I4 Pyth-push step (on-chain price is stale until someone pushes)",
-    "Aave fork 0x00a8...1a8b: winners push RedStone (not Pyth) data in their tx: 3 winning liqs had NO Pyth PriceFeedUpdate log -> svr_multi PULL_SELF came from the RedStone calldata marker (to confirm: marker + adapter in the tx); M1 cannot win here until it can build a RedStone payload"
+    "HyperLend (Aave fork) = PULL oracle, RedStone multi-feed adapter 0xe4ae...: winners push updateDataFeedsValuesPartial(bytes32[]) + a signed RedStone payload, then liquidate (flash loan + V3 swap) in ONE tx; 92 % of GROSS (svr_multi). OPEN: a pusher's tx replayed from a random address succeeds (eth_call at block-1, 2026-11-02, OBSERVED) -> any bot with valid RedStone data may push"
   ],
   "contracts": {
     "multicall3": {

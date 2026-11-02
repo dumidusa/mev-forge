@@ -61,7 +61,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I1 | intent solving (UniswapX filler, CoW solver, 1inch Fusion, Across relayer) | 6 | 2 scored | sprint 2 (#5) · UniswapX ❌ (results/29: Arbitrum 130 fills/day, leader 80.8%) |
 | I2 | lending protocols Stage 1 does not cover (Silo, Dolomite, Fluid T2–T4, Liquity v2 forks) | 7 | 2 scored | sprint 2 (#2) |
 | I3 | perp-DEX liquidations (GMX v2, Gains, …) | 3 | ❌ closed | GMX v2 `executeLiquidation` is `onlyLiquidationKeeper` (gmx-synthetics LiquidationHandler.sol, 2026-10-22) = permissioned; Gains: NFT-holder bots (gated) |
-| I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 🟡 measured 2026-11-02 | PULL only on HyperEVM: Aave forks 92 % of GROSS, Morpho 7 %, every other chain 0 % (svr_multi sprint 1) → merges with chain #2 (S1); next: which fork + feeds, then a Pyth-push dry run |
+| I4 | pull-oracle markets (Pyth / RedStone: liquidator pushes the price) | 9 | 🟢 open race proven 2026-11-02 | only HyperEVM: HyperLend 92 % of GROSS = RedStone push (`updateDataFeedsValuesPartial`), push OPEN to any address (replay ✅); next: free gateway data + dry run (tools/redstone_check.py) |
 | I5 | chains Stage 1 skipped (Linea, Sei, Mantle, Fraxtal, Metis, Mode) | 7 | 2 scored | sprint 2 (#2, same run as I2) |
 | I7 | EVM memecoin pool arb (new-token pools drift apart; V4 hook fees misquoted) | 7 | 2 scored | research STEP 1 next (extend l2_arb_scan), Method B after Week 5 |
 | I6 | Solana (Kamino, MarginFi, Drift liquidations; arb) | 4 | 2 scored | park until the gate (CLAUDE.md: modules later) |

@@ -26,6 +26,9 @@ import liq_survey_multi as m  # noqa: E402
 ADAPTER = "0xe4ae88743c3834d0c492eabc47384c84bcadc6a6"     # emitted ValueUpdate in winning tx 0xbfb8af8e... (OBSERVED)
 T_VALUE_UPDATE = "0xf36866d965ee70c8632ff558f5cf8d41ee9ca1d0d0bc7700786e57be60747390"  # ValueUpdate(uint256,bytes32,uint256)
 SEL_UPDATE = "0xc14c9204"          # updateDataFeedsValues(uint256)
+SEL_PARTIAL = "0xb7a16251"         # updateDataFeedsValuesPartial(bytes32[]) = what the pushers call (OBSERVED 2026-11-02)
+GATEWAYS = ["https://oracle-gateway-1.a.redstone.finance", "https://oracle-gateway-2.a.redstone.finance"]
+SERVICES = ["redstone-primary-prod", "redstone-main-demo", "redstone-arbitrum-prod", "redstone-avalanche-prod"]
 SEL_ADAPTER = "0x47043b00"         # getPriceFeedAdapter()
 SEL_LATEST = "0x50d25bcd"          # latestAnswer()
 SOURCES = {"WHYPE": "0xb60224122830fd6cf5119f548477a190310d2c94",   # HyperLend oracle getSourceOfAsset (OBSERVED)
@@ -59,6 +62,54 @@ def feed_name(word_hex):
     b = bytes.fromhex(word_hex)
     t = b.rstrip(b"\0")
     return t.decode() if t and all(32 <= c < 127 for c in t) else "0x" + word_hex[:16]
+
+
+def decode_payload(calldata):
+    """RedStone payload (parsed from the end like the contracts do) -> dict(meta, packages=[{ts, feeds}]) or None.
+    package = data points (count x (32-byte feed id + value)) | timestamp 6 | value size 4 | count 3 | signature 65"""
+    i = calldata.rfind(MARKER)
+    if i < 0:
+        return None
+    msize = int.from_bytes(calldata[i - 3:i], "big")
+    meta = calldata[i - 3 - msize:i - 3]
+    q = i - 3 - msize
+    n = int.from_bytes(calldata[q - 2:q], "big")
+    q -= 2
+    pkgs = []
+    for _ in range(n):
+        if q < 78:
+            break
+        sig_end, q = q, q - 65
+        cnt = int.from_bytes(calldata[q - 3:q], "big")
+        vsz = int.from_bytes(calldata[q - 7:q - 3], "big")
+        ts = int.from_bytes(calldata[q - 13:q - 7], "big")
+        q -= 13
+        start = q - cnt * (32 + vsz)
+        feeds = []
+        for k in range(cnt):
+            o = start + k * (32 + vsz)
+            feeds.append((feed_name(calldata[o:o + 32].hex()), int.from_bytes(calldata[o + 32:o + 32 + vsz], "big")))
+        pkgs.append(dict(ts=ts, feeds=feeds, sig=calldata[sig_end - 65:sig_end].hex()[:16]))
+        q = start
+    return dict(meta=meta.decode("utf-8", "replace"), packages=pkgs[::-1])
+
+
+def gateway_check(say):
+    """is the signed data free to download? (the bot would fetch it before each push)"""
+    import json
+    import urllib.request
+    for g in GATEWAYS:
+        for sv in SERVICES:
+            url = f"{g}/data-packages/latest/{sv}"
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mev-forge/1.0"}), timeout=15) as r:
+                    d = json.load(r)
+                want = [k for k in ("HYPE", "kHYPE_FUNDAMENTAL/USD", "UBTC", "BTC", "ETH", "USDC") if k in d]
+                one = (d.get("HYPE") or [{}])
+                say(f"    {g.split('//')[1][:24]} {sv:24s} ✅ {len(d)} feeds · has {want} · HYPE signers {len(one)} · "
+                    f"ts {one[0].get('timestampMilliseconds')}")
+            except Exception as e:
+                say(f"    {g.split('//')[1][:24]} {sv:24s} ❌ {str(e)[:70]}")
 
 
 def revert_reason(err):
@@ -117,6 +168,13 @@ def main():
     # = a wrong call shape (multi-feed adapter, and the winner's CONTRACT made the call), not a whitelist proof.
     for snd, h in list(last_by_sender.items())[:2]:
         t = rpc.call("eth_getTransactionByHash", [h])
+        dp = decode_payload(bytes.fromhex(t["input"][2:]))
+        if dp:
+            b = rpc.call("eth_getBlockByNumber", [t["blockNumber"], False])
+            print(f"\n  pusher payload: metadata '{dp['meta']}' · {len(dp['packages'])} signed packages · block time "
+                  f"{int(b['timestamp'], 16)} s")
+            for pk in dp["packages"][:6]:
+                print(f"    package ts {pk['ts']} ms · sig {pk['sig']}… · {pk['feeds'][:4]}")
         blk = hex(int(t["blockNumber"], 16) - 1)
         print(f"\n  pusher {snd[:12]}… tx {h[:12]}…: to {t['to']} ({'= adapter' if t['to'].lower() == ADAPTER else 'NOT the adapter'}) · "
               f"function {t['input'][:10]} · calldata {len(t['input']) // 2 - 1} bytes · RedStone marker "
@@ -127,6 +185,9 @@ def main():
                 print(f"    replay from {who:18s} at block-1 -> ✅ OK ({r[:20]})")
             except Exception as e:
                 print(f"    replay from {who:18s} at block-1 -> ❌ REVERT {revert_reason(str(e))}")
+
+    print("\n  RedStone gateways (free signed data? the bot would fetch it before each push):")
+    gateway_check(print)
 
     # v1 (kept for the record): the winner's own RedStone data, pushed by a random address at the block before its tx
     t = rpc.call("eth_getTransactionByHash", [a.replay])
