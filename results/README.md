@@ -26,7 +26,7 @@ Numbers are per 30 days unless written otherwise.
 | 37 | [CEX lead](37-cex-lead/) | O2 step 1: seconds Binance leads Chainlink price updates on Base | ⏳ run `make research-cex` | — |
 | 34 | [Validity e2e](34-validity-e2e/) | W5.1b(c): do validity txs park, promote and expire on the real Base Sepolia sequencer? | ⏳ run `liqbot validity-e2e` (docs/VALIDITY_E2E.md) | — |
 | 33 | [Server latency](33-latency/) | W5.6: which server region is closest to the Base RPC + sequencer? | ⏳ run `liqbot latency --label <region>` on 2–3 servers (docs/DEPLOY.md) | — |
-| 32 | [Exit check](32-exit/) | R23: can the gap markets' collateral be sold / redeemed inside the tx (no capital)? | ⏳ run `make research-exit` | — |
+| 32 | [Exit check](32-exit/) | R23 + O1: can the gap markets' collateral be sold / redeemed inside the tx (no capital)? | gaps (PT-reUSD, AVLT, sNUSD…) = no in-tx exit (cooldowns, no route); O1 2026-11-02: Midas redeemInstant open on Base but mBASIS liqs $45/54 d, 7 bots; PT gap 1 event, leader 97 % | ❌ capital strategy C1 (parked) |
 | 31 | [Bot teardown + gaps](31-teardown/) | R22: how do the top M1 / M3 / M4 bots win, and where are they absent? | Base = SVR auction winners (batch 69–88 %, 278–474k gas/liq); HyperEVM + ETH gaps = hard-exit collateral (AVLT, sNUSD, PT-reUSD) open > 1 day | 🟡 exit check next (R23) |
 | 29 | [UniswapX fills](29-uniswapx/) | I1: room for a new UniswapX filler? (Arbitrum, 1 day) | **130 fills/day**, one filler **80.8%**, 5 others share the rest. Realistic for you **< $500 NET** | ❌ not a strategy |
 | 00 | [Early surveys](00-early-surveys/) | First rough liquidation surveys (assumed 5% bonus) | Replaced by 04 | 📦 reference |
