@@ -30,6 +30,20 @@ Run **A** (baseline, as before) and **B** (new features ON) at the same time, on
    -local-dex -spec-dex -hedge-ms 300 -cex binance -m1-lane-model first-passage -m1-wait-batch
 ```
 
+**C + D (added 2026-11-02, also dry-run, same server):**
+
+```bash
+# C: chain #2 HyperEVM (Morpho + HyperLend; no validity / Flashblocks on this chain): tests the drift fix and
+#    counts the pull-oracle liquidations we would MISS (= the real size of idea 2 / I4, results/50)
+./bin/liqbot detect -config config/hyperevm.json -duration 168h -out-dir results/10-detect-live/C
+# D: M3 arb gaps on Base, long-tail pools included (results/46): one week instead of 10 minutes
+./bin/liqbot m3-detect -duration 168h -discover 300 -out-dir results/46-m3-backrun/w57
+```
+
+C needs `doctor -config config/hyperevm.json` all ✅ first (it was on the Mac, 2026-11-02). C uses the Alchemy free tier
+on 1 s blocks: many 429s are expected (results/10 HyperEVM note); it still reports MISSED / SEEN.
+E (Mantle) only after `config/mantle.json` exists and doctor passes (not yet).
+
 (With docker: put the same flags in the compose `command:` of two services.) Both read only; the RPC load of B is
 **lower** than A (X5 answers quotes locally).
 
@@ -57,6 +71,9 @@ Run **A** (baseline, as before) and **B** (new features ON) at the same time, on
 X1's 10 % bid needs room. This is your decision: the code ceiling is $20 per day.
 
 ## 5. What to paste to Claude at the end
+
+Also for C and D: the C report (`results/10-detect-live/C/*_report.txt`: drift lines, `real liquidations` line, IRM line) and the D final report (`gaps`, `who took it`, `lived through`).
+
 
 ```bash
 tail -60 results/10-detect-live/A/detect_*_report.txt
