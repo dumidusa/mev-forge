@@ -25,6 +25,18 @@ def test_feed_name():
     assert rc.feed_name(("ff" * 32)).startswith("0xffff")
 
 
+def test_payload_of():
+    # one data package: 1 data point (32-byte feed id + 32-byte value) | ts 6 | value size 4 | count 3 | sig 65,
+    # then package count 2 | unsigned metadata "ab" | its size 3 | marker, then ABI padding the parser ignores
+    ts = 1_761_000_000_000
+    pkg = b"\x11" * 64 + ts.to_bytes(6, "big") + (32).to_bytes(4, "big") + (1).to_bytes(3, "big") + b"\x22" * 65
+    payload = pkg + (1).to_bytes(2, "big") + b"ab" + (2).to_bytes(3, "big") + rc.MARKER
+    cd = b"\x9a\x90\x38\x62" + b"\x00" * 40 + payload + b"\x00" * 23
+    pre, got = rc.payload_of(cd)
+    assert got == ts and pre.endswith(rc.MARKER) and len(pre) == 4 + 40 + len(payload), (got, len(pre))
+    assert rc.payload_of(b"no marker here") == (None, None)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

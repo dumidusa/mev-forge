@@ -31,6 +31,27 @@ SEL_LATEST = "0x50d25bcd"          # latestAnswer()
 SOURCES = {"WHYPE": "0xb60224122830fd6cf5119f548477a190310d2c94",   # HyperLend oracle getSourceOfAsset (OBSERVED)
            "USDC": "0xedc6287d3d41b322af600317628d7e226dd3add4"}
 RANDOM = "0x000000000000000000000000000000000000dead"
+MARKER = bytes.fromhex("000002ed57011e0000")   # RedStone REDSTONE_MARKER (svr_multi.py: RedstoneConstants.sol)
+WINNER_TX = "0xbfb8af8e94bd7c9199f0787a500378081fd267a8f47a5ecca47ed1f168969524"   # a winning PULL_SELF liq
+
+
+def payload_of(calldata):
+    """the RedStone payload inside a calldata: everything up to the END of the last marker (RedStone parses from
+    the end: marker | 3-byte unsigned-metadata size | metadata | 2-byte package count | packages; bytes before the
+    payload are ignored by the parser). -> (prefix incl. payload, package timestamp in ms) or (None, None)"""
+    i = calldata.rfind(MARKER)
+    if i < 0:
+        return None, None
+    end = i + len(MARKER)
+    meta = int.from_bytes(calldata[i - 3:i], "big")
+    p = i - 3 - meta                   # start of the unsigned metadata = end of the package count
+    count = int.from_bytes(calldata[p - 2:p], "big")
+    q = p - 2                          # end of the LAST data package
+    if count == 0 or q < 78:
+        return calldata[:end], None
+    # one data package = data points | timestamp (6) | value byte size (4) | data points count (3) | signature (65)
+    ts = int.from_bytes(calldata[q - 65 - 3 - 4 - 6:q - 65 - 3 - 4], "big")
+    return calldata[:end], ts
 
 
 def feed_name(word_hex):
@@ -51,6 +72,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--blocks", type=int, default=86400)
     ap.add_argument("--sample", type=int, default=150, help="txs whose sender is looked up")
+    ap.add_argument("--replay", default=WINNER_TX, help="winning tx whose RedStone payload is replayed from a random address")
     a = ap.parse_args()
     key, token = os.environ.get("ALCHEMY_KEY"), os.environ.get("ENVIO_API_TOKEN")
     if not key or not token:
@@ -87,7 +109,23 @@ def main():
             except Exception as e:
                 out.append(f"{label} ERR {str(e)[:60]}")
         print(f"  {name} source {src}: " + " · ".join(out))
-    print("READ: many senders + a payload-type revert = open race (anyone with RedStone data) · "
+    # the decisive test: the winner's own RedStone data, pushed by a random address at the block before its tx
+    t = rpc.call("eth_getTransactionByHash", [a.replay])
+    cd = bytes.fromhex(t["input"][2:])
+    pre, ts = payload_of(cd)
+    blk = hex(int(t["blockNumber"], 16) - 1)
+    print(f"\n  replay of {a.replay[:12]}… (block {int(t['blockNumber'], 16):,}): payload found {pre is not None}, "
+          f"package timestamp {ts} ms")
+    if pre is not None and ts:
+        data = SEL_UPDATE + f"{ts:064x}" + pre.hex()
+        for who, frm in (("random address", RANDOM), ("the winner itself", t["from"])):
+            try:
+                r = rpc.call("eth_call", [{"from": frm, "to": ADAPTER, "data": data}, blk])
+                print(f"    push from {who:18s} at block-1 -> ✅ OK ({r[:20]})")
+            except Exception as e:
+                print(f"    push from {who:18s} at block-1 -> ❌ REVERT {revert_reason(str(e))}")
+    print("READ: random address ✅ = anyone with RedStone data may push (open race) · random ❌ + winner ✅ = whitelist")
+    print("READ (logs): many senders + a payload-type revert = open race (anyone with RedStone data) · "
           "1-2 senders + an 'updater' revert = whitelist (idea 2 closed on HyperLend)")
 
 
