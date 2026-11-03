@@ -134,6 +134,8 @@ Why others miss: a product (UI, trust), not a bot
 Money source:    user fee · flash loan yes
 Cheapest test:   none with data we have: needs users → queue
 Est. us:         $0–5k/month (ASSUMED)
+Variants (2026-11-03): debt migration (Aave → Morpho), collateral swap, 1-click leverage — same flash-loan
+                 contract, same blocker (users, trust, audit) → no new card, score stays 4
 ```
 
 ## Cards: unexplored areas (2026-10-22)
