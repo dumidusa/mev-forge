@@ -24,6 +24,8 @@
 #   make research-doors    I12: which contracts pay their CALLER (keeper bounties, fee auctions, unknown liquidations), no keys
 #                          (DOOR_BLOCKS=900 = 30 min on Base · DOOR_CHAIN=...)
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
+#   make research-unmeasured  every scored idea nobody measured yet: M4 rate arb (F1+F2) · I1 intents · M5 CEX-DEX (R10)
+#                          · R14 redemptions · I11 OEV bids · I9/I10 door scan on Ethereum + Arbitrum (ENVIO + ALCHEMY, ~2-4 h)
 #   make research-lending  idea C: Stage 1 for Liquity v2 forks + Silo v2 + Dolomite + new chains (90 d, ENVIO + ALCHEMY)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
@@ -228,6 +230,33 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "unmeasured" ]; then
+  # 2026-11-03: every scored idea nobody measured yet (docs/IDEAS.md board), in one run. All read-only, no capital.
+  for t in test_redemption_scan test_oev_bids test_door_scan test_rate_arb_scan test_intent_scan test_cexdex_scan; do
+    run "tests: $t (offline)" "$PY" "tools/$t.py" || ok=0
+  done
+  if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; else
+  run "M4 = F1 + F2 rate arb: vaults + PSMs vs DEX (ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
+  run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
+  run "M5 = R10 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
+  run "R14 Liquity v2 redemptions (Felix, BOLD, forks; ${RD_DAYS:-90} days)" "$PY" tools/redemption_scan.py \
+    --chains "${RD_CHAINS:-hyperevm,ethereum,arbitrum,base,optimism,sonic,avalanche,berachain}" --days "${RD_DAYS:-90}"
+  if [ ! -f results/25-strategies/svr_multi.csv ]; then
+    run "I11 input: how each big liquidation was won (svr_multi, 150 biggest per chain)" "$PY" tools/svr_multi.py --top 150
+  fi
+  run "I11 other OEV auctions: bids of API3 OEV / Atlas / SVR winners vs GROSS" "$PY" tools/oev_bids.py
+  DU="$(date -u '+%a-%m%d-%H%M' | tr 'A-Z' 'a-z')"
+  run "I9 + I10 door scan: Ethereum, last ${DOOR_ETH_BLOCKS:-300} blocks (1 h)" "$PY" tools/door_scan.py --chain ethereum \
+    --blocks "${DOOR_ETH_BLOCKS:-300}" --out-dir "results/48-doors/eth-$DU"
+  run "I9 + I10 door scan: Arbitrum, last ${DOOR_ARB_BLOCKS:-3600} blocks (15 min)" "$PY" tools/door_scan.py --chain arbitrum \
+    --blocks "${DOOR_ARB_BLOCKS:-3600}" --out-dir "results/48-doors/arb-$DU"
+  say ""
+  say "Reports:  results/26-rate-arb/ · results/27-intents/ · results/28-cexdex/ · results/52-redemptions/report.txt ·"
+  say "          results/51-oev-bids/report.txt · results/48-doors/eth-$DU/ · results/48-doors/arb-$DU/"
+  fi
   ok=0
 fi
 

@@ -105,7 +105,15 @@ ISSUED = {"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",   # USDC (Base)
           "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42",   # EURC (Base)
           "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",   # cbBTC
           "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",   # USDC (Ethereum)
-          "0xdac17f958d2ee523a2206206994597c13d831ec7"}   # USDT (Ethereum)
+          "0xdac17f958d2ee523a2206206994597c13d831ec7",   # USDT (Ethereum)
+          "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",   # USDe (Ethereum, Ethena minting)
+          "0x6c3ea9036406852006290770bedfcaba0e23a0e8",   # PYUSD (Ethereum)
+          "0xaf88d065e77c8cc2239327c5edb3a432268e5831",   # USDC (Arbitrum, native)
+          "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",   # USDT0 (Arbitrum)
+          "0x0b2c639c533813f4aa9d7837caf62653d097ff85"}   # USDC (Optimism, native)
+# block explorer per chain (the report's links; 2026-11-03: was basescan for every chain)
+EXPLORER = {"base": "basescan.org", "ethereum": "etherscan.io", "arbitrum": "arbiscan.io",
+            "optimism": "optimistic.etherscan.io", "unichain": "uniscan.xyz", "hyperevm": "hyperevmscan.io"}
 SEL_NAME, SEL_SYMBOL = "0x06fdde03", "0x95d89b41"    # name(), symbol()
 
 
@@ -418,7 +426,7 @@ def main():
     cg = sum(d["gross_usd"] for d in cand)
     L.append(f"\n⭐ door candidates: {len(cand)} · GROSS ${cg:,.2f} ≈ ${cg * scale:,.0f}/day all callers (ESTIMATED)")
     for d in cand[:15]:
-        L.append(f"  ⭐ https://basescan.org/address/{d['payer'].removeprefix('mint:')} {d['name']:24s} {d['event']:22s} {d['txs']} txs · {d['callers']} callers · ≈ ${d['gross_day']:,.0f}/day · "
+        L.append(f"  ⭐ https://{EXPLORER.get(a.chain, 'basescan.org')}/address/{d['payer'].removeprefix('mint:')} {d['name']:24s} {d['event']:22s} {d['txs']} txs · {d['callers']} callers · ≈ ${d['gross_day']:,.0f}/day · "
                  f"median ${d['median_usd']:.2f} · top caller {100 * d['top_caller_share']:.0f} % · call {d['top_call']}")
     say("\n".join(L))
     os.makedirs(a.out_dir, exist_ok=True)

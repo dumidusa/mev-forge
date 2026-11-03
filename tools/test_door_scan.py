@@ -102,6 +102,15 @@ def test_issuance_and_wallet_transfer():
     assert r["kind"] == "wallet transfer"
 
 
+def test_issuance_other_chains():
+    # 2026-11-03: Ethereum / Arbitrum stablecoin mints are issuance too (the first scan only knew Base USDC)
+    for tok in ("0xaf88d065e77c8cc2239327c5edb3a432268e5831", "0x4c9edd5852cd905f086c759e8383e09bff1e68b3"):
+        pr = dict(PRICES, **{tok: (1.0, 6, "USD")})
+        r = ds.evaluate(tx([transfer(tok, ds.ZERO, BOT, 7_000_000)]), pr, 2000.0)
+        assert r["kind"] == "own funds", (tok, r["kind"])
+    assert ds.EXPLORER["arbitrum"] == "arbiscan.io" and ds.EXPLORER["ethereum"] == "etherscan.io"
+
+
 def test_unknown_dex_and_bare_payout():
     # the bot pays 5 USDC to an unknown venue and gets 0.003 WETH ($6) back: a trade, not a door
     logs = [transfer(USDC, BOTC, VAULT, 5_000_000), transfer(WETH, VAULT, BOTC, 3 * 10**15),

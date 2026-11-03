@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured
 
 test:
 	go test ./... -count=1
@@ -93,6 +93,10 @@ research-newmarkets:
 # idea C: Stage 1 for lending protocols / chains not covered yet (Liquity v2 forks, Silo v2, Dolomite, new chains)
 research-lending:
 	./tools/research_all.sh lending
+
+# every scored idea nobody measured yet (M4, I1, M5, R14, I11, I9/I10 on Ethereum + Arbitrum), one log
+research-unmeasured:
+	./tools/research_all.sh unmeasured
 
 # W6.1: which in-time races of the newest detect run were PUBLIC (winnable) vs SVR (never ours)
 research-races:

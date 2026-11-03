@@ -43,7 +43,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | R11 | crash-day study (which chains) | – | 3 research | ⬜ |
 | R12 | scheduled liquidations (timelocks) | – | 3 research | ⬜ |
 | R13 | PT time-decay oracles · hard-exit collateral (PT, ERC-4626) | – | 3 research | ⬜ part A of `tools/trigger_scan.py` |
-| R14 | Liquity redemptions | – | 3 research | ⬜ |
+| R14 | Liquity redemptions | – | 3 research | 🟡 tool ✅ 2026-11-03 (`tools/redemption_scan.py`, results/52) · run `make research-unmeasured` |
 | R15 | long-tail forks | – | 3 research | ⬜ |
 | R16 | Dutch-auction liquidations | – | 3 research | ⬜ |
 | R17 | cross-chain borrowers | – | 3 research | ⬜ |
@@ -72,9 +72,9 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | O5 | per-position cooldown after a failed attempt + seize buffer | – | safety | cooldown ✅ code 2026-10-31 (ROADMAP W6.1b); seize buffer: not needed for waiting plans (price pinned by the predicate), normal plans keep minProfit + 100/75/50/25/10 % sizes |
 | O6 | reorg-safe AMM state cache (amms-rs pattern) | – | engineering | M3 Rust sidecar |
 | I8 | Sui (liquidations Suilend / Navi / AlphaLend, Pyth push in one PTB; arb) | 4 | 🅿️ parked | arb ≈ $0 (sui-arb-scanner, OBSERVED) · liqs ≈ $1k/month base case (ESTIMATED) · new Move stack |
-| I9 | keeper bounties (public functions that pay the caller: harvest, earmarkRewards, rollover) | 7 | 2 scored | found by I12 · no capital |
-| I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 |
-| I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | test together with I4 (same oracle read) |
+| I9 | keeper bounties (public functions that pay the caller: harvest, earmarkRewards, rollover) | 7 | 2 scored | found by I12 · no capital · Base ❌ (results/48) · Ethereum + Arbitrum: `make research-unmeasured` |
+| I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 · Base ❌ (results/48) · Ethereum + Arbitrum: `make research-unmeasured` |
+| I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | 🟡 tool ✅ 2026-11-03 (`tools/oev_bids.py`, results/51: bid / GROSS per chain, like R20) · run `make research-unmeasured` |
 | I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | ✅ tested 2026-11-01 | ❌ Base, 3 windows: no open door ≥ $500/month (results/48); `make research-doors` monthly |
 
 ## Cards: flash-loan ideas (2026-10-21)
