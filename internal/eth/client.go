@@ -115,6 +115,27 @@ type ClientStats struct {
 	Requests, Throttled, Retried atomic.Int64
 	Fallbacks                    atomic.Int64 // calls moved to a fallback URL
 	Hedged, HedgeWins            atomic.Int64 // X8: reads also sent to the fallback / won by it
+	methods                      sync.Map     // method -> *atomic.Int64: HTTP requests sent (retries included)
+}
+
+// countMethod adds one sent request of this method (every attempt counts: a provider bills each one).
+func (s *ClientStats) countMethod(method string) {
+	v, ok := s.methods.Load(method)
+	if !ok {
+		v, _ = s.methods.LoadOrStore(method, new(atomic.Int64))
+	}
+	v.(*atomic.Int64).Add(1)
+}
+
+// Methods returns the requests sent per JSON-RPC method so far (2026-11-04: Alchemy's free 30M CU/month
+// ran out in 3.5 days; this shows which calls burn the budget).
+func (s *ClientStats) Methods() map[string]int64 {
+	out := map[string]int64{}
+	s.methods.Range(func(k, v any) bool {
+		out[k.(string)] = v.(*atomic.Int64).Load()
+		return true
+	})
+	return out
 }
 
 func NewClient(url string) *Client {
@@ -298,6 +319,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			return err
 		}
 		c.Stats.Requests.Add(1)
+		c.Stats.countMethod(method)
 		req, _ := http.NewRequestWithContext(ctx, "POST", urls[u], bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.HTTP.Do(req)

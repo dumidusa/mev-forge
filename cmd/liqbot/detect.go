@@ -209,6 +209,16 @@ func cmdDetect(args []string) int {
 		}
 		fmt.Printf("rpc2      2nd RPC on (%s): throttled / failed calls move there at once (W5.5)\n", host)
 	}
+	// every endpoint must serve THIS chain: a wrong URL (e.g. a Base RPC2 in HyperEVM's env) would feed the bot
+	// another chain's state and every check would look fine (2026-11-02 W5.7 setup trap)
+	cwarn, cerr := checkChainIDs(ctx, cfg.ChainID, map[string]string{"rpc (" + cfg.Provider() + ")": httpURL, "rpc2": rpc2})
+	for _, x := range cwarn {
+		logf("warning: %s", x)
+	}
+	if cerr != nil {
+		return fail("chain id", cerr)
+	}
+	fmt.Printf("rpc       %s · chain id %d checked\n", cfg.Provider(), cfg.ChainID)
 	mo := newMon(hookURL, func(s string) { fmt.Println(redact(s)) })
 	mo.rpcStats("bulk", rpc)
 	mo.rpcStats("hot", hot)
@@ -637,6 +647,7 @@ func cmdDetect(args []string) int {
 	var caughtUpAt time.Time
 	var catchUp, slow int
 	followStart := time.Now()
+	usageBase := methodsNow(rpc, hot) // per-method calls before following (discovery, snapshot) stay out of the per-day pace
 	type driftOut struct {
 		block uint64
 		n     int
@@ -1002,6 +1013,7 @@ loop:
 	}
 	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
+	printUsage(w, usageSince(usageBase, rpc, hot), time.Since(followStart))
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
 		_, p95, _ = pct(st.total)

@@ -124,3 +124,43 @@ func TestThrottleIsNotALogLimit(t *testing.T) {
 		t.Fatal("log range limit misclassified")
 	}
 }
+
+// 2026-11-04 (Alchemy free tier gone in 3.5 days): every HTTP attempt is counted per method, retries too,
+// because a provider bills each one.
+func TestMethodCounts(t *testing.T) {
+	ch := ethtest.Generate(ethtest.DefaultConfig())
+	srv := ch.Server()
+	defer srv.Close()
+	c := eth.NewClient(srv.URL)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		if _, err := c.ChainID(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.BlockNumber(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := c.Stats.Methods()
+	if got["eth_chainId"] != 3 || got["eth_blockNumber"] != 1 || len(got) != 2 {
+		t.Fatalf("methods %v, want eth_chainId 3 + eth_blockNumber 1", got)
+	}
+	if c.Stats.Requests.Load() != 4 {
+		t.Fatalf("requests %d, want 4 (= the sum of the per-method counts)", c.Stats.Requests.Load())
+	}
+
+	ch2 := ethtest.Generate(ethtest.DefaultConfig())
+	ch2.ThrottleHTTPEvery = 2 // every 2nd request refused once -> retried -> billed twice
+	srv2 := ch2.Server()
+	defer srv2.Close()
+	c2 := fastClient(srv2.URL)
+	for i := 0; i < 10; i++ {
+		if _, err := c2.BlockNumber(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := c2.Stats.Methods()["eth_blockNumber"]
+	if m != c2.Stats.Requests.Load() || m <= 10 {
+		t.Fatalf("eth_blockNumber counted %d, requests %d: retries must count", m, c2.Stats.Requests.Load())
+	}
+}

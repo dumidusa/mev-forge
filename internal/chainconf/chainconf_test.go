@@ -86,3 +86,55 @@ func TestAaveAllOrNone(t *testing.T) {
 		t.Fatalf("half an Aave group must fail: %v", err)
 	}
 }
+
+// Any provider (2026-11-04): <CHAIN>_RPC_URL beats Alchemy; HyperEVM reads its OWN env name, so a Base URL in
+// the same .env never reaches chain #2; no WS URL with a custom provider = HTTP polling (never a guessed wss).
+func TestProviderURLOverride(t *testing.T) {
+	base, err := Load("../../config/base.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hyper, err := Load("../../config/hyperevm.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALCHEMY_KEY", "alchemy-secret")
+	if base.Provider() != "alchemy" {
+		t.Fatalf("no override -> alchemy, got %s", base.Provider())
+	}
+	if u, _ := base.WSURL(); u != "wss://base-mainnet.g.alchemy.com/v2/alchemy-secret" {
+		t.Fatalf("alchemy ws %s", u)
+	}
+	t.Setenv("BASE_RPC_URL", "https://base.example-rpc.com/v1/dkey-777")
+	if base.URLEnvName() != "BASE_RPC_URL" || hyper.URLEnvName() != "HYPEREVM_RPC_URL" {
+		t.Fatalf("env names %s %s", base.URLEnvName(), hyper.URLEnvName())
+	}
+	if u, err := base.RPCURL(); err != nil || u != "https://base.example-rpc.com/v1/dkey-777" {
+		t.Fatalf("override %s %v", u, err)
+	}
+	if base.Provider() != "custom (base.example-rpc.com)" {
+		t.Fatalf("provider %q (must name the host only, never the key)", base.Provider())
+	}
+	if u, err := base.WSURL(); err != nil || u != "" {
+		t.Fatalf("custom http without ws -> \"\" (poll), got %q %v", u, err)
+	}
+	if u, _ := hyper.RPCURL(); !strings.Contains(u, "hyperliquid-mainnet.g.alchemy.com") {
+		t.Fatalf("HyperEVM must not take BASE_RPC_URL: %s", u)
+	}
+	t.Setenv("BASE_WS_URL", "wss://base.example-rpc.com/ws/dkey-777")
+	if u, _ := base.WSURL(); u != "wss://base.example-rpc.com/ws/dkey-777" {
+		t.Fatalf("ws override %s", u)
+	}
+	if msg := base.Redact("dial wss://base.example-rpc.com/ws/dkey-777 and https://base.example-rpc.com/v1/dkey-777"); strings.Contains(msg, "dkey-777") {
+		t.Fatalf("custom URL key leaked: %s", msg)
+	}
+	t.Setenv("BASE_RPC_URL", "base.example-rpc.com/no-scheme")
+	if _, err := base.RPCURL(); err == nil {
+		t.Fatal("a URL without http(s):// must be refused")
+	}
+	t.Setenv("BASE_RPC_URL", "")
+	t.Setenv("BASE_WS_URL", "https://wrong-scheme")
+	if _, err := base.WSURL(); err == nil {
+		t.Fatal("a ws URL without ws(s):// must be refused")
+	}
+}

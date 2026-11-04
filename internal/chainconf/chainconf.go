@@ -26,6 +26,11 @@ type Config struct {
 	RPC         struct {
 		AlchemyNetwork string `json:"alchemy_network"`
 		KeyEnv         string `json:"key_env"`
+		// Any provider (2026-11-04, Alchemy's free tier ran out): env names holding a full https:// RPC URL and
+		// its wss:// URL. Empty = <CHAIN>_RPC_URL / <CHAIN>_WS_URL (e.g. BASE_RPC_URL), so one .env can never
+		// point HyperEVM at a Base node. Unset env = Alchemy as before.
+		URLEnv   string `json:"url_env,omitempty"`
+		WSURLEnv string `json:"ws_url_env,omitempty"`
 	} `json:"rpc"`
 	HyperSync struct {
 		URL      string `json:"url"`
@@ -140,18 +145,68 @@ func (c *Config) Names() []string {
 	return out
 }
 
-// RPCURL builds the Alchemy URL from the key in env. The result contains the
-// key: never print it; use Redact on any text that may include it.
+// URLEnvName / WSURLEnvName: the env names that hold a provider's own URLs (see RPC.URLEnv).
+func (c *Config) URLEnvName() string {
+	if c.RPC.URLEnv != "" {
+		return c.RPC.URLEnv
+	}
+	return strings.ToUpper(c.Chain) + "_RPC_URL"
+}
+
+func (c *Config) WSURLEnvName() string {
+	if c.RPC.WSURLEnv != "" {
+		return c.RPC.WSURLEnv
+	}
+	return strings.ToUpper(c.Chain) + "_WS_URL"
+}
+
+// Provider says where RPCURL points: "alchemy" or "custom (<host>)" (never the key or the path).
+func (c *Config) Provider() string {
+	u := os.Getenv(c.URLEnvName())
+	if u == "" {
+		return "alchemy"
+	}
+	return "custom (" + hostOf(u) + ")"
+}
+
+func hostOf(u string) string {
+	if i := strings.Index(u, "://"); i >= 0 {
+		u = u[i+3:]
+	}
+	if i := strings.IndexAny(u, "/?"); i >= 0 {
+		u = u[:i]
+	}
+	return u
+}
+
+// RPCURL: the provider URL from <CHAIN>_RPC_URL when set (any provider), else the Alchemy URL built from the
+// key. The result can contain a key: never print it; use Redact on any text that may include it.
 func (c *Config) RPCURL() (string, error) {
+	if u := os.Getenv(c.URLEnvName()); u != "" {
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			return "", fmt.Errorf("env %s must be an http(s):// URL", c.URLEnvName())
+		}
+		return u, nil
+	}
 	key := os.Getenv(c.RPC.KeyEnv)
 	if key == "" {
-		return "", fmt.Errorf("env %s is not set", c.RPC.KeyEnv)
+		return "", fmt.Errorf("env %s is not set (or set %s to another provider's URL)", c.RPC.KeyEnv, c.URLEnvName())
 	}
 	return fmt.Sprintf("https://%s.g.alchemy.com/v2/%s", c.RPC.AlchemyNetwork, key), nil
 }
 
-// WSURL is the websocket form of RPCURL (same key, same rules).
+// WSURL: <CHAIN>_WS_URL when set; with a custom RPC URL and no WS URL -> "" (heads come from HTTP polling;
+// providers put websockets on other paths, so the https URL is never guessed into a wss one); else Alchemy wss.
 func (c *Config) WSURL() (string, error) {
+	if u := os.Getenv(c.WSURLEnvName()); u != "" {
+		if !strings.HasPrefix(u, "wss://") && !strings.HasPrefix(u, "ws://") {
+			return "", fmt.Errorf("env %s must be a ws(s):// URL", c.WSURLEnvName())
+		}
+		return u, nil
+	}
+	if os.Getenv(c.URLEnvName()) != "" {
+		return "", nil
+	}
 	u, err := c.RPCURL()
 	if err != nil {
 		return "", err
@@ -161,7 +216,7 @@ func (c *Config) WSURL() (string, error) {
 
 // Redact replaces every secret this config refers to with "***".
 func (c *Config) Redact(s string) string {
-	for _, env := range []string{c.RPC.KeyEnv, c.HyperSync.TokenEnv} {
+	for _, env := range []string{c.URLEnvName(), c.WSURLEnvName(), c.RPC.KeyEnv, c.HyperSync.TokenEnv} {
 		if v := os.Getenv(env); len(v) >= 4 {
 			s = strings.ReplaceAll(s, v, "***")
 		}

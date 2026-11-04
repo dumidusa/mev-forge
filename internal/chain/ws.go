@@ -23,6 +23,10 @@ type WSHeads struct {
 }
 
 func (w *WSHeads) Run(ctx context.Context) {
+	if w.URL == "" { // a provider set by URL only, without a websocket URL: the HTTP poll delivers the heads
+		w.Logf("websocket: no URL set; new heads come from HTTP polling only")
+		return
+	}
 	wait := 500 * time.Millisecond
 	for first := true; ctx.Err() == nil; first = false {
 		if !first {

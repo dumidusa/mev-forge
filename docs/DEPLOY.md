@@ -102,3 +102,18 @@ offline, also while the bot runs:
 How to tune from these numbers (one knob a day, safe ranges, the log): [`docs/TUNING.md`](TUNING.md).
 The last line counts **clean days** (a landed or reverted tx and NET ≥ 0). W6.4: raise the caps one step only after
 14 clean days in a row; a person decides, the bot never raises its own caps.
+
+## 6. RPC providers (2026-11-04: Alchemy's free 30M CU/month ran out in 3.5 days)
+
+The bot is no longer Alchemy-only. Put any provider's own URLs in `.env` (keys stay in the URL, the file stays mode 600):
+
+| env | used for | empty |
+|---|---|---|
+| `BASE_RPC_URL` | every HTTP call on Base | Alchemy (`ALCHEMY_KEY`) |
+| `BASE_WS_URL` | new heads + Flashblocks pending logs | HTTP polling only (no Flashblocks preview) |
+| `HYPEREVM_RPC_URL` / `HYPEREVM_WS_URL` | the same for chain #2 (its own names: a Base URL can never reach it) | Alchemy |
+| `RPC2_URL` | backup for throttled / failed calls | one RPC |
+
+At start detect checks `eth_chainId` of the RPC and RPC2: a wrong chain stops it; an endpoint that does not answer
+(out of credits) is only a warning, the fallback carries the bot. The report shows **`rpc usage (who burns the budget)`**:
+calls per method, per minute, and an Alchemy-CU-per-day estimate. Read it after a 10-minute run before choosing a plan.
