@@ -47,6 +47,29 @@ E (Mantle) only after `config/mantle.json` exists and doctor passes (not yet).
 (With docker: put the same flags in the compose `command:` of two services.) Both read only; the RPC load of B is
 **lower** than A (X5 answers quotes locally).
 
+## 2b. Validity E2E (W5.1b c): once, any day of the week, on the Mac
+
+W5.7 proves the bot DECIDES right; this proves the Base sequencer really parks our validity tx and promotes it
+after the trigger (the core of W6). Option C = Base MAINNET with 2 small TEST wallets (docs/VALIDITY_E2E.md):
+~$5 of ETH on Base, of which only cents are spent (ESTIMATED); the rest stays and can fund W6 later.
+
+```bash
+mkdir -p ~/mev-keys && chmod 700 ~/mev-keys
+cast wallet new ~/mev-keys
+cast wallet new ~/mev-keys
+```
+Binance: USDT → ETH (Convert), then Withdraw ETH, **network Base**, to wallet B. Then:
+```bash
+cast balance <B> --rpc-url https://mainnet.base.org --ether
+cast send <A> --value 0.0005ether --rpc-url https://mainnet.base.org --keystore ~/mev-keys/<B file>
+cd contracts && forge create src/e2e/Flag.sol:Flag --rpc-url https://mainnet.base.org --keystore ~/mev-keys/<B file> --broadcast && cd ..
+go build -o bin/liqbot ./cmd/liqbot
+read -s "E2E_PW_A?password A: "; export E2E_PW_A; echo
+read -s "E2E_PW_B?password B: "; export E2E_PW_B; echo
+./bin/liqbot validity-e2e -mainnet i-pay-real-gas --flag 0x<Flag> --key-a ~/mev-keys/<A file> --key-b ~/mev-keys/<B file>
+```
+Needs no Alchemy (public Base RPC + sequencer). Report: `results/34-validity-e2e/validity_e2e_<utc>.txt`.
+
 ## 3. Day 1: 10-minute look
 
 | Look at | Healthy | If not |
@@ -65,14 +88,15 @@ E (Mantle) only after `config/mantle.json` exists and doctor passes (not yet).
 | does X10b work? | M1 `dropped` reasons: `size … above cap` | should be ~0 now |
 | is the X1 bid right? | `bid audit (W6.1, G4)` line, `make research-races` | tune `bid_waiting_share_bps` (docs/TUNING.md) |
 | X4 lanes: closeness or first-passage? | `make research-lanes` | set `-m1-lane-model` |
-| ready for W6? | QA_W5 §9 table filled, 7 days without a crash | yes → **docs/W6_DAY1.md** (wallets, deploy, validity e2e, go live) |
+| does the sequencer obey our validity tx? | §2b `validity-e2e` report | **all 5 steps PASS** (a FAIL = fix `internal/validity` before any live tx) |
+| ready for W6? | QA_W5 §9 table filled, 7 days without a crash, **E2E PASS** | yes → **docs/W6_DAY1.md** (wallets, deploy, go live) |
 
 **Before W6:** raise `max_gas_day_usd` in `config/base_modules_w6.json`. It counts the planned tips, and
 X1's 10 % bid needs room. This is your decision: the code ceiling is $20 per day.
 
 ## 5. What to paste to Claude at the end
 
-Also for C and D: the C report (`results/10-detect-live/C/*_report.txt`: drift lines, `real liquidations` line, IRM line) and the D final report (`gaps`, `who took it`, `lived through`).
+Also the E2E report (`results/34-validity-e2e/validity_e2e_*.txt`, all 5 lines). Also for C and D: the C report (`results/10-detect-live/C/*_report.txt`: drift lines, `real liquidations` line, IRM line) and the D final report (`gaps`, `who took it`, `lived through`).
 
 
 ```bash
