@@ -133,7 +133,7 @@ def main():
         print(s, flush=True)
         L.append(s)
 
-    rpc = m.RPC(os.environ.get("RPC_BASE") or f"https://base-mainnet.g.alchemy.com/v2/{a.key}", a.rps)
+    rpc = m.RPC(m.rpc_url("base", a.key), a.rps)
     pools = {}
     for name, p in POOLS:
         try:

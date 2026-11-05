@@ -210,7 +210,7 @@ def main():
     if not a.key or not a.envio_token:
         sys.exit("need ALCHEMY_KEY and ENVIO_API_TOKEN")
     os.makedirs(a.out_dir, exist_ok=True)
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{a.key}", 10)
+    rpc = m.RPC(m.rpc_url("base", a.key), 10)
     latest = m.ih(rpc.call("eth_blockNumber", []))
     now = m.ih(rpc.call("eth_getBlockByNumber", [m.hx(latest), False])["timestamp"])
     start = m.block_at(rpc, now - int(a.days * 86400), 0, latest)

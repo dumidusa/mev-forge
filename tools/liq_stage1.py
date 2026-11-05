@@ -837,7 +837,7 @@ def month_table(events):
 
 # ======================================================================== main
 def scan_chain(chain, a, t0, t1, say):
-    url = os.environ.get(f"RPC_{chain.upper()}") or f"https://{m.CHAINS[chain][0]}.g.alchemy.com/v2/{a.key}"
+    url = m.rpc_url(chain, a.key)
     rpc = m.RPC(url, a.rps)
     latest = m.ih(rpc.call("eth_blockNumber", []))
     head = rpc.call("eth_getBlockByNumber", [m.hx(latest), False])

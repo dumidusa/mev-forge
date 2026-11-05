@@ -65,7 +65,7 @@ def main():
         if c not in m.CHAINS:
             lines.append(f"  {c:10} SKIP  unknown chain (add it to liq_survey_multi.CHAINS)")
             continue
-        url = os.environ.get(f"RPC_{c.upper()}") or (f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{key}" if key else None)
+        url = m.rpc_url(c, key)
         if not url:
             lines.append(f"  {c:10} SKIP  no ALCHEMY_KEY / RPC_{c.upper()}")
             continue

@@ -394,8 +394,7 @@ class Chain:
     """One chain's RPC + caches. Every helper returns None on failure (a study never stops for one tx)."""
 
     def __init__(self, name, key, rps):
-        url = os.environ.get(f"RPC_{name.upper()}") or (
-            f"https://{m.CHAINS[name][0]}.g.alchemy.com/v2/{key}" if key and name in m.CHAINS else None)
+        url = m.rpc_url(name, key)
         self.name, self.rpc = name, (m.RPC(url, rps) if url else None)
         self.blocks, self.codes, self.params, self.no_topic_logs, self.errors = {}, {}, {}, False, Counter()
 

@@ -158,7 +158,7 @@ def main():
     key = os.environ.get("ALCHEMY_KEY")
     if not key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY (archive) or BASE_RPC")
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", a.rps)
+    rpc = m.RPC(m.rpc_url("base", key), a.rps)
     with open(a.liqs) as fh:
         rows = pick(list(csv.DictReader(fh)), a.n)
     print(f"input {a.liqs}: {len(rows)} txs (biggest GROSS bonus first)")

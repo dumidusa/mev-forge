@@ -269,7 +269,7 @@ def receipt_logs(rc):
 
 
 def scan_chain(chain, a, say):
-    rpc = m.RPC(os.environ.get(f"RPC_{chain.upper()}") or f"https://{m.CHAINS[chain][0]}.g.alchemy.com/v2/{a.key}", a.rps)
+    rpc = m.RPC(m.rpc_url(chain, a.key), a.rps)
     venues = check_venues(rpc, VENUES[chain], say)
     if not venues:
         return None

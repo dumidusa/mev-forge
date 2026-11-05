@@ -99,6 +99,26 @@ UA = {"Content-Type": "application/json", "User-Agent": "liq-survey/1.0"}
 
 
 # ======================================================================== RPC
+def rpc_url(chain, key=None):
+    """RPC URL for a chain (2026-11-04: Alchemy's free 30M CU/month ran out in 3.5 days -> any provider).
+    First set wins: <CHAIN>_RPC_URL (the same name the Go bot reads, e.g. BASE_RPC_URL) · RPC_<CHAIN> ·
+    BASE_RPC (old name, Base only) · Alchemy from the key. None = no URL (no env and no key / unknown chain)."""
+    c = chain.lower()
+    for name in (f"{c.upper()}_RPC_URL", f"RPC_{c.upper()}") + (("BASE_RPC",) if c == "base" else ()):
+        v = os.environ.get(name)
+        if v:
+            return v
+    if key and c in CHAINS:
+        return f"https://{CHAINS[c][0]}.g.alchemy.com/v2/{key}"
+    return None
+
+
+def provider_of(url):
+    """host of an RPC URL, for logs (never the key / path)"""
+    u = (url or "").split("://", 1)[-1]
+    return u.split("/", 1)[0].split("?", 1)[0] or "?"
+
+
 class RPC:
     def __init__(self, url, rps):
         self.url, self.gap, self.lock, self.last, self.calls = url, 1.0 / rps, threading.Lock(), 0.0, 0
@@ -577,7 +597,7 @@ def main():
 
     all_rows, done, price_cache = [], [], {}
     for c in chains:
-        url = overrides.get(c) or f"https://{CHAINS[c][0]}.g.alchemy.com/v2/{a.key}"
+        url = overrides.get(c) or rpc_url(c, a.key)
         print(f"\n== {c} ==")
         try:
             rows = scan_chain(c, url, a, px, eth_px, btc_px, price_cache)

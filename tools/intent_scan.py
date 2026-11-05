@@ -191,7 +191,7 @@ def main():
     chains = sorted((set(a.across_chains.split(",")) | set(a.uniswapx_chains.split(","))) - {""})
     for c in chains:
         try:
-            rpc = m.RPC(os.environ.get(f"RPC_{c.upper()}") or f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{a.key}", a.rps)
+            rpc = m.RPC(m.rpc_url(c, a.key), a.rps)
             latest = m.ih(rpc.call("eth_blockNumber", []))
             now = m.ih(rpc.call("eth_getBlockByNumber", [m.hx(latest), False])["timestamp"])
             start = m.block_at(rpc, now - int(a.days * 86400), 0, latest)

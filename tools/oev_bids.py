@@ -164,7 +164,7 @@ def main():
         c = r["chain"]
         if c not in m.CHAINS:
             continue
-        rpc = rpcs.setdefault(c, m.RPC(f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{key}", a.rps))
+        rpc = rpcs.setdefault(c, m.RPC(m.rpc_url(c, key), a.rps))
         try:
             rc = rpc.call("eth_getTransactionReceipt", [r["tx"]]) or {}
         except Exception as e:

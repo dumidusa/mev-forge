@@ -193,7 +193,7 @@ def report(chain, days, rows, sampled, say):
 
 
 def scan(chain, a, key, token, say):
-    rpc = m.RPC(f"https://{m.CHAINS[chain][0]}.g.alchemy.com/v2/{key}", a.rps)
+    rpc = m.RPC(m.rpc_url(chain, key), a.rps)
     head = int(rpc.call("eth_blockNumber", []), 16)
     now = int(rpc.call("eth_getBlockByNumber", [hex(head), False])["timestamp"], 16)
     start = m.block_at(rpc, now - a.days * 86400, m.FIRST_EVM_BLOCK.get(chain, 1), head)

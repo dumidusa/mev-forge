@@ -25,7 +25,7 @@ def main():
     key = os.environ.get("ALCHEMY_KEY")
     if not key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY or BASE_RPC")
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", 10)
+    rpc = m.RPC(m.rpc_url("base", key), 10)
     txs = sys.argv[1:]
     if not txs:
         with open("contracts/test/fixtures/replays.json") as fh:

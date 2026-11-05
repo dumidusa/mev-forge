@@ -262,7 +262,7 @@ def main():
             s["cls"] = "NO_RPC"
             continue
         if c not in rpcs:
-            rpcs[c] = m.RPC(os.environ.get(f"RPC_{c.upper()}") or f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{key}", a.rps)
+            rpcs[c] = m.RPC(m.rpc_url(c, key), a.rps)
         rpc = rpcs[c]
         try:
             rc = rpc.call("eth_getTransactionReceipt", [s["tx"]])

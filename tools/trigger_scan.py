@@ -190,7 +190,7 @@ def morpho_market_id(receipt, venue, borrower):
 # ---------------------------------------------------------------- main
 def rpc_for(c, key, rps, cache):
     if c not in cache:
-        url = os.environ.get(f"RPC_{c.upper()}") or (f"https://{m.CHAINS[c][0]}.g.alchemy.com/v2/{key}" if c in m.CHAINS else None)
+        url = m.rpc_url(c, key)
         cache[c] = m.RPC(url, rps) if url else None
     return cache[c]
 

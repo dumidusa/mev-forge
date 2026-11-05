@@ -173,7 +173,7 @@ def main():
     key = os.environ.get("ALCHEMY_KEY")
     if not key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY or BASE_RPC")
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", a.rps)
+    rpc = m.RPC(m.rpc_url("base", key), a.rps)
     rule = load_rule(a.rule)
     with open(a.liqs) as fh:
         raw = [r for r in csv.DictReader(fh) if r.get("tx")]

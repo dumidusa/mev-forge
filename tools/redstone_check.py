@@ -128,7 +128,7 @@ def main():
     key, token = os.environ.get("ALCHEMY_KEY"), os.environ.get("ENVIO_API_TOKEN")
     if not key or not token:
         sys.exit("needs ALCHEMY_KEY and ENVIO_API_TOKEN in the environment")
-    rpc = m.RPC(f"https://{m.CHAINS['hyperevm'][0]}.g.alchemy.com/v2/{key}", 8)
+    rpc = m.RPC(m.rpc_url("hyperevm", key), 8)
     hs = s1.HyperSync("hyperevm", token)
     head = int(rpc.call("eth_blockNumber", []), 16)
     q = {"logs": [{"address": [ADAPTER], "topics": [[T_VALUE_UPDATE]]}],

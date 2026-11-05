@@ -235,7 +235,7 @@ fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "unmeasured" ]; then
   # 2026-11-03: every scored idea nobody measured yet (docs/IDEAS.md board), in one run. All read-only, no capital.
-  for t in test_redemption_scan test_oev_bids test_door_scan test_rate_arb_scan test_intent_scan test_cexdex_scan; do
+  for t in test_rpc_url test_redemption_scan test_oev_bids test_door_scan test_rate_arb_scan test_intent_scan test_cexdex_scan; do
     run "tests: $t (offline)" "$PY" "tools/$t.py" || ok=0
   done
   if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; else

@@ -483,7 +483,7 @@ def main():
         print(s, flush=True)
         out_lines.append(s)
 
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{a.key}", 10)
+    rpc = m.RPC(m.rpc_url("base", a.key), 10)
     tok = m.Tokens(rpc, "base", None, {})
     want = {x.strip().lower() for x in a.markets.split(",") if x.strip()}
     ids = sorted(want) if want else sorted({r["market"].lower() for r in csv.DictReader(open(a.liqs))})

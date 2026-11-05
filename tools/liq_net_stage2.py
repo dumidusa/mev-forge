@@ -568,7 +568,7 @@ def main():
     a = ap.parse_args()
     if not a.key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY (archive) or BASE_RPC")
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{a.key}", a.rps)
+    rpc = m.RPC(m.rpc_url("base", a.key), a.rps)
     os.makedirs(a.out_dir, exist_ok=True)
     cache = os.path.join(a.out_dir, "_cache", "quotes.tsv") if a.cache else None
     if cache:

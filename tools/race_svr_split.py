@@ -81,7 +81,7 @@ def main():
     key = os.environ.get("ALCHEMY_KEY")
     if not key and not os.environ.get("BASE_RPC"):
         sys.exit("need ALCHEMY_KEY or BASE_RPC")
-    rpc = m.RPC(os.environ.get("BASE_RPC") or f"https://base-mainnet.g.alchemy.com/v2/{key}", a.rps)
+    rpc = m.RPC(m.rpc_url("base", key), a.rps)
     with open(a.races) as fh:
         rows = list(csv.DictReader(fh))
     txs = sorted({r["tx"] for r in rows if r.get("race") in KEEP})
