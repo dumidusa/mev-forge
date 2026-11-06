@@ -170,7 +170,10 @@ func cmdValidityE2E(args []string) int {
 	var flagTo [20]byte
 	copy(flagTo[:], to)
 	tip := uint64(*tipGwei * 1e9)
-	trigger, err := sender.New(b, []sender.RPC{rpc})
+	// the trigger goes to the sequencer too (docs.base.org Connect to Base: "Transaction submission" endpoint), like
+	// the live sender: run 1 (2026-11-06) sent it via the public RPC only and it landed 21 blocks later, after
+	// the parked tx had expired (park block + 20) -> step 4 could not pass
+	trigger, err := sender.New(b, []sender.RPC{rpc, seq})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -227,7 +230,8 @@ func cmdValidityE2E(args []string) int {
 
 	// 1-2. park, then nothing may happen while the flag is 0
 	nA := nonceOf(a)
-	vs, hashA, h1, err := park(1, 20, "e2e-promote")
+	const promoteExpiry = 29 // the longest bound Base allows (60 s): room for a slow trigger
+	vs, hashA, h1, err := park(1, promoteExpiry, "e2e-promote")
 	check(err == nil, "1 sequencer accepts the validity tx", fmt.Sprintf("block %d, tx 0x%x… %v", h1.Number, hashA[:6], errOr(err)))
 	if err != nil {
 		return finishE2E(w, &rep, *outDir, stamp, pass, fail)
@@ -236,12 +240,20 @@ func cmdValidityE2E(args []string) int {
 	check(nonceOf(a) == nA, "2 parked: not included while flag = 0", fmt.Sprintf("A nonce still %d after 3 blocks (no gas paid)", nA))
 
 	// 3-4. trigger, then A must land right after
+	sentB := time.Now()
 	hashB, err := setFlag(1)
 	check(err == nil, "3 trigger tx set(1) sent", fmt.Sprintf("%s %v", hashB, errOr(err)))
 	if err == nil {
-		rB := waitReceipt(hashB, 30*time.Second)
+		rB := waitReceipt(hashB, 60*time.Second)
+		if rB != nil {
+			fmt.Fprintf(w, "info  trigger mined in block %d, %.1f s after sending · parked tx valid up to block %d\n",
+				qty(rB.BlockNumber), time.Since(sentB).Seconds(), h1.Number+promoteExpiry)
+		}
 		rA := waitReceipt("0x"+hex.EncodeToString(hashA[:]), 30*time.Second)
 		switch {
+		case rB != nil && rA == nil && qty(rB.BlockNumber) > h1.Number+promoteExpiry:
+			check(false, "4 promoted after the trigger", fmt.Sprintf("NOT A VERDICT: the trigger landed in block %d, after the parked tx expired (block %d) -> rerun",
+				qty(rB.BlockNumber), h1.Number+promoteExpiry))
 		case rB == nil || rA == nil:
 			check(false, "4 promoted after the trigger", fmt.Sprintf("receipts: trigger %v, parked %v (not mined in 30 s)", rB != nil, rA != nil))
 		default:
@@ -257,7 +269,7 @@ func cmdValidityE2E(args []string) int {
 				bB, iB, bA, iA, rA.Status, gap))
 		}
 	}
-	if _, err := vs.Settle(ctx, h1.Number+21); err != nil {
+	if _, err := vs.Settle(ctx, h1.Number+promoteExpiry+1); err != nil {
 		fmt.Fprintf(w, "note  settle: %v\n", err)
 	}
 
