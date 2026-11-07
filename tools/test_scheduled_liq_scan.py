@@ -191,6 +191,43 @@ def test_scan_chain_fake():
     assert c["deployment"] == fc.CM and c["gov"] == "direct" and c["liqs_after"] == 1 and c["bonus_after"] == 70.0
 
 
+def test_old_threshold_from_history():
+    """2026-11-08: the old LT comes from the previous config event (HyperSync from block 0): no archive call"""
+    fc = FakeChain()
+    got = []
+
+    def fake_logs(chain, topics, start, end, address=None, rpc=None, token=None, say=print):
+        got.append((start, end))
+        if s.T_AAVE_CFG in topics:
+            return [{"topics": [s.T_AAVE_CFG, T(ASSET)], "data": "0x" + W(7500) + W(8000) + W(10500),
+                     "address": fc.CF, "blockNumber": hex(100), "logIndex": "0x1", "transactionHash": "0xcut1"},
+                    {"topics": [s.T_AAVE_CFG, T(ASSET)], "data": "0x" + W(7500) + W(8600) + W(10500),   # history: LT 86 %
+                     "address": fc.CF, "blockNumber": hex(50), "logIndex": "0x0", "transactionHash": "0xold"}]
+        return [{"topics": [s.T_PAYLOAD_QUEUE], "data": "0x" + W(7), "blockNumber": hex(40)}]
+    old_url, old_rpc, old_logs = s.m.rpc_url, s.m.RPC, s.hs.logs
+    old_tok = os.environ.get("ENVIO_API_TOKEN")
+    os.environ["ENVIO_API_TOKEN"] = "test"
+    s.m.rpc_url, s.m.RPC, s.hs.logs = (lambda c, k=None: "http://fake"), (lambda url, rps: fc), fake_logs
+    try:
+        rows = [dict(chain="base", protocol="aave", venue=fc.P, tok_c=ASSET, block=100, ts=20_000, bonus_usd=500.0, bot="a"),
+                dict(chain="base", protocol="aave", venue=fc.P, tok_c=ASSET, block=5_000, ts=1_000_000, bonus_usd=1.0, bot="b")]
+
+        class A:
+            key, rps, hours, queue_days = None, 5, 24, 14
+            block_s = {"base": 0.2}
+        cuts = s.scan_chain("base", rows, A, lambda *_: None)
+    finally:
+        s.m.rpc_url, s.m.RPC, s.hs.logs = old_url, old_rpc, old_logs
+        if old_tok is None:
+            os.environ.pop("ENVIO_API_TOKEN", None)
+        else:
+            os.environ["ENVIO_API_TOKEN"] = old_tok
+    assert got[0] == (0, 5_000), got                      # history from block 0
+    assert [c["tx"] for c in cuts] == ["0xcut1"] and cuts[0]["old"] == 0.86 and cuts[0]["new"] == 0.8
+    calls = [m for m in fc.methods if m == "eth_call"]
+    assert len(calls) == 2, fc.methods                    # provider + configurator only: no archive getConfiguration
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

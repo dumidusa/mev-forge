@@ -32,6 +32,22 @@ def test_order_and_per_chain():
     clean()
 
 
+def test_public_only():
+    """RPC_PUBLIC_ONLY=1: research never uses the live bot's dRPC key or Alchemy (2026-11-08)"""
+    clean()
+    os.environ["BASE_RPC_URL"] = "https://lb.drpc.org/base/KEY"
+    os.environ["RPC_PUBLIC_ONLY"] = "1"
+    try:
+        assert m.rpc_url("base", "k1") == "https://base-rpc.publicnode.com"
+        assert "KEY" not in (m.rpc_url("base", "k1") or "") and "alchemy" not in (m.rpc_url("ethereum", "k1") or "")
+        assert m.rpc_url("hyperevm", "k1") == "https://rpc.hyperliquid.xyz/evm"
+        assert m.rpc_url("zksync", "k1") is None                  # no public URL known: the tool skips the chain
+        assert all(set(m.PUBLIC_RPC) <= set(m.CHAINS) for _ in [0])
+    finally:
+        os.environ.pop("RPC_PUBLIC_ONLY", None)
+        clean()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

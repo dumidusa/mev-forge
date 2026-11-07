@@ -99,11 +99,31 @@ UA = {"Content-Type": "application/json", "User-Agent": "liq-survey/1.0"}
 
 
 # ======================================================================== RPC
+# Free public RPCs, no key (RPC_PUBLIC_ONLY=1: research that must not touch the live bot's dRPC key, 2026-11-08).
+# publicnode: base / ethereum / arbitrum / optimism / unichain used by tools/arb_anatomy.py; the other hosts follow
+# publicnode's naming (ASSUMED: a chain that does not answer is reported and skipped by the tool). publicnode
+# limits: no archive state, <= 10 addresses and 1 block for address-less getLogs -> pair with ENVIO_API_TOKEN.
+PUBLIC_RPC = {
+    "ethereum": "https://ethereum-rpc.publicnode.com", "base": "https://base-rpc.publicnode.com",
+    "arbitrum": "https://arbitrum-one-rpc.publicnode.com", "optimism": "https://optimism-rpc.publicnode.com",
+    "unichain": "https://unichain-rpc.publicnode.com", "polygon": "https://polygon-bor-rpc.publicnode.com",
+    "bsc": "https://bsc-rpc.publicnode.com", "avalanche": "https://avalanche-c-chain-rpc.publicnode.com/ext/bc/C/rpc",
+    "gnosis": "https://gnosis-rpc.publicnode.com", "linea": "https://linea-rpc.publicnode.com",
+    "scroll": "https://scroll-rpc.publicnode.com", "mantle": "https://mantle-rpc.publicnode.com",
+    "sonic": "https://sonic-rpc.publicnode.com", "celo": "https://celo-rpc.publicnode.com",
+    "berachain": "https://berachain-rpc.publicnode.com", "blast": "https://blast-rpc.publicnode.com",
+    "fraxtal": "https://fraxtal-rpc.publicnode.com", "sei": "https://sei-evm-rpc.publicnode.com",
+    "hyperevm": "https://rpc.hyperliquid.xyz/evm",
+}
+
+
 def rpc_url(chain, key=None):
     """RPC URL for a chain (2026-11-04: Alchemy's free 30M CU/month ran out in 3.5 days -> any provider).
     First set wins: <CHAIN>_RPC_URL (the same name the Go bot reads, e.g. BASE_RPC_URL) · RPC_<CHAIN> ·
     BASE_RPC (old name, Base only) · Alchemy from the key. None = no URL (no env and no key / unknown chain)."""
     c = chain.lower()
+    if os.environ.get("RPC_PUBLIC_ONLY") == "1":  # never the env URLs (dRPC) or Alchemy: free public nodes only
+        return PUBLIC_RPC.get(c)
     for name in (f"{c.upper()}_RPC_URL", f"RPC_{c.upper()}") + (("BASE_RPC",) if c == "base" else ()):
         v = os.environ.get(name)
         if v:

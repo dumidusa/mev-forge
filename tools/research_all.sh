@@ -27,6 +27,7 @@
 #   make research-unmeasured  every scored idea nobody measured yet: M4 rate arb (F1+F2) · I1 intents · M5 CEX-DEX (R10)
 #                          · R14 redemptions · I11 OEV bids · I9/I10 door scan on Ethereum + Arbitrum (ENVIO + ALCHEMY, ~2-4 h)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
+#   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
 #                          (ALCHEMY_KEY or <CHAIN>_RPC_URL for names / archive reads; ENVIO_API_TOKEN for topic-only logs)
 #   make research-lending  idea C: Stage 1 for Liquity v2 forks + Silo v2 + Dolomite + new chains (90 d, ENVIO + ALCHEMY)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
@@ -82,6 +83,13 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
+# PUBLIC=1 (2026-11-08): free public RPCs only (publicnode, Hyperliquid), never the env URLs (the live bot's dRPC
+# key) or Alchemy; logs via HyperSync. Today: make research-longtail PUBLIC=1 -> needs only ENVIO_API_TOKEN
+if [ "${PUBLIC:-}" = "1" ]; then
+  export RPC_PUBLIC_ONLY=1
+  KEYS="ENVIO_API_TOKEN"
+  say "PUBLIC=1: public RPCs only (publicnode / Hyperliquid), no dRPC, no Alchemy; logs via HyperSync"
+fi
 for k in $KEYS; do
   if [ -z "${!k:-}" ]; then say "ERROR: env $k is not set (export it first)"; exit 1; fi
 done

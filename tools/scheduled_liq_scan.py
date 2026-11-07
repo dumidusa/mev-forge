@@ -150,19 +150,36 @@ def scan_chain(chain, rows, a, say):
             c = word0(call(rpc, v, SEL_COMPTROLLER))
             if c:
                 emitter_to_dep[addr(c)] = addr(c)      # a compv2 deployment = its comptroller
-    raw = hs.logs(chain, [T_AAVE_CFG, T_COMP_CF], start, end, rpc=rpc, say=say)
-    cuts = []
+    # 2026-11-08: the OLD threshold of an Aave cut = the previous CollateralConfigurationChanged of the same asset
+    # (HyperSync from block 0 is cheap). Archive eth_call at block-1 only when no earlier event exists: free
+    # public nodes refuse old-block reads (publicnode Ethereum: "Archive requests require a personal token",
+    # OBSERVED), and dRPC is kept for the live bot.
+    hist_from = 0 if os.environ.get("ENVIO_API_TOKEN") else start
+    raw = hs.logs(chain, [T_AAVE_CFG, T_COMP_CF], hist_from, end, rpc=rpc, say=say)
+    raw.sort(key=lambda lg: (int(lg["blockNumber"], 16), int(lg.get("logIndex") or "0x0", 16)))
+    cuts, last_lt, from_logs, archive = [], {}, 0, 0
     for lg in raw:
         c = decode_cut(lg)
-        if not c or c["emitter"] not in emitter_to_dep:
-            continue                                   # a configurator of a deployment with no Stage 1 liqs
+        if not c:
+            continue
+        if c["kind"] == "aave":
+            key = (c["emitter"], c["asset"])
+            c["old"] = last_lt.get(key)
+            last_lt[key] = c["new"]
+        if c["block"] < start or c["emitter"] not in emitter_to_dep:
+            continue                                   # history only / a configurator with no Stage 1 liqs
         c["deployment"] = emitter_to_dep[c["emitter"]]
         if c["kind"] == "aave":
-            prev = word0(call(rpc, c["deployment"], SEL_GET_CONFIG + c["asset"][2:].rjust(64, "0"), hex(c["block"] - 1)))
-            c["old"] = lt_from_config(prev) / 1e4 if prev is not None else None
+            if c["old"] is not None:
+                from_logs += 1
+            elif rpc is not None:
+                archive += 1
+                prev = word0(call(rpc, c["deployment"], SEL_GET_CONFIG + c["asset"][2:].rjust(64, "0"), hex(c["block"] - 1)))
+                c["old"] = lt_from_config(prev) / 1e4 if prev is not None else None
         if c["old"] is not None and c["new"] < c["old"]:
             cuts.append(c)
-    say(f"  [{chain}] {len(raw):,} config events · {len(cuts)} threshold CUTS on {len(set(emitter_to_dep.values()))} deployments")
+    say(f"  [{chain}] {len(raw):,} config events · {len(cuts)} threshold CUTS on {len(set(emitter_to_dep.values()))} deployments"
+        f" · old threshold from the previous event {from_logs}, by archive call {archive}")
     if not cuts:
         return []
     # liquidations per (deployment, collateral); compv2 rows: deployment = comptroller of the borrowed cToken
@@ -244,7 +261,8 @@ def main():
     ap.add_argument("--queue-days", type=float, default=14, help="how far back to look for the queue log")
     ap.add_argument("--out-dir", default="results/15-scheduled")
     a = ap.parse_args()
-    a.block_s = {"ethereum": 12, "base": 2, "arbitrum": 0.25, "optimism": 2, "polygon": 2, "bsc": 0.75,
+    a.block_s = {"ethereum": 12, "base": 0.2,  # Base: 200 ms blocks (OBSERVED 2026-11-07)
+                  "arbitrum": 0.25, "optimism": 2, "polygon": 2, "bsc": 0.75,
                  "avalanche": 2, "hyperevm": 1, "monad": 0.4}   # ASSUMED, only sizes the queue look-back
     files = sorted(glob.glob(a.glob, recursive=True))
     rows = [r for r in sm.load_liqs(files) if r.get("protocol") in ("aave", "compv2")] if files else []
