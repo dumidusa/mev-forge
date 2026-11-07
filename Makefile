@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail
 
 test:
 	go test ./... -count=1
@@ -114,3 +114,6 @@ fuzz:
 	go test -run '^$$' -fuzz FuzzTriggerEdge  -fuzztime $(FUZZTIME) ./internal/validity
 	go test -run '^$$' -fuzz FuzzTip          -fuzztime $(FUZZTIME) ./internal/bid
 	go test -run '^$$' -fuzz FuzzRead         -fuzztime $(FUZZTIME) ./internal/pnl
+
+research-longtail:
+	./tools/research_all.sh longtail

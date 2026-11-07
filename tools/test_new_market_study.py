@@ -47,6 +47,44 @@ def test_gross_bucket_concentration():
     assert c["winners"] == 2 and abs(c["top_share"] - 0.8) < 1e-9 and c["p50"] == 10.0 and c["gross"] == 50.0
 
 
+class FakeRPC:
+    """eth_getLogs refuses windows wider than `limit` blocks and anything below `floor` (no archive)"""
+    def __init__(self, limit, floor, logs_at=()):
+        self.limit, self.floor, self.logs_at, self.calls = limit, floor, set(logs_at), []
+
+    def call(self, method, params):
+        if method == "eth_getLogs":
+            lo, hi = int(params[0]["fromBlock"], 16), int(params[0]["toBlock"], 16)
+            self.calls.append((lo, hi, params[0]["address"]))
+            if hi - lo + 1 > self.limit or lo < self.floor:
+                raise RuntimeError("range too large / missing trie node")
+            return [{"b": b} for b in sorted(self.logs_at) if lo <= b <= hi]
+        if method == "eth_getBlockByNumber":
+            b = int(params[0], 16)
+            return {"timestamp": hex(1_000_000 + b * 3 // 4)}   # 0.75 s per block (HyperEVM-like average)
+        raise AssertionError(method)
+
+
+def test_scan_halves_window_and_stops_at_floor():
+    # head 10,000; node allows 1,000-block windows, has nothing below block 7,001; logs at 9,500 and 7,200
+    r = FakeRPC(limit=1_000, floor=7_001, logs_at=(9_500, 7_200, 6_000))
+    logs, lo = nm.scan(r, 10_000, 5_000, lambda *_: None, window=4_000, morpho="0xm")
+    assert lo == 7_001, lo                                   # stopped at the archive floor, not at 5,001
+    assert [x["b"] for x in logs] == [9_500, 7_200], logs    # 6,000 is below the floor: never read
+    assert all(c[2] == "0xm" for c in r.calls)               # chain's Morpho address used, not Base's
+    ok = [c for c in r.calls if c[1] - c[0] + 1 <= 1_000 and c[0] >= 7_001]
+    assert sum(c[1] - c[0] + 1 for c in ok) == 10_000 - 7_001 + 1   # every block in range read exactly once
+
+
+def test_block_seconds_and_config():
+    bs, t = nm.block_seconds(FakeRPC(1, 0), 200_000, span=100_000)
+    assert abs(bs - 0.75) < 1e-9 and t == 1_000_000 + 150_000
+    mb, cid = nm.chain_config("hyperevm")
+    assert mb == "0x68e37de8d93d3496ae143f2e900490f6280c57cd" and cid == 999
+    assert nm.chain_config("base")[0] == nm.MORPHO           # the Base default matches config/base.json
+    assert nm.pick_rpc("base", "http://x") == "http://x"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

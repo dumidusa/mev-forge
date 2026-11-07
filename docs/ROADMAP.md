@@ -52,10 +52,10 @@ Targets (ESTIMATED, honest): year 1 ≈ **$30–50k/month average**; $100k needs
 | R2b | **SVR share**: winners' txs that write the price themselves (SecondaryRoundIdUpdated before Liquidate) → % of GROSS $ by month / market. If big: validity-tx edge only on non-SVR feeds + interest-driven liqs; study joining the SVR auction | ✅ 300 biggest: Oct 88% SVR (WETH 99.6%, cbXRP 65%) · ⏳ all markets (Stage 1) | `results/23-svr/` |
 | R20 | **the Chainlink SVR auction on Base**: Atlas (FastLane) `0x583dcFef…` = winners' tx target (EXACT); **permissionless**, bond ~0.1 ETH, Go SDK (Chainlink docs). Bids are on-chain (Atlas SolverTxResult) → measure bid/bonus + solvers | ✅ bid ≈ 99% of bonus (median) → ❌ not worth it | `results/24-svr-auction/` |
 | R11 | **crash-day study**: the 3–5 biggest crash days of 12 months, per EVM chain: GROSS pie, winners' delay + fees/bribes, number of bots → which chains are worth adding | ⬜ | `results/14-crash-days/` |
-| R12 | **scheduled liquidations**: timelocked LLTV / liquidation-threshold cuts (Aave governance, Morpho curators) → positions liquidatable at a block known days ahead | ⬜ | `results/15-scheduled/` |
+| R12 | **scheduled liquidations**: timelocked LLTV / liquidation-threshold cuts (Aave governance, Morpho curators) → positions liquidatable at a block known days ahead | 🟡 script ready (`make research-longtail`), run pending | `results/15-scheduled/` |
 | R13 | **time-decay oracles** (Pendle PT markets on Morpho): exact liquidation second from the oracle formula + interest (`LiquidatableAt`) | ⬜ | `results/16-pt-decay/` |
 | R14 | **Liquity-style redemption arbitrage** (Felix on HyperEVM, L2 forks): stable < $1 → flash loan, redeem | ⬜ | `results/17-redemptions/` |
-| R15 | **long-tail forks**: Aave / Compound forks nobody integrates, ranked by liquidation volume | ⬜ | `results/18-long-tail/` |
+| R15 | **long-tail forks**: Aave / Compound forks nobody integrates, ranked by liquidation volume | 🟡 script ready (`make research-longtail`), run pending | `results/18-long-tail/` |
 | R16 | **Dutch-auction liquidations** (Euler V2, Ajna, Sky clipper): winners' timing vs the best second | ⬜ | `results/19-auctions/` |
 | R17 | **cross-chain borrowers**: same wallet on several chains, one liquidated → the others near | ⬜ | `results/20-cross-chain/` |
 | R18 | **bundled dust**: many unprofitable "stuck" positions in one tx, one gas cost | ⬜ | `results/21-dust/` |

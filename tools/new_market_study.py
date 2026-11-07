@@ -14,8 +14,16 @@ whether new markets deserve extra work (faster first-day checks, a bolder bid), 
   (svr_multi.classify, receipts fetched for new-market liqs + a sample of old ones)
   NEW = created inside the window · age buckets < 1 d · 1–7 d · 7–30 d · > 30 d
 
-Labels: events, winners, classes OBSERVED · USD ESTIMATED (DefiLlama daily) · Base block time = 2 s (EXACT since Bedrock).
-Run:  python3 tools/new_market_study.py --days 60      Out: results/49-new-markets/ report.txt liqs.csv markets.csv
+Labels: events, winners, classes OBSERVED · USD ESTIMATED (DefiLlama daily) · block time MEASURED from two real block
+timestamps (Base = 2 s EXACT since Bedrock; HyperEVM 1 s small blocks + big blocks -> average, ESTIMATED to ~1 %).
+
+Chains (2026-11-07): --chain reads the Morpho Blue address from config/<chain>.json (no address typed twice).
+  base      public node default, 50k-block windows
+  hyperevm  RPC from env HYPEREVM_RPC_URL / RPC_HYPEREVM, else Alchemy (ALCHEMY_KEY), else the public
+            rpc.hyperliquid.xyz/evm (small getLogs limit -> the window halves itself down to 500 blocks).
+            Oracles there are often RedStone PULL: the tx input is read so PULL_SELF is found (svr_multi.classify).
+Run:  python3 tools/new_market_study.py --days 60                     Out: results/49-new-markets/ (base)
+      python3 tools/new_market_study.py --chain hyperevm --days 60    Out: results/49-new-markets/hyperevm/
 """
 import argparse
 import csv
@@ -32,7 +40,12 @@ import l2_arb_scan as la  # noqa: E402
 import liq_survey_multi as m  # noqa: E402
 import svr_multi as sm  # noqa: E402
 
-MORPHO = "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb"            # config/base.json morpho_blue
+import json  # noqa: E402
+
+MORPHO = "0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb"            # config/base.json morpho_blue (default; --chain overrides)
+PUBLIC_RPC = {"base": "https://base-rpc.publicnode.com", "hyperevm": "https://rpc.hyperliquid.xyz/evm"}
+CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config")
+MIN_WINDOW = 500   # below this a refused getLogs = the node has no older data (archive limit), not a range limit
 T_CREATE = "0xac4b2400f169220b0c0afdde7a0b32e775ba727ea1cb30b35f935cdaab8683ac"  # CreateMarket(bytes32,(address,address,address,address,uint256))
 T_LIQ = "0xa4946ede45d0c6f06a0f5ce92c9ad3b4751452d2fe0e25010783bcab57a67e41"     # Liquidate(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)
 SEL_PARAMS = "0x2c3c9157"                                          # idToMarketParams(bytes32)
@@ -91,28 +104,59 @@ def concentration(rows):
                 p50=statistics.median(r["gross_usd"] for r in rows) if rows else 0.0)
 
 
-def scan(rpc, head, blocks, say, window=50_000):
-    """CreateMarket + Liquidate logs back from head, window by window, until `blocks` or the node refuses"""
-    logs, lo_done, hi = [], head + 1, head
+def chain_config(chain):
+    """config/<chain>.json -> (morpho address, chain id); exits if the chain has no Morpho Blue entry"""
+    path = os.path.join(CONFIG_DIR, f"{chain}.json")
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+        return cfg["contracts"]["morpho_blue"]["address"].lower(), cfg.get("chain_id")
+    except (OSError, KeyError, ValueError) as e:
+        sys.exit(f"{path}: no contracts.morpho_blue.address ({e})")
+
+
+def pick_rpc(chain, cli_rpc):
+    """--rpc wins · then env <CHAIN>_RPC_URL / RPC_<CHAIN> / Alchemy key (liq_survey_multi.rpc_url) · then public"""
+    if cli_rpc:
+        return cli_rpc
+    return m.rpc_url(chain, os.environ.get("ALCHEMY_KEY")) or PUBLIC_RPC.get(chain)
+
+
+def block_seconds(rpc, head, span=100_000):
+    """average seconds per block from two real timestamps (head and head-span); HyperEVM big blocks make it < 1 s"""
+    lo = max(head - span, 1)
+    t_hi = aa.hx(rpc.call("eth_getBlockByNumber", [hex(head), False])["timestamp"])
+    t_lo = aa.hx(rpc.call("eth_getBlockByNumber", [hex(lo), False])["timestamp"])
+    return (t_hi - t_lo) / max(head - lo, 1), t_hi
+
+
+def scan(rpc, head, blocks, say, window=50_000, morpho=None):
+    """CreateMarket + Liquidate logs back from head, window by window, until `blocks` or the node refuses.
+    A refused window is halved (provider range / result limit) down to MIN_WINDOW; refused there = no older data."""
+    morpho = morpho or MORPHO
+    logs, lo_done, hi, n = [], head + 1, head, 0
     while hi > head - blocks:
         lo = max(hi - window + 1, head - blocks + 1)
         try:
-            logs += rpc.call("eth_getLogs", [{"address": MORPHO, "fromBlock": hex(lo), "toBlock": hex(hi),
+            logs += rpc.call("eth_getLogs", [{"address": morpho, "fromBlock": hex(lo), "toBlock": hex(hi),
                                               "topics": [[T_CREATE, T_LIQ]]}]) or []
         except Exception as e:
+            if window > MIN_WINDOW:
+                window = max(window // 2, MIN_WINDOW)
+                continue
             say(f"  log scan stops at block {lo:,}: {str(e)[:90]}")
             break
-        lo_done, hi = lo, lo - 1
-        if ((head - hi) // window) % 10 == 0:
-            say(f"  scanned back to block {lo:,} · {len(logs):,} logs")
+        lo_done, hi, n = lo, lo - 1, n + 1
+        if n % 20 == 0:
+            say(f"  scanned back to block {lo:,} · {len(logs):,} logs · window {window:,}")
     return logs, lo_done
 
 
-def market_params(rpc, ids):
+def market_params(rpc, ids, morpho=None):
     """idToMarketParams for markets created before the window (one multicall per 150)"""
-    out = {}
+    morpho, out = morpho or MORPHO, {}
     for part in la.chunks(sorted(ids), 150):
-        calls = [(MORPHO, SEL_PARAMS + i[2:]) for i in part]
+        calls = [(morpho, SEL_PARAMS + i[2:]) for i in part]
         res = la.mc_decode(rpc.call("eth_call", [{"to": la.MULTICALL3, "data": la.mc_encode(calls)}, "latest"]))
         for i, (ok, ret) in zip(part, res):
             if ok and len(ret) >= 160:
@@ -124,20 +168,29 @@ def market_params(rpc, ids):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--rpc", default="https://base-rpc.publicnode.com")
+    ap.add_argument("--chain", default="base", help="config/<chain>.json must list contracts.morpho_blue")
+    ap.add_argument("--rpc", default=None, help="default: env <CHAIN>_RPC_URL / Alchemy key / public node")
     ap.add_argument("--days", type=float, default=60)
     ap.add_argument("--rps", type=float, default=5)
+    ap.add_argument("--window", type=int, default=50_000, help="first getLogs window (halves itself on refusal)")
     ap.add_argument("--old-sample", type=int, default=300, help="receipts checked for OLD-market liqs (SVR share)")
-    ap.add_argument("--out-dir", default="results/49-new-markets")
+    ap.add_argument("--out-dir", default=None, help="default results/49-new-markets (base) or .../<chain>")
     a = ap.parse_args()
-    rpc = m.RPC(a.rpc, a.rps)
+    chain = a.chain.lower()
+    morpho, _ = chain_config(chain)
+    url = pick_rpc(chain, a.rpc)
+    if not url:
+        sys.exit(f"no RPC for {chain}: set {chain.upper()}_RPC_URL or ALCHEMY_KEY, or pass --rpc")
+    out_dir = a.out_dir or ("results/49-new-markets" if chain == "base" else f"results/49-new-markets/{chain}")
+    rpc = m.RPC(url, a.rps)
     say = print
     head = aa.hx(rpc.call("eth_blockNumber", [])) - 2
-    head_ts = aa.hx(rpc.call("eth_getBlockByNumber", [hex(head), False])["timestamp"])
-    ts = lambda b: head_ts - (head - b) * BLOCK_S
-    say(f"new-market study: Morpho Blue on Base, back {a.days:g} days from block {head:,}")
-    logs, lo = scan(rpc, head, int(a.days * 86400 / BLOCK_S), say)
-    days = (head - lo + 1) * BLOCK_S / 86400
+    bs, head_ts = block_seconds(rpc, head)
+    ts = lambda b: int(head_ts - (head - b) * bs)
+    say(f"new-market study: Morpho Blue {morpho[:10]}… on {chain} via {m.provider_of(url)}, back {a.days:g} days "
+        f"from block {head:,} · {bs:.3f} s/block (MEASURED)")
+    logs, lo = scan(rpc, head, int(a.days * 86400 / bs), say, window=a.window, morpho=morpho)
+    days = (head - lo + 1) * bs / 86400
     markets, liqs = {}, []
     for lg in logs:
         t0 = lg["topics"][0].lower()
@@ -150,7 +203,7 @@ def main():
             if q:
                 liqs.append(q)
     old_ids = {q["id"] for q in liqs} - set(markets)
-    markets.update(market_params(rpc, old_ids))
+    markets.update(market_params(rpc, old_ids, morpho))
     say(f"  covered {days:.1f} days (blocks {lo:,}-{head:,}) · {sum(1 for x in markets.values() if x['block'])} markets created · "
         f"{len(liqs):,} liquidations ({len(old_ids)} older markets)")
 
@@ -162,7 +215,7 @@ def main():
             by_day[ts(q["block"]) // 86400].update({mk["loan"], mk["coll"]})
     px_day = {}
     for i, (d, toks) in enumerate(sorted(by_day.items())):
-        px_day[d] = aa.llama_hist("base", toks, d * 86400 + 43200)
+        px_day[d] = aa.llama_hist(chain, toks, d * 86400 + 43200)
         if i % 10 == 9:
             say(f"  prices {i + 1}/{len(by_day)} days")
 
@@ -187,14 +240,18 @@ def main():
     todo = [r for r in rows if r["new"]] + random.sample(old_rows, min(a.old_sample, len(old_rows)))
     for i, r in enumerate(todo):
         try:
-            r["cls"] = sm.classify(rpc.call("eth_getTransactionReceipt", [r["tx"]]) or {})
+            rec = rpc.call("eth_getTransactionReceipt", [r["tx"]]) or {}
+            inp = None
+            if chain != "base":   # pull oracles (RedStone) sit in the calldata, not in the logs
+                inp = (rpc.call("eth_getTransactionByHash", [r["tx"]]) or {}).get("input")
+            r["cls"] = sm.classify(rec, tx_input=inp)
         except Exception:
             r["cls"] = "?"
         if i % 100 == 99:
             say(f"  receipts {i + 1}/{len(todo)}")
 
     new_rows = [r for r in rows if r["new"]]
-    L = [f"NEW-MARKET STUDY · Morpho Blue Base · {days:.1f} days (blocks {lo:,}-{head:,}, "
+    L = [f"NEW-MARKET STUDY · Morpho Blue {chain} · {days:.1f} days (blocks {lo:,}-{head:,}, "
          f"{time.strftime('%Y-%m-%d', time.gmtime(ts(lo)))} → {time.strftime('%Y-%m-%d', time.gmtime(head_ts))}) · OBSERVED unless marked",
          f"markets created in the window: {sum(1 for x in markets.values() if x['block'])} · liquidations {len(rows):,} priced "
          f"(+{unpriced} without a DefiLlama price, left out) · GROSS ${sum(r['gross_usd'] for r in rows):,.0f} (ESTIMATED USD)"]
@@ -241,19 +298,19 @@ def main():
     if ng and tot and ng / tot > 0.5:
         L.append("⚠ concentration: new markets > 50 % of GROSS")
     say("\n".join(L))
-    os.makedirs(a.out_dir, exist_ok=True)
-    with open(os.path.join(a.out_dir, "report.txt"), "w") as f:
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "report.txt"), "w") as f:
         f.write("\n".join(L) + "\n")
-    with open(os.path.join(a.out_dir, "liqs.csv"), "w", newline="") as f:
+    with open(os.path.join(out_dir, "liqs.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["tx"])
         w.writeheader()
         w.writerows(rows)
-    with open(os.path.join(a.out_dir, "markets.csv"), "w", newline="") as f:
+    with open(os.path.join(out_dir, "markets.csv"), "w", newline="") as f:
         ms = list(markets.values())
         w = csv.DictWriter(f, fieldnames=list(ms[0].keys()) if ms else ["id"])
         w.writeheader()
         w.writerows(ms)
-    say(f"out: {a.out_dir}/report.txt · liqs.csv · markets.csv")
+    say(f"out: {out_dir}/report.txt · liqs.csv · markets.csv")
 
 
 if __name__ == "__main__":

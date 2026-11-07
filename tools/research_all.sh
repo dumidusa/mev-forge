@@ -26,6 +26,8 @@
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
 #   make research-unmeasured  every scored idea nobody measured yet: M4 rate arb (F1+F2) · I1 intents · M5 CEX-DEX (R10)
 #                          · R14 redemptions · I11 OEV bids · I9/I10 door scan on Ethereum + Arbitrum (ENVIO + ALCHEMY, ~2-4 h)
+#   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
+#                          (ALCHEMY_KEY or <CHAIN>_RPC_URL for names / archive reads; ENVIO_API_TOKEN for topic-only logs)
 #   make research-lending  idea C: Stage 1 for Liquity v2 forks + Silo v2 + Dolomite + new chains (90 d, ENVIO + ALCHEMY)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
@@ -232,6 +234,17 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "longtail" ]; then
+  # 2026-11-07: R15 + R12 + idea A on chain #2. Read-only, no capital.
+  run "R15 long-tail forks: Stage 1 rows per deployment (names via RPC)" "$PY" tools/long_tail_scan.py
+  run "R12 scheduled liquidations: threshold cuts + governance lead time" "$PY" tools/scheduled_liq_scan.py
+  run "Idea A new markets: Morpho Blue HyperEVM, last ${NM_DAYS:-60} days" \
+    "$PY" tools/new_market_study.py --chain hyperevm --days "${NM_DAYS:-60}"
+  say ""
+  say "Reports:  results/18-long-tail/report.txt · results/15-scheduled/report.txt · results/49-new-markets/hyperevm/report.txt"
   ok=0
 fi
 
