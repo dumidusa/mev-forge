@@ -121,3 +121,47 @@ func TestBlockLogsPrefetch(t *testing.T) {
 		t.Fatalf("failed prefetch must be fetched again: %v %v calls %d", l, err, calls.Load())
 	}
 }
+
+// 2026-11-07: WholeBlock asks for the block's logs WITHOUT an address list and filters locally (dRPC free timed
+// out on the ~1,100-address filter but answered the whole block in 91 ms). Same result for the caller.
+func TestBlockLogsWholeBlock(t *testing.T) {
+	var sawAddr atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Params []map[string]any `json:"params"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		if _, ok := req.Params[0]["address"]; ok {
+			sawAddr.Store(true)
+		}
+		hash := req.Params[0]["blockHash"].(string)
+		log := func(addr, idx string) string {
+			return `{"address":"` + addr + `","topics":[],"data":"0x","blockNumber":"0x1","blockHash":"` + hash +
+				`","transactionHash":"0x01","transactionIndex":"0x0","logIndex":"` + idx + `"}`
+		}
+		w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":[` + log("0xbbbb", "0x0") + "," + log("0x9999", "0x1") + "," + log("0xaaaa", "0x2") + `]}`))
+	}))
+	defer srv.Close()
+	hot := eth.NewClient(srv.URL)
+	hot.MaxRetries = 0
+	b := &blockLogs{hot: hot, logf: func(string, ...any) {}, WholeBlock: true,
+		addrs: []func() []string{func() []string { return []string{"0xbbbb", "0xaaaa"} }}}
+	ctx := context.Background()
+	m, err := b.of(ctx, "0xb1", "0xbbbb")
+	if err != nil || len(m) != 1 || m[0].Address != "0xbbbb" {
+		t.Fatalf("morpho logs %v %v", m, err)
+	}
+	if a, _ := b.of(ctx, "0xb1", "0xaaaa"); len(a) != 1 || a[0].Address != "0xaaaa" {
+		t.Fatalf("aave logs %v", a)
+	}
+	if sawAddr.Load() {
+		t.Fatal("WholeBlock must not send an address filter")
+	}
+	if set := b.fetchedFor("0xb1"); !set["0xbbbb"] || !set["0xaaaa"] {
+		t.Fatalf("covered set %v", set)
+	}
+	b.prefetch(ctx, []string{"0xb2", "0xb3"})
+	if sawAddr.Load() || len(b.ahead) != 2 {
+		t.Fatalf("prefetch: address sent %v, cached %d", sawAddr.Load(), len(b.ahead))
+	}
+}

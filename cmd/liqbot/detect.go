@@ -95,6 +95,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	logsByAddr := fs.Bool("logs-by-address", false, "send our ~1,100 watched addresses with each block's eth_getLogs (old behaviour); default = the whole block's logs, filtered locally (dRPC free timed out on the filtered call, 2026-11-07)")
 	rpcRPS := fs.Float64("rps", 0, "max requests per second of EACH RPC client (bulk + hot); 0 = no limit. On a free plan set it below the plan's cap (mainnet.base.org: 25/s for both together -> -rps 10)")
 	hedgeMs := fs.Int("hedge-ms", 0, "X8: a read with no answer from the main RPC after this many ms is also sent to RPC2, the first answer wins (needs -rpc2-env; 0 = off; try 300)")
 	rpc2Env := fs.String("rpc2-env", "RPC2_URL", "W5.5 env variable with a 2nd RPC URL (throttled / failed calls move there at once; unset = one RPC)")
@@ -268,7 +269,7 @@ func cmdDetect(args []string) int {
 	}
 	fmt.Printf("snapshot  block %d (%s)\n", snap.Number, snap.Hash[:10])
 
-	logs := &blockLogs{hot: hot, logf: logf}
+	logs := &blockLogs{hot: hot, logf: logf, WholeBlock: !*logsByAddr}
 	msy := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: mc, Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, morphoAddr) }}
 	logs.addrs = append(logs.addrs, func() []string { return []string{morphoAddr} })

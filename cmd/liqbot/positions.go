@@ -551,6 +551,10 @@ type blockLogs struct {
 	hot   *eth.Client
 	logf  func(string, ...any)
 	addrs []func() []string // per protocol, read at fetch time (Aave adds tokens of new reserves)
+	// WholeBlock (2026-11-07): ask for ALL logs of the block and filter here. dRPC's free nodes answered the
+	// whole block in 91 ms (60 KB, OBSERVED) but timed out on the same call with our ~1,100-address filter:
+	// 2,299 eth_getLogs in 15 min and not one block applied. The filter result is the same either way.
+	WholeBlock bool
 
 	hash string
 	logs []eth.Log
@@ -586,7 +590,7 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 			defer func() { <-sem }()
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			l, err := b.hot.LogsByBlockHash(c, h, all)
+			l, err := b.hot.LogsByBlockHash(c, h, b.filter(all))
 			ch <- res{h, l, err}
 		}(h)
 	}
@@ -617,7 +621,7 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 		var logs []eth.Log
 		for try := 0; try < 4 && ctx.Err() == nil; try++ {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
-			logs, err = b.hot.LogsByBlockHash(c, hash, all)
+			logs, err = b.hot.LogsByBlockHash(c, hash, b.filter(all))
 			cancel()
 			if err == nil {
 				break
@@ -643,6 +647,14 @@ func (b *blockLogs) of(ctx context.Context, hash string, want ...string) ([]eth.
 		}
 	}
 	return out, nil
+}
+
+// filter: the address list sent with eth_getLogs (nil = the whole block's logs, filtered here by of()).
+func (b *blockLogs) filter(all []string) []string {
+	if b.WholeBlock {
+		return nil
+	}
+	return all
 }
 
 func addrSet(as []string) map[string]bool {
