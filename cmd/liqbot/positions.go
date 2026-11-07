@@ -576,15 +576,27 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 	for _, f := range b.addrs {
 		all = append(all, f()...)
 	}
+	// whole-block logs do not depend on the address list: blocks prefetched by an earlier round that stalled
+	// (a throttled free RPC) are kept, so a retry fetches only the missing ones (2026-11-07)
+	if !b.WholeBlock || b.ahead == nil || len(b.ahead) > 4096 {
+		b.ahead = map[string][]eth.Log{}
+	}
+	b.aheadSet = addrSet(all)
+	todo := make([]string, 0, len(hashes))
+	for _, h := range hashes {
+		if _, ok := b.ahead[h]; !ok {
+			todo = append(todo, h)
+		}
+	}
 	t0 := time.Now()
 	type res struct {
 		hash string
 		logs []eth.Log
 		err  error
 	}
-	ch := make(chan res, len(hashes))
+	ch := make(chan res, len(todo))
 	sem := make(chan struct{}, 8)
-	for _, h := range hashes {
+	for _, h := range todo {
 		go func(h string) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
@@ -594,8 +606,7 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 			ch <- res{h, l, err}
 		}(h)
 	}
-	b.ahead, b.aheadSet = map[string][]eth.Log{}, addrSet(all)
-	for range hashes {
+	for range todo {
 		r := <-ch
 		if r.err == nil { // a failed one is fetched again (with retries) by of()
 			b.ahead[r.hash] = r.logs

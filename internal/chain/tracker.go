@@ -34,10 +34,15 @@ type Tracker struct {
 	byNum   map[uint64]Header
 	tip     uint64
 	fetched map[string]Header // headers fetched but not linked yet (a failed walk is not repeated from zero)
+	// gapNum: gap headers already fetched by number. 2026-11-07 Oracle + dRPC free (-rps 8): ONE throttled call
+	// out of ~1,000 made fillGap give up, the walk then failed on the same throttle, and the next head fetched the
+	// whole gap again: 5,265 eth_getBlockByNumber in 15 min, 0 blocks followed (OBSERVED). Now each head only
+	// fetches what is still missing, so a throttled gap fill always makes progress.
+	gapNum map[uint64]Header
 }
 
 func NewTracker(keep uint64, fetch func(context.Context, string) (Header, error)) *Tracker {
-	return &Tracker{Keep: keep, Fetch: fetch, byNum: map[uint64]Header{}, fetched: map[string]Header{}}
+	return &Tracker{Keep: keep, Fetch: fetch, byNum: map[uint64]Header{}, fetched: map[string]Header{}, gapNum: map[uint64]Header{}}
 }
 
 // remember keeps a fetched header for a later walk (bounded: cleared when it grows past Keep).
@@ -59,12 +64,24 @@ func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 	if par <= 0 {
 		par = 4
 	}
+	if t.gapNum == nil {
+		t.gapNum = map[uint64]Header{}
+	}
+	for k := range t.gapNum { // bounded: only the current gap is kept
+		if k < from || k > to {
+			delete(t.gapNum, k)
+		}
+	}
 	n := int(to - from + 1)
 	out := make([]Header, n)
 	errs := make([]error, n)
 	sem := make(chan struct{}, par)
 	var wg sync.WaitGroup
 	for i := 0; i < n; i++ {
+		if g, ok := t.gapNum[from+uint64(i)]; ok {
+			out[i] = g
+			continue
+		}
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(i int) {
@@ -74,21 +91,34 @@ func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 		}(i)
 	}
 	wg.Wait()
+	failed := false
+	for i := range out { // keep every success, also after a failure: the next head fetches only the rest
+		if errs[i] != nil {
+			failed = true
+			continue
+		}
+		if out[i].Number == from+uint64(i) {
+			t.gapNum[out[i].Number] = out[i]
+			t.remember(out[i]) // the hash walk below finds them too
+		}
+	}
+	if failed {
+		return nil // the walk fetches only the missing parents by hash; if it fails too, the next head retries
+	}
 	prev := t.byNum[t.tip]
 	for i := range out {
-		if errs[i] != nil {
-			return nil
-		}
-		t.remember(out[i])
 		if out[i].Number != from+uint64(i) || out[i].Parent != prev.Hash {
-			return nil // a node behind / on another fork, or our tip was reorged: the hash walk decides
+			t.gapNum = map[uint64]Header{} // a node behind / on another fork, or our tip was reorged: the hash walk decides
+			return nil
 		}
 		out[i].SeenAt = h.SeenAt
 		prev = out[i]
 	}
 	if h.Parent != prev.Hash {
+		t.gapNum = map[uint64]Header{}
 		return nil
 	}
+	t.gapNum = map[uint64]Header{}
 	return out
 }
 

@@ -275,3 +275,66 @@ func TestFailedWalkReusesFetched(t *testing.T) {
 		t.Fatalf("tip %d", tr.Tip().Number)
 	}
 }
+
+// 2026-11-07 Oracle + dRPC free: under throttling one failed call made the whole gap be fetched again on every
+// head (5,265 eth_getBlockByNumber in 15 min, 0 blocks followed). Now each retry fetches only what is missing.
+func TestThrottledGapMakesProgress(t *testing.T) {
+	c := newFake()
+	a := c.line(100, 200, "a", "0xgenesis")
+	idx := map[uint64]Header{}
+	for _, h := range a {
+		idx[h.Number] = h
+	}
+	calls, round := 0, 0
+	byNum := func(_ context.Context, n uint64) (Header, error) {
+		calls++
+		if round == 0 && n%10 == 3 { // first round: every 10th block is throttled
+			return Header{}, errors.New("429")
+		}
+		return idx[n], nil
+	}
+	hashDown := true
+	fetch := func(ctx context.Context, hash string) (Header, error) {
+		if hashDown {
+			return Header{}, errors.New("429")
+		}
+		return c.fetch(ctx, hash)
+	}
+	tr := NewTracker(4096, fetch)
+	tr.FetchByNumber, tr.Parallel = byNum, 1
+	tr.Add(context.Background(), a[0])
+	if _, err := tr.Add(context.Background(), a[100]); err == nil { // head 200: gap 101..199, 10 throttled, walk throttled
+		t.Fatal("first try should fail (throttled)")
+	}
+	if calls != 99 {
+		t.Fatalf("first try %d by-number calls, want 99", calls)
+	}
+	round, calls = 1, 0
+	ch, err := tr.Add(context.Background(), a[100])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 10 {
+		t.Fatalf("retry fetched %d by number, want only the 10 missing", calls)
+	}
+	if len(ch.Applied) != 100 || ch.Applied[0].Number != 101 || tr.Tip().Number != 200 {
+		t.Fatalf("applied %d, tip %d", len(ch.Applied), tr.Tip().Number)
+	}
+}
+
+// a by-number failure plus a working hash walk: the walk fetches only the failed block by hash
+func TestWalkUsesGapFetches(t *testing.T) {
+	c := newFake()
+	a := c.line(100, 150, "a", "0xgenesis")
+	tr := NewTracker(64, c.fetch)
+	n := 0
+	tr.FetchByNumber, tr.Parallel = byNumber(a, &n, 140), 1
+	tr.Add(context.Background(), a[0])
+	ch, err := tr.Add(context.Background(), a[50])
+	if err != nil || len(ch.Applied) != 50 {
+		t.Fatalf("applied %v err %v", nums(ch.Applied), err)
+	}
+	if c.fetches != 1 {
+		t.Fatalf("hash walk fetched %d, want 1 (only block 140)", c.fetches)
+	}
+}
