@@ -95,6 +95,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	rpcRPS := fs.Float64("rps", 0, "max requests per second of EACH RPC client (bulk + hot); 0 = no limit. On a free plan set it below the plan's cap (mainnet.base.org: 25/s for both together -> -rps 10)")
 	hedgeMs := fs.Int("hedge-ms", 0, "X8: a read with no answer from the main RPC after this many ms is also sent to RPC2, the first answer wins (needs -rpc2-env; 0 = off; try 300)")
 	rpc2Env := fs.String("rpc2-env", "RPC2_URL", "W5.5 env variable with a 2nd RPC URL (throttled / failed calls move there at once; unset = one RPC)")
 	botAddr := fs.String("bot-address", "", "W5.5 bot wallet to watch for LOW_GAS (0x..; empty = not watched)")
@@ -194,6 +195,11 @@ func cmdDetect(args []string) int {
 	hot := eth.NewClient(httpURL) // per block: headers, logs, polls, Aave exact check
 	hot.MaxRetries, hot.MaxThrottleRetries = 3, 20
 	hot.BaseThrottleWait, hot.MaxThrottleWait = 100*time.Millisecond, time.Second
+	if *rpcRPS > 0 { // a free plan's per-second cap: stay under it instead of storming into 429s (2026-11-07)
+		rpc.SetRPS(*rpcRPS)
+		hot.SetRPS(*rpcRPS)
+		fmt.Printf("rps       each RPC client limited to %.0f requests/s (bulk + hot = %.0f/s)\n", *rpcRPS, 2**rpcRPS)
+	}
 	if rpc2 != "" { // W5.5: never printed (it may hold a key); only its host
 		rpc.Fallback, hot.Fallback = []string{rpc2}, []string{rpc2}
 		if *hedgeMs > 0 {
@@ -1318,8 +1324,11 @@ func priceFloat(p *uint256.Int, coll, loan tokenMeta) float64 {
 // was applied yet, so it can be retried later.
 var errNoLogs = errors.New("logs not fetched")
 
-// maxPending: blocks we may fall behind on a network outage before we give up (300 x 2 s = 10 min).
-const maxPending = 300
+// maxPending: blocks we may fall behind on a network outage / a throttled RPC before we give up. 2026-11-07
+// (Oracle, dRPC free, OBSERVED): the first live run stopped with "apply: logs not fetched" while it was still
+// catching up after the start-up; 300 blocks (10 min) was too short for a rate-limited free RPC. 3,600 blocks
+// (2 h) stays inside the tracker's 4,096-block window, so the parent-hash links still hold.
+const maxPending = 3600
 
 // applyBlocks applies blocks in order; with more than one (we were behind),
 // their logs are fetched in parallel and oracles are polled at the last one only.
