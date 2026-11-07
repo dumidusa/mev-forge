@@ -73,7 +73,7 @@ docker compose logs -f              # live output (NEW / GONE / LIQ / DECIDE / A
 | gate | how to pass it |
 |---|---|
 | `-live -confirm-live base` | typed on purpose |
-| the modules file says `"live": true` | `-modules-config config/base_modules_w6.json` (tiny caps: size $2k, gas/day $2, loss/day $5, stop at the 3rd revert in a row) |
+| the modules file says `"live": true` | `-modules-config config/base_modules_w6.json` (tiny caps: size $2k, gas/day $5, loss/day $10, stop at the 2nd revert in a row; Dumidu 2026-11-07, was $2 / $5) |
 | caps inside the W6 ceilings (size $5k, gas/day $20, loss/day $50) | raise them in code only after 2+ clean weeks (W6.4) |
 | Liquidator deployed | `contracts.liquidator` in `config/base.json` has code on chain |
 | bot key loads, outside the repo, and the contract knows it | `-bot-key ~/mev-keys/bot.json` + env `BOT_KEY_PW`; the contract's `BOT()` = that address |

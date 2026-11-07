@@ -115,7 +115,7 @@ CLAUDE.md
 │        → W5.1b validity sender → W6. Aave extras later. New research: R9 arb with validity txs, R10 CEX–DEX
 │        Honest target: year 1 ≈ $30–50k/month; $100k needs top-3 share on Base + R9/R10 positive
 │     2026-10-31 BUDGET: upfront money max ~$50 (Dumidu: "most probably $50"), server = GitHub Student Pack credit, keys/RPC free tiers
-│        → W6 starts validity-only, 1 lane, $2 gas/day, $5 loss/day; scale ONLY from profit (ROADMAP W6.5)
+│        → W6 starts validity-only, 1 lane, $5 gas/day, $10 loss/day (Dumidu 2026-11-07, was $2/$5); scale ONLY from profit (ROADMAP W6.5)
 │        never plan work that needs capital, paid data or paid infra until profit pays for it
 │
 ├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)

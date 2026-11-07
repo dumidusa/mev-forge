@@ -80,7 +80,7 @@ read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 ```
 
 It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
-size $2,000, gas $2/day, loss $5/day, 2 reverts. Without `-validity-live` the W6 config sends nothing (validity-only).
+size $2,000, gas $5/day, loss $10/day, 2 reverts (Dumidu 2026-11-07, was $2 / $5). Without `-validity-live` the W6 config sends nothing (validity-only).
 
 ## 8. Watch (daily, docs/TUNING.md)
 
