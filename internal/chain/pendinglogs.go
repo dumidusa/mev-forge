@@ -38,10 +38,11 @@ type WSPendingLogs struct {
 	Bytes      atomic.Int64 // bytes received (OBSERVED: what the stream costs)
 	Dropped    atomic.Int64 // logs dropped because the consumer was too slow (should stay 0)
 	Err        atomic.Value // last session error (string)
+	Refused    atomic.Bool  // the provider keeps refusing (e.g. "Unsupported subscription"): retried every 10 min only
 }
 
 func (w *WSPendingLogs) Run(ctx context.Context) {
-	wait := 500 * time.Millisecond
+	wait, refusals := 500*time.Millisecond, 0
 	for first := true; ctx.Err() == nil; first = false {
 		if !first {
 			w.Reconnects.Add(1)
@@ -56,16 +57,23 @@ func (w *WSPendingLogs) Run(ctx context.Context) {
 			continue
 		}
 		w.Err.Store(err.Error())
-		if time.Since(start) > time.Minute {
-			wait = 500 * time.Millisecond
+		d, show := nextWait(err, time.Since(start), wait, &refusals)
+		w.Refused.Store(refusals >= refusalsOff)
+		if refusals >= refusalsOff {
+			if show {
+				w.Logf("pendingLogs websocket: refused %d times in a row (%v): Flashblocks preview off; retrying every %s", refusals, err, d)
+			}
+		} else if show {
+			w.Logf("pendingLogs websocket: %v; reconnect in %s", err, d)
 		}
-		w.Logf("pendingLogs websocket: %v; reconnect in %s", err, wait)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(d):
 		}
-		wait = min(2*wait, 10*time.Second)
+		if refusals < refusalsOff {
+			wait = min(2*d, 10*time.Second)
+		}
 	}
 }
 

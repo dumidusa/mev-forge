@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,4 +75,35 @@ func hex(n uint64) string {
 		s = string(d[n%16]) + s
 	}
 	return "0" + s
+}
+
+// 2026-11-07 (dRPC free plan): refusals in a row switch a stream to a quiet 10-minute retry; any other error,
+// or a session that was healthy for a while, resets the count.
+func TestNextWaitRefusals(t *testing.T) {
+	r := 0
+	lim := fmt.Errorf("rpc error: You reached free plan rate limit, please upgrade to paid plan")
+	d, show := nextWait(lim, time.Second, 2*time.Second, &r)
+	if d != 2*time.Second || !show || r != 1 {
+		t.Fatalf("1st refusal: %v %v %d", d, show, r)
+	}
+	nextWait(fmt.Errorf("rpc error: Subscription limit exceeded"), time.Second, 4*time.Second, &r)
+	d, show = nextWait(fmt.Errorf("rpc error: Unsupported subscription"), time.Second, 8*time.Second, &r)
+	if d != refusalBackoff || !show || r != 3 {
+		t.Fatalf("3rd refusal must switch to the back-off and log once: %v %v %d", d, show, r)
+	}
+	d, show = nextWait(lim, time.Second, 8*time.Second, &r)
+	if d != refusalBackoff || show {
+		t.Fatalf("4th refusal: quiet back-off, got %v %v", d, show)
+	}
+	d, show = nextWait(fmt.Errorf("dial: connection reset"), time.Second, 8*time.Second, &r)
+	if r != 0 || d != 8*time.Second || !show {
+		t.Fatalf("a normal error resets: %v %v %d", d, show, r)
+	}
+	d, _ = nextWait(lim, 2*time.Minute, 8*time.Second, &r)
+	if r != 0 || d != 500*time.Millisecond {
+		t.Fatalf("a long healthy session is not a refusal: %v %d", d, r)
+	}
+	if refused(nil) || !refused(fmt.Errorf("the method eth_subscribe does not exist/is not available")) {
+		t.Fatal("refused()")
+	}
 }

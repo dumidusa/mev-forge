@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // ErrTooDeep means the new head does not link to any block we still keep:
@@ -23,13 +24,72 @@ type Change struct {
 type Tracker struct {
 	Keep  uint64
 	Fetch func(ctx context.Context, hash string) (Header, error) // header by hash, used for gaps and reorgs
+	// FetchByNumber (optional, 2026-11-07): a gap of several blocks (a slow start-up, a stalled RPC) is filled
+	// by number, Parallel requests at a time, then checked hash by hash; any error or mismatch falls back to the
+	// parent-hash walk. The first live run on a free RPC was ~780 blocks behind after the snapshot and walked
+	// them one by one, backwards: 3,412 calls in 10 min and still not caught up (OBSERVED).
+	FetchByNumber func(ctx context.Context, n uint64) (Header, error)
+	Parallel      int // 0 = 4
 
-	byNum map[uint64]Header
-	tip   uint64
+	byNum   map[uint64]Header
+	tip     uint64
+	fetched map[string]Header // headers fetched but not linked yet (a failed walk is not repeated from zero)
 }
 
 func NewTracker(keep uint64, fetch func(context.Context, string) (Header, error)) *Tracker {
-	return &Tracker{Keep: keep, Fetch: fetch, byNum: map[uint64]Header{}}
+	return &Tracker{Keep: keep, Fetch: fetch, byNum: map[uint64]Header{}, fetched: map[string]Header{}}
+}
+
+// remember keeps a fetched header for a later walk (bounded: cleared when it grows past Keep).
+func (t *Tracker) remember(h Header) {
+	if t.fetched == nil || uint64(len(t.fetched)) > t.Keep {
+		t.fetched = map[string]Header{}
+	}
+	t.fetched[h.Hash] = h
+}
+
+// fillGap fetches tip+1 .. h.Number-1 by number in parallel and returns them oldest first, only if they form one
+// chain from our tip to h (else nil: the caller walks parent hashes, which also handles a reorg).
+func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
+	from, to := t.tip+1, h.Number-1
+	if t.FetchByNumber == nil || h.Number <= t.tip+1 || to-from+1 > t.Keep {
+		return nil
+	}
+	par := t.Parallel
+	if par <= 0 {
+		par = 4
+	}
+	n := int(to - from + 1)
+	out := make([]Header, n)
+	errs := make([]error, n)
+	sem := make(chan struct{}, par)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			out[i], errs[i] = t.FetchByNumber(ctx, from+uint64(i))
+		}(i)
+	}
+	wg.Wait()
+	prev := t.byNum[t.tip]
+	for i := range out {
+		if errs[i] != nil {
+			return nil
+		}
+		t.remember(out[i])
+		if out[i].Number != from+uint64(i) || out[i].Parent != prev.Hash {
+			return nil // a node behind / on another fork, or our tip was reorged: the hash walk decides
+		}
+		out[i].SeenAt = h.SeenAt
+		prev = out[i]
+	}
+	if h.Parent != prev.Hash {
+		return nil
+	}
+	return out
 }
 
 // Tip returns the newest canonical header (zero Header before the first one).
@@ -49,6 +109,18 @@ func (t *Tracker) Add(ctx context.Context, h Header) (Change, error) {
 		return Change{}, nil
 	}
 
+	if gap := t.fillGap(ctx, h); gap != nil {
+		var ch Change
+		for _, g := range gap {
+			t.put(g)
+			ch.Applied = append(ch.Applied, g)
+		}
+		t.put(h)
+		ch.Applied = append(ch.Applied, h)
+		t.tip = h.Number
+		return ch, nil
+	}
+
 	seg := []Header{h} // newest first while walking back
 	cur := h
 	for {
@@ -59,9 +131,13 @@ func (t *Tracker) Add(ctx context.Context, h Header) (Change, error) {
 		if cur.Number-1+t.Keep <= t.tip || cur.Number == 0 {
 			return Change{}, fmt.Errorf("%w: block %d (%s)", ErrTooDeep, h.Number, h.Hash)
 		}
-		p, err := t.Fetch(ctx, cur.Parent)
-		if err != nil {
-			return Change{}, fmt.Errorf("fetch parent of %d: %w", cur.Number, err)
+		p, ok := t.fetched[cur.Parent]
+		if !ok {
+			var err error
+			if p, err = t.Fetch(ctx, cur.Parent); err != nil {
+				return Change{}, fmt.Errorf("fetch parent of %d: %w", cur.Number, err)
+			}
+			t.remember(p)
 		}
 		if p.Number != cur.Number-1 || p.Hash != cur.Parent {
 			return Change{}, fmt.Errorf("fetched parent %d %s, want %d %s", p.Number, p.Hash, cur.Number-1, cur.Parent)

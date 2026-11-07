@@ -234,6 +234,11 @@ func cmdPositions(args []string) int {
 		defer cancel()
 		return chain.HeaderBy(c, hot, "eth_getBlockByHash", hash)
 	})
+	tracker.FetchByNumber = func(c context.Context, n uint64) (chain.Header, error) { // a gap (slow start-up): by number, 4 at a time
+		c, cancel := context.WithTimeout(c, 5*time.Second)
+		defer cancel()
+		return chain.HeaderBy(c, hot, "eth_getBlockByNumber", eth.Qty(n))
+	}
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
