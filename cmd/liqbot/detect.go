@@ -723,7 +723,11 @@ loop:
 			h := h0
 			tApply := time.Now()
 			for _, hh := range heads {
+				tAdd := time.Now()
 				ch, err := tracker.Add(ctx, hh)
+				if !caughtUp && time.Since(tAdd) > 2*time.Second { // 2026-11-07: catch-up was silent for 15 min
+					logf("catch-up  head %d: %d blocks linked in %s (err %v)", hh.Number, len(ch.Applied), time.Since(tAdd).Round(time.Millisecond), err)
+				}
 				if err != nil {
 					if ctx.Err() != nil {
 						break loop
@@ -761,6 +765,9 @@ loop:
 			if len(applied) == 0 {
 				continue
 			}
+			if !caughtUp && len(applied) > 2 {
+				logf("catch-up  applying %d blocks %d..%d …", len(applied), applied[0].Number, applied[len(applied)-1].Number)
+			}
 			if n, err := d.applyBlocks(ctx, applied, caughtUp); err != nil {
 				if ctx.Err() != nil {
 					break loop
@@ -781,6 +788,9 @@ loop:
 			}
 			tip := applied[len(applied)-1]
 			lastApplied = tip
+			if !caughtUp && len(applied) > 2 {
+				logf("catch-up  applied %d blocks in %s", len(applied), time.Since(tApply).Round(time.Millisecond))
+			}
 			tScan := time.Now()
 			s := d.scan(ctx, tip, h.SeenAt, caughtUp)
 			mo.applied(tip.Number, float64(s.decided.Sub(h.SeenAt).Microseconds())/1000)
@@ -1340,10 +1350,18 @@ func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool
 		for i, b := range bs {
 			hs[i] = b.Hash
 		}
+		t0 := time.Now()
 		d.logs.prefetch(ctx, hs)
 		d.batched += len(bs) - 1
+		if !live && len(bs) > 2 {
+			d.logs.logf("catch-up  logs of %d blocks prefetched in %s (%d held)", len(bs), time.Since(t0).Round(time.Millisecond), len(d.logs.ahead))
+		}
 	}
+	tb := time.Now()
 	for i, b := range bs {
+		if !live && i > 0 && i%50 == 0 {
+			d.logs.logf("catch-up  %d/%d blocks applied (%s)", i, len(bs), time.Since(tb).Round(time.Millisecond))
+		}
 		d.osy.SkipPoll = i < len(bs)-1
 		err := d.applyBlock(ctx, b, live)
 		d.osy.SkipPoll = false
