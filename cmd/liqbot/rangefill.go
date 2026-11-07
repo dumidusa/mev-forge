@@ -99,7 +99,13 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 	byBlock := map[uint64][]eth.Log{}
 	for a := from; a <= to; {
 		z := min(a+uint64(chunk)-1, to)
-		c, cancel := context.WithTimeout(ctx, 15*time.Second)
+		// run 7 (2026-11-07): some 100-block calls hung until 15 s and held up the loop (22 blocks over 1 s);
+		// a live poll asks for ~5 blocks, so it gets 4 s; a failed call is retried at the next poll anyway
+		wait := 15 * time.Second
+		if z-a < 20 {
+			wait = 4 * time.Second
+		}
+		c, cancel := context.WithTimeout(ctx, wait)
 		logs, err := get(c, a, z, q)
 		cancel()
 		st.Calls++
