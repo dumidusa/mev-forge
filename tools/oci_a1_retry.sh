@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Oracle Always Free A1 (ARM) is "Out of host capacity" in Ashburn most of the time (2026-11-07, every try).
+# This asks Oracle for ONE A1.Flex instance (1 OCPU / 6 GB = inside the Always Free limits) about once a minute,
+# rotating the availability domains, until one is created. Then it stops (and pings Discord if ALERT_WEBHOOK is set).
+#
+#   setup once:  docs/ORACLE_A1.md (OCI CLI + an API key; the key lives in ~/.oci, never in the repo)
+#   find ids:    ./tools/oci_a1_retry.sh --discover        (prints compartment, ADs, image, subnet; creates nothing)
+#   run:         nohup ./tools/oci_a1_retry.sh > ~/a1_retry.log 2>&1 &      ·  watch: tail -f ~/a1_retry.log
+#   self-test:   ./tools/oci_a1_retry.sh --selftest        (offline: how Oracle's error texts are read)
+#
+# Safety: it never creates a second one (checks for a live instance named $NAME first), stops on a limit error,
+# and only asks for the Always Free shape. The SSH key = this server's ~/.ssh/authorized_keys (the same key you
+# log in with), so the new instance opens with the key you already have.
+set -u
+
+NAME="${A1_NAME:-w6-a1}"
+OCPUS="${A1_OCPUS:-1}"
+MEM_GB="${A1_MEM_GB:-6}"
+SUBNET_NAME="${A1_SUBNET_NAME:-public subnet-w6-vcn}"
+SSH_KEYS="${A1_SSH_KEYS:-$HOME/.ssh/authorized_keys}"
+SLEEP="${A1_SLEEP:-60}"
+OCI="${OCI_BIN:-oci}"
+
+log() { echo "$(date -u '+%F %T') UTC  $*"; }
+
+# classify: one line of Oracle's answer -> capacity | throttled | limit | auth | other
+classify() {
+  case "$1" in
+    *"Out of host capacity"*|*"out of capacity"*|*"OutOfHostCapacity"*) echo capacity ;;
+    *"TooManyRequests"*|*"Too many requests"*|*"429"*) echo throttled ;;
+    *"LimitExceeded"*|*"limit"*"exceeded"*|*"QuotaExceeded"*) echo limit ;;
+    *"NotAuthenticated"*|*"NotAuthorizedOrNotFound"*|*"401"*) echo auth ;;
+    *) echo other ;;
+  esac
+}
+
+if [ "${1:-}" = "--selftest" ]; then
+  ok=1
+  t() { got="$(classify "$1")"; [ "$got" = "$2" ] || { echo "FAIL: '$1' -> $got (want $2)"; ok=0; }; }
+  t '"message": "Out of host capacity.", "status": 500' capacity
+  t '"code": "TooManyRequests", "status": 429' throttled
+  t '"code": "LimitExceeded", "message": "standard-a1-core-count limit exceeded"' limit
+  t '"code": "NotAuthenticated", "status": 401' auth
+  t '"code": "InvalidParameter"' other
+  [ "$ok" = 1 ] && echo "selftest OK" || exit 1
+  exit 0
+fi
+
+command -v "$OCI" >/dev/null || { echo "oci CLI not found: docs/ORACLE_A1.md step 1"; exit 1; }
+C="${A1_COMPARTMENT:-$(sed -n 's/^tenancy *= *//p' ~/.oci/config | head -1)}"
+[ -n "$C" ] || { echo "no tenancy in ~/.oci/config: docs/ORACLE_A1.md step 2"; exit 1; }
+
+ADS="$($OCI iam availability-domain list -c "$C" --query 'data[].name' --raw-output 2>&1)" || { echo "AD list failed: $ADS"; exit 1; }
+ADS="$(echo "$ADS" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))')"
+IMG="${A1_IMAGE:-$($OCI compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" \
+  --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output 2>&1)}"
+SUB="${A1_SUBNET:-$($OCI network subnet list -c "$C" --query "data[?\"display-name\"=='$SUBNET_NAME'].id | [0]" --raw-output 2>&1)}"
+
+if [ "${1:-}" = "--discover" ]; then
+  echo "compartment (tenancy): $C"
+  echo "availability domains:"; echo "$ADS" | sed 's/^/  /'
+  echo "image (Ubuntu 24.04 for A1): $IMG"
+  echo "subnet '$SUBNET_NAME': $SUB"
+  echo "ssh keys file: $SSH_KEYS ($(wc -l < "$SSH_KEYS" 2>/dev/null || echo missing) key line(s))"
+  exit 0
+fi
+
+case "$IMG" in ocid1.image.*) ;; *) echo "image not found: $IMG"; exit 1 ;; esac
+case "$SUB" in ocid1.subnet.*) ;; *) echo "subnet '$SUBNET_NAME' not found: $SUB"; exit 1 ;; esac
+[ -s "$SSH_KEYS" ] || { echo "ssh keys file $SSH_KEYS missing"; exit 1; }
+
+notify() {
+  [ -n "${ALERT_WEBHOOK:-}" ] || return 0
+  curl -s -m 10 -H 'Content-Type: application/json' -d "{\"content\":\"$1\"}" "$ALERT_WEBHOOK" >/dev/null || true
+}
+
+live() {  # number of instances named $NAME that are provisioning / running
+  $OCI compute instance list -c "$C" --display-name "$NAME" --all \
+    --query "length(data[?\"lifecycle-state\"=='RUNNING' || \"lifecycle-state\"=='PROVISIONING' || \"lifecycle-state\"=='STARTING'])" \
+    --raw-output 2>/dev/null || echo "?"
+}
+
+log "asking for $NAME: VM.Standard.A1.Flex $OCPUS OCPU / $MEM_GB GB, every ${SLEEP}s, ADs: $(echo $ADS)"
+n=0
+while true; do
+  for AD in $ADS; do
+    n=$((n + 1))
+    have="$(live)"
+    if [ "$have" != "0" ] && [ "$have" != "?" ]; then
+      log "an instance named $NAME already exists ($have): done"
+      exit 0
+    fi
+    out="$($OCI compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
+      --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM_GB}" \
+      --image-id "$IMG" --subnet-id "$SUB" --assign-public-ip true --ssh-authorized-keys-file "$SSH_KEYS" 2>&1)"
+    if [ $? -eq 0 ]; then
+      log "✅ CREATED in $AD after $n tries. Console -> Compute -> Instances -> $NAME (public IP shows when RUNNING)"
+      notify "A1 instance $NAME created in $AD after $n tries"
+      exit 0
+    fi
+    kind="$(classify "$out")"
+    case "$kind" in
+      capacity)  log "try $n $AD: out of capacity" ;;
+      throttled) log "try $n $AD: Oracle says too many requests: waiting 5 min"; sleep 300 ;;
+      limit)     log "try $n $AD: LIMIT reached (an A1 already uses the free cores?): stopping. $(echo "$out" | tr '\n' ' ' | cut -c1-200)"; exit 1 ;;
+      auth)      log "try $n $AD: API key / permission problem: stopping. $(echo "$out" | tr '\n' ' ' | cut -c1-200)"; exit 1 ;;
+      *)         log "try $n $AD: other error: $(echo "$out" | tr '\n' ' ' | cut -c1-200)" ;;
+    esac
+    sleep "$SLEEP"
+  done
+done
