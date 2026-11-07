@@ -77,10 +77,19 @@ gas of a batch of 10 vs 10 singles (logged).
     cd contracts
     forge install foundry-rs/forge-std --no-git
 
-## Run the tests (ALCHEMY_KEY from your env, never in a file)
+## Run the tests (keys from your env, never in a file)
 
     cd contracts
     forge test -vv
+
+The 3 fork tests (ReadMorpho, ReplayMorpho, ValidityReplay) need an ARCHIVE Base RPC in `BASE_FORK_RPC`
+(2026-11-07: no longer Alchemy-only):
+
+    export BASE_FORK_RPC="https://base-mainnet.g.alchemy.com/v2/$ALCHEMY_KEY"   # Alchemy (archive on the free plan)
+    export BASE_FORK_RPC="$BASE_RPC_URL"                                         # or dRPC / another archive provider
+    forge test --match-contract 'ReadMorpho|ReplayMorpho|ValidityReplay' -vv
+
+Without it only these 3 fail (offline tests need no RPC).
 
 Fork replay of real liquidations (writes `test/fixtures/replays.json`, not in git):
 

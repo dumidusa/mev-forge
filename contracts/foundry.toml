@@ -1,4 +1,4 @@
-# W4 contracts (Foundry). Keys never in files: the RPC URL reads ALCHEMY_KEY from the env.
+# W4 contracts (Foundry). Keys never in files: the fork RPC URL comes from the env.
 [profile.default]
 src = "src"
 test = "test"
@@ -17,4 +17,9 @@ memory_limit = 1073741824  # 1 GiB
 fs_permissions = [{ access = "read-write", path = "./test/fixtures" }]
 
 [rpc_endpoints]
-base = "https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}"
+# the fork tests (ReadMorpho, ReplayMorpho, ValidityReplay) need an ARCHIVE node of Base (state at past blocks).
+# 2026-11-07: was Alchemy only, whose free month ran out -> any provider. Set it before `forge test`:
+#   export BASE_FORK_RPC="https://base-mainnet.g.alchemy.com/v2/$ALCHEMY_KEY"     (Alchemy: archive on free)
+#   export BASE_FORK_RPC="$BASE_RPC_URL"                                           (dRPC / other: archive not sure)
+# tools/research_all.sh sets the Alchemy one when BASE_FORK_RPC is empty.
+base = "${BASE_FORK_RPC}"
