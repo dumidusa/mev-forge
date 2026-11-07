@@ -41,7 +41,7 @@ type rangeStats struct {
 	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails int
 	NoTimestamp                                          bool // the node did not send blockTimestamp on some log
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
-	// halves it; every 200 good calls it tries double again, never above the flag.
+	// halves it; every 20 good calls it tries double again, never above the flag.
 	Chunk, good int
 }
 
@@ -51,9 +51,21 @@ type getLogsRange func(ctx context.Context, from, to uint64, addrs []string) ([]
 // placeholder hash of a block that has none of our logs (never sent to an RPC: its logs are stored as empty)
 func placeholderHash(n uint64) string { return fmt.Sprintf("0x%064x", n) }
 
-func throttled(err error) bool {
+// tooBig: the provider refused the RANGE (dRPC: HTTP 400 at 1,000 blocks; others: "range", "more than N results").
+// Only this halves the range: run 6 (2026-11-07) halved on 429s / timeouts too and fell to 1 block per call,
+// slower than Base makes blocks (4,330 of ~7,400 blocks followed in 15 min, OBSERVED).
+func tooBig(err error) bool {
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "429") || strings.Contains(s, "rate limit") || strings.Contains(s, "too many")
+	if strings.Contains(s, "429") || strings.Contains(s, "rate limit") || strings.Contains(s, "too many requests") ||
+		strings.Contains(s, "deadline") || strings.Contains(s, "timeout") {
+		return false
+	}
+	for _, k := range []string{"400", "range", "exceed", "too large", "too big", "more than", "results", "limit"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // rangeFollow returns the headers tip+1 .. up to head (fewer when the newest blocks are not covered yet) and
@@ -92,16 +104,21 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 		cancel()
 		st.Calls++
 		if err != nil {
-			if z > a && ctx.Err() == nil && !throttled(err) { // too big an answer (HTTP 400 at 1,000 blocks on dRPC): half
+			if z > a && ctx.Err() == nil && tooBig(err) { // the range was refused: half it
 				chunk = max(1, int(z-a+1)/2)
 				st.Split++
+				if st.Split <= 5 && b.logf != nil {
+					b.logf("range: %d blocks refused (%v): now %d per call", z-a+1, err, chunk)
+				}
 				continue
+			}
+			if st.Fails++; st.Fails <= 5 && b.logf != nil {
+				b.logf("range: call %d..%d failed (%v): the rest at the next poll", a, z, err)
 			}
 			if a > from { // keep what we have: the rest comes with the next poll
 				to = a - 1
 				break
 			}
-			st.Fails++
 			return nil, err
 		}
 		for _, l := range logs {
@@ -115,7 +132,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			byBlock[l.BlockNumber] = append(byBlock[l.BlockNumber], l)
 		}
 		a = z + 1
-		if st.good++; st.good%200 == 0 && chunk < maxChunk {
+		if st.good++; st.good%20 == 0 && chunk < maxChunk {
 			chunk = min(maxChunk, chunk*2)
 		}
 	}

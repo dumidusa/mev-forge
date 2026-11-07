@@ -159,3 +159,32 @@ func TestRangeFollowNoTimestamp(t *testing.T) {
 		t.Fatalf("err %v %+v", err, st)
 	}
 }
+
+// run 6: 429s and timeouts halved the range down to 1 block per call. Only a refused RANGE halves it now.
+func TestRangeTooBig(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"HTTP 400": true, "query exceeds max block range 1000": true, "query returned more than 10000 results": true,
+		"429 Too Many Requests": false, "You reached free plan rate limit": false, "context deadline exceeded": false,
+		"i/o timeout": false, "HTTP 502": false,
+	} {
+		if got := tooBig(errors.New(msg)); got != want {
+			t.Errorf("%q: tooBig %v, want %v", msg, got, want)
+		}
+	}
+	hs := rangeChain()
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls := 0
+	inner := rangeNode(hs, 110, nil, &calls, 0)
+	n := 0
+	get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		if n++; n == 2 {
+			return nil, errors.New("429 Too Many Requests")
+		}
+		return inner(c, from, to, a)
+	}
+	out, err := b.rangeFollow(context.Background(), hs[100], hs[110], 4, nil, get, &st)
+	if err != nil || len(out) != 4 || st.Split != 0 || st.Chunk != 4 || st.Fails != 1 {
+		t.Fatalf("a 429 must keep the range size and return what it has: out %d err %v %+v", len(out), err, st)
+	}
+}
