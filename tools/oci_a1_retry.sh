@@ -87,7 +87,7 @@ notify() {
 }
 
 live() {  # number of instances named $NAME that are provisioning / running
-  $OCI compute instance list -c "$C" --display-name "$NAME" --all \
+  $OCI --no-retry compute instance list -c "$C" --display-name "$NAME" --all \
     --query "length(data[?\"lifecycle-state\"=='RUNNING' || \"lifecycle-state\"=='PROVISIONING' || \"lifecycle-state\"=='STARTING'])" \
     --raw-output 2>/dev/null || echo "?"
 }
@@ -107,7 +107,8 @@ while true; do
       log "an instance named $NAME already exists ($have): done"
       exit 0
     fi
-    out="$($OCI compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
+    # --no-retry: the CLI otherwise retries "Out of host capacity" (a 500) by itself for minutes per try
+    out="$($OCI --no-retry compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
       --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM_GB}" \
       --image-id "$IMG" --subnet-id "$SUB" --assign-public-ip true --ssh-authorized-keys-file "$SSH_KEYS" 2>&1)"
     if [ $? -eq 0 ]; then
