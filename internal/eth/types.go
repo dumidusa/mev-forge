@@ -21,6 +21,9 @@ type Log struct {
 	TxIndex     uint64
 	LogIndex    uint64
 	Removed     bool
+	// BlockTimestamp: unix seconds of the block, when the node sends it with the log (0 = not sent).
+	// Lets a range of blocks be followed with ONE eth_getLogs and no header per block (Base: 5 blocks/s).
+	BlockTimestamp uint64
 }
 
 type Tx struct {

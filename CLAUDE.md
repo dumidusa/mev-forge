@@ -146,6 +146,8 @@ CLAUDE.md
 │     Before building for a protocol/market CHECK: OEV auction? (Chainlink SVR on Aave Base since 2026-03 →
 │        bidding game, not speed) · oracle push or pull? · collateral exit: DEX depth or hold/off-DEX?
 │     Chain ordering changes (Base Flashblocks, Arbitrum Timeboost): re-verify from official docs, never assume
+│     Base = 200 ms blocks (5/s, OBSERVED 2026-11-07, 17,880 blocks in 3,576 s): per-block RPC = 10 calls/s → too much for
+│        free RPCs → detect follows by RANGE (one eth_getLogs for many blocks, -range-blocks); budgets/day are 10× the 2 s era
 │   ALGORITHMS (edge = doing less work, not a faster language)
 │     Event-driven + dependency index · positions sorted by liquidation price (range lookup, no full scan)
 │     Oracle anticipation (near Chainlink threshold → pre-built, pre-signed tx) · size to DEX depth (concave)

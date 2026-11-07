@@ -30,6 +30,12 @@ type Tracker struct {
 	// them one by one, backwards: 3,412 calls in 10 min and still not caught up (OBSERVED).
 	FetchByNumber func(ctx context.Context, n uint64) (Header, error)
 	Parallel      int // 0 = 4
+	// FetchRange (optional, 2026-11-07): Base makes 5 blocks/s (200 ms, OBSERVED), so one header per block is
+	// already more calls than a free RPC allows. It returns the headers tip+1 .. head-1 built from ONE ranged
+	// eth_getLogs (block hash + blockTimestamp of each log), each Parent = the previous one's hash; only the
+	// newest link (head.Parent) is a real check. Any error or mismatch falls back to FetchByNumber.
+	FetchRange func(ctx context.Context, tip, head Header) ([]Header, error)
+	RangeOK    int // gaps filled by FetchRange (for the report)
 
 	byNum   map[uint64]Header
 	tip     uint64
@@ -57,7 +63,19 @@ func (t *Tracker) remember(h Header) {
 // chain from our tip to h (else nil: the caller walks parent hashes, which also handles a reorg).
 func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 	from, to := t.tip+1, h.Number-1
-	if t.FetchByNumber == nil || h.Number <= t.tip+1 || to-from+1 > t.Keep {
+	if h.Number <= t.tip+1 || to-from+1 > t.Keep {
+		return nil
+	}
+	if t.FetchRange != nil {
+		if hs, err := t.FetchRange(ctx, t.byNum[t.tip], h); err == nil && linked(t.byNum[t.tip], hs, h, from) {
+			t.RangeOK++
+			for i := range hs {
+				hs[i].SeenAt = h.SeenAt
+			}
+			return hs
+		}
+	}
+	if t.FetchByNumber == nil {
 		return nil
 	}
 	par := t.Parallel
@@ -120,6 +138,21 @@ func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 	}
 	t.gapNum = map[uint64]Header{}
 	return out
+}
+
+// linked: hs are from, from+1, … and form one chain from tip to head
+func linked(tip Header, hs []Header, head Header, from uint64) bool {
+	if uint64(len(hs)) != head.Number-from {
+		return false
+	}
+	prev := tip
+	for i, x := range hs {
+		if x.Number != from+uint64(i) || x.Parent != prev.Hash || x.Hash == "" {
+			return false
+		}
+		prev = x
+	}
+	return head.Parent == prev.Hash
 }
 
 // Tip returns the newest canonical header (zero Header before the first one).

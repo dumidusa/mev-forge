@@ -409,6 +409,7 @@ type rawLog struct {
 	TxIndex     string   `json:"transactionIndex"`
 	LogIndex    string   `json:"logIndex"`
 	Removed     bool     `json:"removed"`
+	BlockTime   string   `json:"blockTimestamp"` // newer nodes (geth 1.16+, reth) send it; "" = not sent
 }
 
 // ParseLogJSON decodes one log object, e.g. a websocket "pendingLogs" message. A pending log
@@ -444,6 +445,11 @@ func (r rawLog) parse() (Log, error) {
 	}
 	if l.LogIndex, err = ParseQty(r.LogIndex); err != nil {
 		return l, err
+	}
+	if r.BlockTime != "" {
+		if l.BlockTimestamp, err = ParseQty(r.BlockTime); err != nil {
+			return l, err
+		}
 	}
 	l.BlockHash, l.TxHash, l.Removed = strings.ToLower(r.BlockHash), strings.ToLower(r.TxHash), r.Removed
 	return l, nil

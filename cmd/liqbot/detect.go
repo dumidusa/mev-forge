@@ -95,6 +95,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	rangeBlocks := fs.Int("range-blocks", 20, "follow with ONE ranged eth_getLogs per head poll, up to N blocks per call (Base = 5 blocks/s since 2026; 0 = old path: one header + one eth_getLogs per block)")
 	logsByAddr := fs.Bool("logs-by-address", false, "send our ~1,100 watched addresses with each block's eth_getLogs (old behaviour); default = the whole block's logs, filtered locally (dRPC free timed out on the filtered call, 2026-11-07)")
 	rpcRPS := fs.Float64("rps", 0, "max requests per second of EACH RPC client (bulk + hot); 0 = no limit. On a free plan set it below the plan's cap (mainnet.base.org: 25/s for both together -> -rps 10)")
 	hedgeMs := fs.Int("hedge-ms", 0, "X8: a read with no answer from the main RPC after this many ms is also sent to RPC2, the first answer wins (needs -rpc2-env; 0 = off; try 300)")
@@ -598,6 +599,16 @@ func cmdDetect(args []string) int {
 		defer cancel()
 		return chain.HeaderBy(c, hot, "eth_getBlockByNumber", eth.Qty(n))
 	}
+	var rst rangeStats
+	if *rangeBlocks > 0 && logs.WholeBlock {
+		get := func(c context.Context, from, to uint64) ([]eth.Log, error) {
+			return hot.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to})
+		}
+		tracker.FetchRange = func(c context.Context, tip, head chain.Header) ([]chain.Header, error) {
+			return logs.rangeHeaders(c, tip, head, *rangeBlocks, get, tracker.FetchByNumber, &rst)
+		}
+		fmt.Printf("range     ON: blocks between two head polls come from ONE eth_getLogs (<= %d blocks per call), no header per block\n", *rangeBlocks)
+	}
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
@@ -1035,6 +1046,14 @@ loop:
 	}
 	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
+	if tracker.FetchRange != nil {
+		ts := "yes"
+		if rst.NoTimestamp {
+			ts = "NO (headers by number instead: more calls)"
+		}
+		fmt.Fprintf(w, "%-34s %d gaps filled from ranged eth_getLogs (%d calls, %d blocks, %d exact headers by number, %d range splits, %d blocks per call now) · logs carry blockTimestamp: %s (OBSERVED)\n",
+			"range following", tracker.RangeOK, rst.Calls, rst.Blocks, rst.ByNumber, rst.Split, rst.Chunk, ts)
+	}
 	printUsage(w, usageSince(usageBase, rpc, hot), time.Since(followStart))
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
