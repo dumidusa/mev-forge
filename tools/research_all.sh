@@ -20,7 +20,7 @@
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
 #   make research-anatomy  M3.1d: where Base's arb $ is (shape, DEX, trigger, pairs, uncontested) from public receipts, no keys
-#                          (ANATOMY_BLOCKS=1800 = 1 h · ANATOMY_CHAIN=arbitrum|optimism|unichain|ethereum|hyperevm · merges all samples)
+#                          (ANATOMY_BLOCKS=18000 = 1 h of Base at 200 ms blocks, ~50 min to fetch · ANATOMY_CHAIN=arbitrum|optimism|unichain|ethereum|hyperevm · merges all samples)
 #   make research-doors    I12: which contracts pay their CALLER (keeper bounties, fee auctions, unknown liquidations), no keys
 #                          (DOOR_BLOCKS=900 = 30 min on Base · DOOR_CHAIN=...)
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)

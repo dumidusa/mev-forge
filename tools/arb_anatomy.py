@@ -249,7 +249,7 @@ def tokens_line(pairs, prices, wrapped, top=12):
     return ",".join(out)
 
 
-def collect(rpc, start, end, say, cache):
+def collect(rpc, start, end, say, cache, workers=8):
     """receipts of [start, end] -> (txs, touches per block, base fee per block, first / last timestamp). Cached on disk
     (a 900-block window = ~8 min of downloads): the same window re-runs offline."""
     import gzip
@@ -260,12 +260,22 @@ def collect(rpc, start, end, say, cache):
             return pickle.load(f)
     txs, touches_by_block, base_fee, ts = {}, {}, {}, {}
     t0 = time.time()
-    for b in range(start, end + 1):
-        hdr = rpc.call("eth_getBlockByNumber", [hex(b), False])
+
+    def fetch(b):
+        return rpc.call("eth_getBlockByNumber", [hex(b), False]), rpc.call("eth_getBlockReceipts", [hex(b)]) or []
+
+    # 2026-11-08: one block at a time = ~1.15 s per block on publicnode (two ~0.35 s calls in a row, OBSERVED):
+    # 18,000 blocks (1 h of Base at 200 ms) took ~5.8 h. Blocks are now fetched by `workers` threads (the RPC
+    # rate limit is shared and thread-safe) and processed in block order, so the output is the same.
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=max(1, workers))
+    blocks = list(range(start, end + 1))
+    results = pool.map(fetch, blocks)
+    for b, (hdr, rcs) in zip(blocks, results):
         base_fee[b] = hx(hdr.get("baseFeePerGas"))
         ts[b] = hx(hdr.get("timestamp"))
         touches = defaultdict(list)
-        for rc in rpc.call("eth_getBlockReceipts", [hex(b)]) or []:
+        for rc in rcs:
             logs = [to_log(x) for x in rc.get("logs") or []]
             sw = tx_swaps(logs)
             ti = hx(rc.get("transactionIndex"))
@@ -319,7 +329,8 @@ def main():
     ap.add_argument("--rpc", default="", help="default: the chain's public RPC (publicnode)")
     ap.add_argument("--blocks", type=int, default=300, help="last N blocks (Base: 2 s each; 300 = 10 min)")
     ap.add_argument("--end", type=int, default=0, help="last block (default: head - 2)")
-    ap.add_argument("--rps", type=float, default=6)
+    ap.add_argument("--rps", type=float, default=12, help="calls per second (shared by all workers)")
+    ap.add_argument("--workers", type=int, default=8, help="blocks fetched at the same time")
     ap.add_argument("--out-dir", default="results/47-arb-anatomy")
     ap.add_argument("--config", default="config/base.json", help="Base: m3-detect's venues (quoters -> factories)")
     ap.add_argument("--merge", nargs="*", help="only merge the pairs_*.csv of these output dirs (no network)")
@@ -335,7 +346,7 @@ def main():
     say = print
     say(f"arb anatomy: {a.chain} blocks {start:,}-{end:,} ({a.blocks} blocks) via {a.rpc or ch['rpc']}")
     cache = os.path.join(a.out_dir, "_cache", f"{a.chain}_{start}_{end}.pkl.gz")
-    txs, touches_by_block, base_fee, (ts0, ts1) = collect(rpc, start, end, say, cache)
+    txs, touches_by_block, base_fee, (ts0, ts1) = collect(rpc, start, end, say, cache, a.workers)
     secs = max(ts1 - ts0, 1) * a.blocks / max(a.blocks - 1, 1)   # measured, not an assumed block time
     scale = 86400 / secs
 
