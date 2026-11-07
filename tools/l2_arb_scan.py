@@ -27,7 +27,8 @@ Labels:  OBSERVED swaps, amounts, gas, L1 fee, bots.  ESTIMATED USD (DefiLlama p
          (2 txs), JIT liquidity, Curve TokenExchangeUnderlying (meta-pool underlying),
          Balancer V3 ERC4626 buffer wrap/unwrap legs, DODO V1, Maverick V1.
 
-Needs: ENVIO_API_TOKEN (HyperSync), ALCHEMY_KEY (block search, a few eth_calls).
+Needs: ENVIO_API_TOKEN (HyperSync) + any RPC for the block search and a few latest eth_calls
+       (<CHAIN>_RPC_URL, RPC_PUBLIC_ONLY=1 = publicnode, or ALCHEMY_KEY).
 Run:   python3 tools/l2_arb_scan.py --chains base --days 1
 Out:   results/06-l2-arbitrage/<chain>_<start>_<N>d/  report.txt arbs.csv bots.csv tokens.csv
 """
@@ -840,8 +841,12 @@ def main():
     ap.add_argument("--out-dir", default=os.path.join("results", "06-l2-arbitrage"))
     ap.add_argument("--reuse-last", action="store_true", help="load PASS 1 (swaps) from the newest cache of the chain")
     a = ap.parse_args()
-    if not a.envio_token or not a.key:
-        sys.exit("need ENVIO_API_TOKEN and ALCHEMY_KEY")
+    if not a.envio_token:
+        sys.exit("need ENVIO_API_TOKEN")
+    # 2026-11-08: any RPC works for the block search + latest eth_calls (env URL, RPC_PUBLIC_ONLY=1 publicnode, Alchemy)
+    missing = [c for c in a.chains.split(",") if c.strip() and not m.rpc_url(c.strip(), a.key)]
+    if missing:
+        sys.exit(f"no RPC for {missing}: set <CHAIN>_RPC_URL, RPC_PUBLIC_ONLY=1 or ALCHEMY_KEY")
     t1 = int(dt.datetime.fromisoformat(a.end).replace(tzinfo=dt.timezone.utc).timestamp()) if a.end else int(time.time())
     t0 = int(t1 - a.days * 86400)
     for chain in [c.strip() for c in a.chains.split(",") if c.strip()]:

@@ -123,8 +123,8 @@ def main():
     if not a.arbs or not os.path.exists(a.arbs):
         sys.exit("no arbs.csv: run `make research-arb` (refreshes study 06 for Base, 1 day) first")
     key = os.environ.get("ALCHEMY_KEY")
-    if not key and not os.environ.get("BASE_RPC"):
-        sys.exit("need ALCHEMY_KEY or BASE_RPC")
+    if not m.rpc_url("base", key):  # any provider (BASE_RPC_URL, RPC_PUBLIC_ONLY=1 = publicnode, Alchemy)
+        sys.exit("need an RPC for base: BASE_RPC_URL, RPC_PUBLIC_ONLY=1 or ALCHEMY_KEY")
     rpc = m.RPC(m.rpc_url("base", key), a.rps)
     eth_usd = m.simple_prices(["ethereum"]).get("ethereum") or 0
     with open(a.arbs) as fh:
