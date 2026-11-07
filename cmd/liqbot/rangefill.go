@@ -3,45 +3,65 @@ package main
 // Range following (2026-11-07). Base makes a block every 200 ms (5 per second, OBSERVED: 17,880 blocks in 3,576 s;
 // five blocks share each unix second). One header + one eth_getLogs per block = 10 calls/s, more than a free RPC
 // allows (dRPC free at -rps 8: 59-79 % throttled, 0 blocks followed in 15 min, OBSERVED). Here ONE ranged
-// eth_getLogs (whole blocks) gives the logs AND the headers of up to N blocks: each log carries blockHash and
-// blockTimestamp. Steady state = ~2 calls/s (this + the 1 s head poll) whatever the block time.
+// eth_getLogs with our addresses gives the logs AND what we need of the headers (blockHash + blockTimestamp of
+// each log) for up to N blocks. Steady state = ~2 calls/s (this + the 1 s head poll) whatever the block time.
 //
-// Safety:
-//   - only the newest link is a real check (head.Parent == hash of head-1); a block with no logs, or a node that
-//     does not send blockTimestamp, gets its EXACT header by number and its logs later by hash (never "empty")
-//   - a lagging node can only return FEWER blocks: a missing block has no logs -> header by number -> exact
-//   - any error or a hash mismatch -> the tracker falls back to the header-by-number path (the old one)
+// Which shapes work (tools/rpc_limits.py, OBSERVED 2026-11-07): dRPC free 1,100 addresses x 100 blocks in 0.14 s
+// (10 KB), 1,000 blocks = HTTP 400; whole blocks x 20 = 1.95 MB. publicnode: <= 10 addresses -> not usable here.
+//
+// Blocks with none of OUR logs: a node answers for a contiguous chain, so a block BEFORE the newest block that has
+// a log was there too (empty for us = really empty). Blocks AFTER it may simply not be on that node yet (dRPC
+// balances between nodes): they are left for the next poll. USDC + WETH are added as beacons: they log in
+// 995 of 1,000 Base blocks (OBSERVED), so the newest covered block is almost always the head.
+//
+// Safety: block hashes come from the logs; the link to the polled head is checked (head.Parent); a block without
+// our logs in the middle gets a placeholder (its state does not change), head-1 gets head.Parent (real). A hash
+// that disagrees with the head = a reorg -> the caller retries, then restarts (state rebuilt from scratch).
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/eth"
 )
 
+// beacons log in almost every Base block (USDC 978/1,000, + WETH 995/1,000 blocks, OBSERVED 2026-11-07)
+var rangeBeacons = map[uint64][]string{
+	8453: {"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", "0x4200000000000000000000000000000000000006"},
+}
+
+var errRangeReorg = errors.New("range: block hash differs from the head's chain (reorg?)")
+
 type rangeStats struct {
-	Calls, Blocks, ByNumber, Split int
-	NoTimestamp                    bool // the node did not send blockTimestamp on some log
+	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails int
+	NoTimestamp                                          bool // the node did not send blockTimestamp on some log
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
-	// halves it; every 200 good calls it tries double again, never above the flag. publicnode: 1 block
-	// without an address filter (-32701, OBSERVED 2026-11-07)
+	// halves it; every 200 good calls it tries double again, never above the flag.
 	Chunk, good int
 }
 
-// getLogsRange: the eth_getLogs used by rangeHeaders (a var: tests replace it)
-type getLogsRange func(ctx context.Context, from, to uint64) ([]eth.Log, error)
+// getLogsRange: one ranged eth_getLogs with an address list (a var: tests replace it)
+type getLogsRange func(ctx context.Context, from, to uint64, addrs []string) ([]eth.Log, error)
 
-// rangeHeaders returns headers tip+1 .. head-1 and stores the logs of tip+1 .. head in b.ahead (by block hash),
-// fetched in chunks of at most chunk blocks. byNum fetches one exact header (a block with no logs / no timestamp).
-func (b *blockLogs) rangeHeaders(ctx context.Context, tip, head chain.Header, chunk int, get getLogsRange,
-	byNum func(context.Context, uint64) (chain.Header, error), st *rangeStats) ([]chain.Header, error) {
-	if !b.WholeBlock {
-		return nil, fmt.Errorf("range mode needs whole-block logs")
-	}
-	if head.Number <= tip.Number+1 {
+// placeholder hash of a block that has none of our logs (never sent to an RPC: its logs are stored as empty)
+func placeholderHash(n uint64) string { return fmt.Sprintf("0x%064x", n) }
+
+func throttled(err error) bool {
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "429") || strings.Contains(s, "rate limit") || strings.Contains(s, "too many")
+}
+
+// rangeFollow returns the headers tip+1 .. up to head (fewer when the newest blocks are not covered yet) and
+// stores each one's logs (ours + beacons) in b.ahead. Logs with no blockTimestamp -> an error (the caller
+// switches range mode off: guessing a timestamp is never allowed; Morpho interest depends on it).
+func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chunk int, beacons []string, get getLogsRange,
+	st *rangeStats) ([]chain.Header, error) {
+	if head.Number <= tip.Number || tip.Hash == "" {
 		return nil, nil
 	}
 	if chunk < 1 {
@@ -52,28 +72,45 @@ func (b *blockLogs) rangeHeaders(ctx context.Context, tip, head chain.Header, ch
 		chunk = st.Chunk
 	}
 	defer func() { st.Chunk = chunk }()
+	var addrs []string
+	for _, f := range b.addrs {
+		addrs = append(addrs, f()...)
+	}
+	set := addrSet(addrs)
+	q := append([]string{}, addrs...)
+	for _, a := range beacons {
+		if !set[a] {
+			q = append(q, a)
+		}
+	}
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
 	for a := from; a <= to; {
 		z := min(a+uint64(chunk)-1, to)
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
-		logs, err := get(c, a, z)
+		logs, err := get(c, a, z, q)
 		cancel()
 		st.Calls++
 		if err != nil {
-			if z > a && ctx.Err() == nil { // too big an answer / a timeout: half the range, once per failure
+			if z > a && ctx.Err() == nil && !throttled(err) { // too big an answer (HTTP 400 at 1,000 blocks on dRPC): half
 				chunk = max(1, int(z-a+1)/2)
 				st.Split++
 				continue
 			}
+			if a > from { // keep what we have: the rest comes with the next poll
+				to = a - 1
+				break
+			}
+			st.Fails++
 			return nil, err
 		}
 		for _, l := range logs {
 			if l.Removed {
-				return nil, fmt.Errorf("log of block %d marked removed (reorg)", l.BlockNumber)
+				st.Reorgs++
+				return nil, fmt.Errorf("%w: log of block %d marked removed", errRangeReorg, l.BlockNumber)
 			}
 			if l.BlockNumber < a || l.BlockNumber > z {
-				return nil, fmt.Errorf("log of block %d in an answer for %d..%d", l.BlockNumber, a, z)
+				return nil, fmt.Errorf("range: log of block %d in an answer for %d..%d", l.BlockNumber, a, z)
 			}
 			byBlock[l.BlockNumber] = append(byBlock[l.BlockNumber], l)
 		}
@@ -82,54 +119,66 @@ func (b *blockLogs) rangeHeaders(ctx context.Context, tip, head chain.Header, ch
 			chunk = min(maxChunk, chunk*2)
 		}
 	}
-	var all []string
-	for _, f := range b.addrs {
-		all = append(all, f()...)
+	last := uint64(0) // newest block this answer proves the node had
+	for n := to; n >= from; n-- {
+		if len(byBlock[n]) > 0 {
+			last = n
+			break
+		}
 	}
-	if b.ahead == nil || len(b.ahead) > 4096 {
+	if last == 0 {
+		st.Deferred += int(to - from + 1)
+		return nil, nil
+	}
+	st.Deferred += int(head.Number - last)
+	if b.ahead == nil || len(b.ahead) > 50_000 {
 		b.ahead = map[string][]eth.Log{}
 	}
-	b.aheadSet = addrSet(all)
-	out := make([]chain.Header, 0, to-from)
+	out := make([]chain.Header, 0, last-from+1)
 	prev := tip
-	for n := from; n <= to; n++ {
+	for n := from; n <= last; n++ {
 		logs := byBlock[n]
 		hash, ts, ok := blockOf(logs)
 		if !ok {
-			return nil, fmt.Errorf("block %d: logs with two different block hashes", n)
+			return nil, fmt.Errorf("range: block %d: logs with two different block hashes", n)
 		}
-		if n == to { // the head: we have its real header; keep its logs only if they are of THAT block
-			if hash == head.Hash && len(logs) > 0 {
-				b.ahead[hash] = sortLogs(logs)
-			}
-			break
+		if hash != "" && ts == 0 {
+			st.NoTimestamp = true
+			return nil, fmt.Errorf("range: the node sends no blockTimestamp with its logs")
 		}
 		var h chain.Header
-		if hash == "" || ts == 0 {
-			if hash != "" && ts == 0 {
-				st.NoTimestamp = true
+		switch {
+		case n == head.Number:
+			if hash != head.Hash {
+				st.Reorgs++
+				return nil, fmt.Errorf("%w: block %d logs %s, head %s", errRangeReorg, n, hash, head.Hash)
 			}
-			var err error
-			if h, err = byNum(ctx, n); err != nil {
-				return nil, err
+			h = head
+		case hash == "": // none of our logs, and a later block is covered: really empty for us
+			st.Empty++
+			h = chain.Header{Number: n, Hash: placeholderHash(n), Timestamp: prev.Timestamp, BaseFee: head.BaseFee}
+			if n == head.Number-1 {
+				h.Hash = head.Parent // the real hash of head-1
 			}
-			st.ByNumber++
-			if hash != "" && hash != h.Hash {
-				return nil, fmt.Errorf("block %d: logs of %s, header %s", n, hash, h.Hash)
-			}
-			if hash != "" { // complete: this node had the block when it answered the range
-				b.ahead[h.Hash] = sortLogs(logs)
-			} // no logs: fetched by hash later (prefetch), never assumed empty
-		} else {
-			h = chain.Header{Number: n, Hash: hash, Parent: prev.Hash, Timestamp: ts, BaseFee: head.BaseFee}
-			b.ahead[hash] = sortLogs(logs)
+		default:
+			h = chain.Header{Number: n, Hash: hash, Timestamp: ts, BaseFee: head.BaseFee}
 		}
-		if h.Parent != prev.Hash {
-			return nil, fmt.Errorf("block %d: parent %s, want %s", n, h.Parent, prev.Hash)
+		if n == head.Number-1 && h.Hash != head.Parent {
+			st.Reorgs++
+			return nil, fmt.Errorf("%w: block %d is %s, head's parent %s", errRangeReorg, n, h.Hash, head.Parent)
 		}
+		if n != head.Number {
+			h.Parent = prev.Hash
+		} else if h.Parent != prev.Hash {
+			st.Reorgs++
+			return nil, fmt.Errorf("%w: head parent %s, ours %s", errRangeReorg, h.Parent, prev.Hash)
+		}
+		h.SeenAt = head.SeenAt
+		b.ahead[h.Hash] = sortLogs(logs)
 		out = append(out, h)
 		prev = h
 	}
+	b.aheadSet = addrSet(q)
 	st.Blocks += len(out)
 	return out, nil
 }
@@ -152,6 +201,9 @@ func blockOf(logs []eth.Log) (hash string, ts uint64, ok bool) {
 }
 
 func sortLogs(ls []eth.Log) []eth.Log {
+	if ls == nil {
+		return []eth.Log{}
+	}
 	sort.Slice(ls, func(i, j int) bool { return ls[i].LogIndex < ls[j].LogIndex })
 	return ls
 }

@@ -578,7 +578,7 @@ func (b *blockLogs) prefetch(ctx context.Context, hashes []string) {
 	}
 	// whole-block logs do not depend on the address list: blocks prefetched by an earlier round that stalled
 	// (a throttled free RPC) are kept, so a retry fetches only the missing ones (2026-11-07)
-	if !b.WholeBlock || b.ahead == nil || len(b.ahead) > 4096 {
+	if !b.WholeBlock || b.ahead == nil || len(b.ahead) > 50_000 {
 		b.ahead = map[string][]eth.Log{}
 	}
 	b.aheadSet = addrSet(all)

@@ -30,12 +30,6 @@ type Tracker struct {
 	// them one by one, backwards: 3,412 calls in 10 min and still not caught up (OBSERVED).
 	FetchByNumber func(ctx context.Context, n uint64) (Header, error)
 	Parallel      int // 0 = 4
-	// FetchRange (optional, 2026-11-07): Base makes 5 blocks/s (200 ms, OBSERVED), so one header per block is
-	// already more calls than a free RPC allows. It returns the headers tip+1 .. head-1 built from ONE ranged
-	// eth_getLogs (block hash + blockTimestamp of each log), each Parent = the previous one's hash; only the
-	// newest link (head.Parent) is a real check. Any error or mismatch falls back to FetchByNumber.
-	FetchRange func(ctx context.Context, tip, head Header) ([]Header, error)
-	RangeOK    int // gaps filled by FetchRange (for the report)
 
 	byNum   map[uint64]Header
 	tip     uint64
@@ -65,15 +59,6 @@ func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 	from, to := t.tip+1, h.Number-1
 	if h.Number <= t.tip+1 || to-from+1 > t.Keep {
 		return nil
-	}
-	if t.FetchRange != nil {
-		if hs, err := t.FetchRange(ctx, t.byNum[t.tip], h); err == nil && linked(t.byNum[t.tip], hs, h, from) {
-			t.RangeOK++
-			for i := range hs {
-				hs[i].SeenAt = h.SeenAt
-			}
-			return hs
-		}
 	}
 	if t.FetchByNumber == nil {
 		return nil
@@ -140,19 +125,27 @@ func (t *Tracker) fillGap(ctx context.Context, h Header) []Header {
 	return out
 }
 
-// linked: hs are from, from+1, … and form one chain from tip to head
-func linked(tip Header, hs []Header, head Header, from uint64) bool {
-	if uint64(len(hs)) != head.Number-from {
-		return false
+// Extend appends headers that the caller built and checked itself (range following: hashes from ranged
+// eth_getLogs, linked to the polled head). They must start right after our tip and link one by one.
+func (t *Tracker) Extend(hs []Header) (Change, error) {
+	if len(hs) == 0 {
+		return Change{}, nil
 	}
-	prev := tip
-	for i, x := range hs {
-		if x.Number != from+uint64(i) || x.Parent != prev.Hash || x.Hash == "" {
-			return false
+	if len(t.byNum) == 0 {
+		return Change{}, errors.New("extend: no tip yet")
+	}
+	prev := t.byNum[t.tip]
+	for _, h := range hs {
+		if h.Number != prev.Number+1 || h.Parent != prev.Hash || h.Hash == "" {
+			return Change{}, fmt.Errorf("extend: block %d (parent %s) does not follow %d (%s)", h.Number, h.Parent, prev.Number, prev.Hash)
 		}
-		prev = x
+		prev = h
 	}
-	return head.Parent == prev.Hash
+	for _, h := range hs {
+		t.put(h)
+	}
+	t.tip = prev.Number
+	return Change{Applied: append([]Header(nil), hs...)}, nil
 }
 
 // Tip returns the newest canonical header (zero Header before the first one).

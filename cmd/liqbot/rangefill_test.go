@@ -10,7 +10,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/eth"
 )
 
-// a chain of blocks 100..110; hash "0xh<n>", 5 blocks per unix second like Base
+// blocks 100..110, hash "0xh<n>", 5 blocks per unix second like Base
 func rangeChain() map[uint64]chain.Header {
 	hs := map[uint64]chain.Header{}
 	for n := uint64(100); n <= 110; n++ {
@@ -19,136 +19,143 @@ func rangeChain() map[uint64]chain.Header {
 	return hs
 }
 
-func rangeLogs(hs map[uint64]chain.Header, skip map[uint64]bool, noTS bool) getLogsRange {
-	return func(_ context.Context, from, to uint64) ([]eth.Log, error) {
+// a node that has blocks up to `have`; `empty` blocks have none of the asked logs; 2 logs per other block
+func rangeNode(hs map[uint64]chain.Header, have uint64, empty map[uint64]bool, calls *int, maxSpan uint64) getLogsRange {
+	return func(_ context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
+		*calls++
+		if maxSpan > 0 && to-from+1 > maxSpan {
+			return nil, errors.New("HTTP 400")
+		}
 		var out []eth.Log
-		for n := from; n <= to; n++ {
-			if skip[n] {
+		for n := from; n <= to && n <= have; n++ {
+			if empty[n] {
 				continue
 			}
-			ts := hs[n].Timestamp
-			if noTS {
-				ts = 0
-			}
 			for i := uint64(2); i > 0; i-- { // out of order on purpose: sorted by log index
-				out = append(out, eth.Log{BlockNumber: n, BlockHash: hs[n].Hash, BlockTimestamp: ts, LogIndex: i - 1, Address: "0xa"})
+				out = append(out, eth.Log{BlockNumber: n, BlockHash: hs[n].Hash, BlockTimestamp: hs[n].Timestamp, LogIndex: i - 1, Address: "0xa"})
 			}
 		}
 		return out, nil
 	}
 }
 
-func TestRangeHeaders(t *testing.T) {
+func follow(t *testing.T, b *blockLogs, tr *chain.Tracker, head chain.Header, get getLogsRange, st *rangeStats) ([]chain.Header, error) {
+	t.Helper()
+	hs, err := b.rangeFollow(context.Background(), tr.Tip(), head, 4, nil, get, st)
+	if err == nil {
+		_, err = tr.Extend(hs)
+	}
+	return hs, err
+}
+
+func TestRangeFollow(t *testing.T) {
 	hs := rangeChain()
-	byNum := func(_ context.Context, n uint64) (chain.Header, error) { return hs[n], nil }
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), hs[100])
 	b := &blockLogs{WholeBlock: true}
 	var st rangeStats
-	out, err := b.rangeHeaders(context.Background(), hs[100], hs[110], 4, rangeLogs(hs, nil, false), byNum, &st)
+	calls := 0
+	out, err := follow(t, b, tr, hs[110], rangeNode(hs, 110, map[uint64]bool{103: true, 109: true}, &calls, 0), &st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 9 || out[0].Number != 101 || out[8].Number != 109 {
-		t.Fatalf("headers %d", len(out))
+	if len(out) != 10 || tr.Tip().Number != 110 || calls != 3 { // 101..104 105..108 109..110
+		t.Fatalf("headers %d tip %d calls %d", len(out), tr.Tip().Number, calls)
 	}
 	for _, h := range out {
-		if h != (chain.Header{Number: h.Number, Hash: hs[h.Number].Hash, Parent: hs[h.Number].Parent, Timestamp: hs[h.Number].Timestamp}) {
-			t.Fatalf("block %d: %+v want %+v", h.Number, h, hs[h.Number])
+		want := hs[h.Number]
+		switch h.Number {
+		case 103: // empty for us, in the middle: placeholder, state unchanged
+			if h.Hash != placeholderHash(103) || len(b.ahead[h.Hash]) != 0 {
+				t.Fatalf("103: %+v", h)
+			}
+		case 109: // empty, head-1: its REAL hash = head.Parent
+			if h.Hash != hs[109].Hash {
+				t.Fatalf("109: %s", h.Hash)
+			}
+		default:
+			if h.Hash != want.Hash || h.Timestamp != want.Timestamp {
+				t.Fatalf("block %d: %+v want %+v", h.Number, h, want)
+			}
+			if l := b.ahead[h.Hash]; len(l) != 2 || l[0].LogIndex != 0 {
+				t.Fatalf("block %d logs %v", h.Number, l)
+			}
 		}
 	}
-	if st.Calls != 3 || st.ByNumber != 0 { // 101..104, 105..108, 109..110
-		t.Fatalf("calls %d by number %d", st.Calls, st.ByNumber)
-	}
-	if l := b.ahead["0xh110"]; len(l) != 2 || l[0].LogIndex != 0 { // the head's logs are kept too, sorted
-		t.Fatalf("head logs %v", l)
-	}
-	tr := chain.NewTracker(64, func(context.Context, string) (chain.Header, error) { return chain.Header{}, errors.New("no walk") })
-	tr.FetchRange = func(c context.Context, tip, head chain.Header) ([]chain.Header, error) {
-		return b.rangeHeaders(c, tip, head, 4, rangeLogs(hs, nil, false), byNum, &st)
-	}
-	tr.Add(context.Background(), hs[100])
-	ch, err := tr.Add(context.Background(), hs[110])
-	if err != nil || len(ch.Applied) != 10 || tr.RangeOK != 1 {
-		t.Fatalf("tracker applied %d err %v rangeOK %d", len(ch.Applied), err, tr.RangeOK)
+	if st.Empty != 2 || st.Blocks != 10 {
+		t.Fatalf("%+v", st)
 	}
 }
 
-// a block with no logs (or a lagging node that lacks it) is never taken as empty: exact header by number,
-// its logs are left for the by-hash fetch. No blockTimestamp -> header by number, logs kept.
-func TestRangeHeadersGaps(t *testing.T) {
+// a lagging node (dRPC balances between nodes) has only up to 106: 107..110 wait for the next poll, never "empty"
+func TestRangeFollowLaggingNode(t *testing.T) {
 	hs := rangeChain()
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), hs[100])
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
 	calls := 0
-	byNum := func(_ context.Context, n uint64) (chain.Header, error) { calls++; return hs[n], nil }
-	b := &blockLogs{WholeBlock: true}
-	var st rangeStats
-	out, err := b.rangeHeaders(context.Background(), hs[100], hs[106], 10, rangeLogs(hs, map[uint64]bool{103: true}, false), byNum, &st)
-	if err != nil || len(out) != 5 || calls != 1 || st.ByNumber != 1 {
-		t.Fatalf("out %d err %v by number %d", len(out), err, calls)
+	out, err := follow(t, b, tr, hs[110], rangeNode(hs, 106, nil, &calls, 0), &st)
+	if err != nil || len(out) != 6 || tr.Tip().Number != 106 || st.Deferred != 4 {
+		t.Fatalf("out %d err %v tip %d %+v", len(out), err, tr.Tip().Number, st)
 	}
-	if _, ok := b.ahead["0xh103"]; ok {
-		t.Fatal("block 103 had no logs in the answer: must be fetched by hash, not stored as empty")
+	out, err = follow(t, b, tr, hs[110], rangeNode(hs, 110, nil, &calls, 0), &st) // next poll: the rest
+	if err != nil || len(out) != 4 || tr.Tip().Number != 110 {
+		t.Fatalf("second poll: out %d err %v tip %d", len(out), err, tr.Tip().Number)
 	}
-	b2 := &blockLogs{WholeBlock: true}
-	var st2 rangeStats
-	out, err = b2.rangeHeaders(context.Background(), hs[100], hs[104], 10, rangeLogs(hs, nil, true), byNum, &st2)
-	if err != nil || len(out) != 3 || !st2.NoTimestamp || st2.ByNumber != 3 || len(b2.ahead["0xh102"]) != 2 {
-		t.Fatalf("no-timestamp: out %d err %v %+v", len(out), err, st2)
-	}
-	// a wrong hash for the head-1 link -> the tracker refuses the range (falls back)
-	bad := rangeChain()
-	bad[109] = chain.Header{Number: 109, Hash: "0xfork109", Parent: "0xh108", Timestamp: 1021}
-	b3 := &blockLogs{WholeBlock: true}
-	tr := chain.NewTracker(64, func(context.Context, string) (chain.Header, error) { return chain.Header{}, errors.New("walk") })
-	tr.FetchRange = func(c context.Context, tip, head chain.Header) ([]chain.Header, error) {
-		return b3.rangeHeaders(c, tip, head, 10, rangeLogs(bad, nil, false), byNum, &st)
-	}
+}
+
+// the head's parent disagrees with the logs' hash of head-1 = a reorg: refused, nothing applied
+func TestRangeFollowReorg(t *testing.T) {
+	hs := rangeChain()
+	tr := chain.NewTracker(64, nil)
 	tr.Add(context.Background(), hs[100])
-	if _, err := tr.Add(context.Background(), hs[110]); err == nil || tr.RangeOK != 0 {
-		t.Fatalf("a range that does not link to the head must be refused (err %v)", err)
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls := 0
+	head := hs[110]
+	head.Parent = "0xfork109"
+	if _, err := follow(t, b, tr, head, rangeNode(hs, 110, nil, &calls, 0), &st); !errors.Is(err, errRangeReorg) || tr.Tip().Number != 100 {
+		t.Fatalf("err %v tip %d", err, tr.Tip().Number)
+	}
+	bad := hs[110]
+	bad.Hash = "0xother110"
+	if _, err := follow(t, b, tr, bad, rangeNode(hs, 110, nil, &calls, 0), &st); !errors.Is(err, errRangeReorg) {
+		t.Fatalf("head hash differs from its logs: err %v", err)
 	}
 }
 
-// an answer that is too big / times out: the range is halved and retried
-func TestRangeHeadersSplit(t *testing.T) {
+// HTTP 400 for a too-long range: halved, and the working size is remembered (no refused call next time)
+func TestRangeFollowSplitLearned(t *testing.T) {
 	hs := rangeChain()
-	byNum := func(_ context.Context, n uint64) (chain.Header, error) { return hs[n], nil }
-	inner := rangeLogs(hs, nil, false)
-	get := func(c context.Context, from, to uint64) ([]eth.Log, error) {
-		if to-from+1 > 3 {
-			return nil, errors.New("response too large")
-		}
-		return inner(c, from, to)
-	}
 	b := &blockLogs{WholeBlock: true}
 	var st rangeStats
-	out, err := b.rangeHeaders(context.Background(), hs[100], hs[110], 10, get, byNum, &st)
-	if err != nil || len(out) != 9 || st.Split == 0 {
-		t.Fatalf("out %d err %v %+v", len(out), err, st)
+	calls := 0
+	get := rangeNode(hs, 110, nil, &calls, 3)
+	for i := 0; i < 2; i++ {
+		out, err := b.rangeFollow(context.Background(), hs[100], hs[110], 20, nil, get, &st)
+		if err != nil || len(out) != 10 {
+			t.Fatalf("round %d: out %d err %v", i, len(out), err)
+		}
+	}
+	if st.Split == 0 || st.Chunk > 3 {
+		t.Fatalf("%+v", st)
+	}
+	splits := st.Split
+	if _, err := b.rangeFollow(context.Background(), hs[100], hs[110], 20, nil, get, &st); err != nil || st.Split != splits {
+		t.Fatalf("learned size not reused: %+v", st)
 	}
 }
 
-// the working range size is remembered: a provider that allows 3 blocks costs no refused call the next time
-func TestRangeChunkLearned(t *testing.T) {
+// a provider without blockTimestamp: range mode refuses (a guessed timestamp would break Morpho interest)
+func TestRangeFollowNoTimestamp(t *testing.T) {
 	hs := rangeChain()
-	byNum := func(_ context.Context, n uint64) (chain.Header, error) { return hs[n], nil }
-	inner := rangeLogs(hs, nil, false)
-	refused := 0
-	get := func(c context.Context, from, to uint64) ([]eth.Log, error) {
-		if to-from+1 > 3 {
-			refused++
-			return nil, errors.New("-32701")
-		}
-		return inner(c, from, to)
-	}
-	var st rangeStats
 	b := &blockLogs{WholeBlock: true}
-	if _, err := b.rangeHeaders(context.Background(), hs[100], hs[110], 20, get, byNum, &st); err != nil {
-		t.Fatal(err)
+	var st rangeStats
+	get := func(_ context.Context, from, to uint64, _ []string) ([]eth.Log, error) {
+		return []eth.Log{{BlockNumber: from, BlockHash: hs[from].Hash}}, nil
 	}
-	first := refused
-	if _, err := b.rangeHeaders(context.Background(), hs[100], hs[110], 20, get, byNum, &st); err != nil {
-		t.Fatal(err)
-	}
-	if first == 0 || refused != first || st.Chunk > 3 {
-		t.Fatalf("refused %d then %d more, chunk %d", first, refused-first, st.Chunk)
+	if _, err := b.rangeFollow(context.Background(), hs[100], hs[105], 10, nil, get, &st); err == nil || !st.NoTimestamp {
+		t.Fatalf("err %v %+v", err, st)
 	}
 }
