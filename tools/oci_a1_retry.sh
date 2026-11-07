@@ -23,6 +23,16 @@ OCI="${OCI_BIN:-oci}"
 
 log() { echo "$(date -u '+%F %T') UTC  $*"; }
 
+# count: what `oci ... --query length(...)` printed -> a number, or "?" (2026-11-07: with NO matching instance the
+# CLI prints nothing at all, not 0; the first version read "" as "one exists" and stopped at once)
+count() {
+  case "$1" in
+    ""|null|"[]") echo 0 ;;
+    *[!0-9]*) echo "?" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 # classify: one line of Oracle's answer -> capacity | throttled | limit | auth | other
 classify() {
   case "$1" in
@@ -42,6 +52,8 @@ if [ "${1:-}" = "--selftest" ]; then
   t '"code": "LimitExceeded", "message": "standard-a1-core-count limit exceeded"' limit
   t '"code": "NotAuthenticated", "status": 401' auth
   t '"code": "InvalidParameter"' other
+  c() { got="$(count "$1")"; [ "$got" = "$2" ] || { echo "FAIL: count '$1' -> $got (want $2)"; ok=0; }; }
+  c "" 0; c null 0; c "[]" 0; c 0 0; c 1 1; c "ServiceError: 401" "?"
   [ "$ok" = 1 ] && echo "selftest OK" || exit 1
   exit 0
 fi
@@ -85,8 +97,13 @@ n=0
 while true; do
   for AD in $ADS; do
     n=$((n + 1))
-    have="$(live)"
-    if [ "$have" != "0" ] && [ "$have" != "?" ]; then
+    have="$(count "$(live)")"
+    if [ "$have" = "?" ]; then
+      log "try $n: could not check for an existing $NAME (API hiccup): waiting, nothing created"
+      sleep "$SLEEP"
+      continue
+    fi
+    if [ "$have" -gt 0 ]; then
       log "an instance named $NAME already exists ($have): done"
       exit 0
     fi
