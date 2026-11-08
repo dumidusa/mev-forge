@@ -76,8 +76,11 @@ export RPC2_URL=https://mainnet.base.org
 read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 ./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json -local-dex \
   -live -confirm-live base -bot-key ~/mev-keys/<bot file> -bot-address <BOT address> \
-  -validity-live -lane-keys ~/mev-keys/<lane1 file>
+  -validity-live -lane-keys ~/mev-keys/<lane1 file> \
+  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20
 ```
+The last line = the free-RPC setup the Oracle dry run proved (2026-11-08: 0 pauses in 7 h): dRPC free main +
+Chainstack free as `RANGE_RPC_URL` in `.env` (CLAUDE.md LESSONS). Same flags as the dry run, so live = what was tested.
 
 It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
 size $2,000, gas $5/day, loss $10/day, 2 reverts (Dumidu 2026-11-07, was $2 / $5). Without `-validity-live` the W6 config sends nothing (validity-only).
