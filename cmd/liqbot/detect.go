@@ -646,6 +646,13 @@ func cmdDetect(args []string) int {
 	pollC := eth.NewClient(httpURL)
 	pollC.MaxRetries, pollC.MaxThrottleRetries = 0, 0
 	pollC.SetRPS(2)
+	// 2026-11-08 Oracle: 1,568 head polls refused by dRPC free (429) in ~1 h -> 21 NO_BLOCK pauses. A refused poll
+	// now moves at once to RPC2 (mainnet.base.org), then RANGE_RPC_URL: only the refused ones, so ~no extra calls.
+	for _, u := range []string{rpc2, rangeURL} {
+		if u != "" && u != httpURL {
+			pollC.Fallback = append(pollC.Fallback, u)
+		}
+	}
 	go chain.Poll(ctx, pollC, *pollEvery, headCh, logf)
 	var fbCh chan chain.PendingLog // nil = off: that select case never fires
 	var specCh chan chain.PendingLog

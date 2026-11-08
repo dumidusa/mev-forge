@@ -36,7 +36,8 @@ func IsThrottle(err error) bool {
 		return true
 	}
 	m := strings.ToLower(re.Message)
-	for _, k := range []string{"compute units", "rate limit", "too many requests", "capacity", "throughput"} {
+	// "request limit reached" = mainnet.base.org (-32011, OBSERVED 2026-11-08)
+	for _, k := range []string{"compute units", "rate limit", "too many requests", "capacity", "throughput", "request limit reached"} {
 		if strings.Contains(m, k) {
 			return true
 		}
