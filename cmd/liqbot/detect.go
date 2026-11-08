@@ -626,7 +626,13 @@ func cmdDetect(args []string) int {
 	headCh := make(chan chain.Header, 256)
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
 	go ws.Run(ctx)
-	go chain.Poll(ctx, rpc, *pollEvery, headCh, logf)
+	// 2026-11-08: the head poll had the BULK client (DEX quotes, drift checks, W2.6): one 429 there pauses that
+	// client for up to 30 s, every 2 s head poll then times out -> no new head -> NO_BLOCK. Own client now: own
+	// queue, a 429 fails at once (no pause), the next poll comes 1-2 s later anyway.
+	pollC := eth.NewClient(httpURL)
+	pollC.MaxRetries, pollC.MaxThrottleRetries = 0, 0
+	pollC.SetRPS(2)
+	go chain.Poll(ctx, pollC, *pollEvery, headCh, logf)
 	var fbCh chan chain.PendingLog // nil = off: that select case never fires
 	var specCh chan chain.PendingLog
 	if *specDex && book != nil && *flashblocks && wsURL != "" {
@@ -1103,7 +1109,7 @@ loop:
 		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls (%d retried at once) · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
 			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Retried, rst.Lagging, rst.Reorgs)
 	}
-	printUsage(w, usageSince(usageBase, rpc, hot, rangeC), time.Since(followStart))
+	printUsage(w, usageSince(usageBase, rpc, hot, rangeC, pollC), time.Since(followStart))
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
 		_, p95, _ = pct(st.total)
