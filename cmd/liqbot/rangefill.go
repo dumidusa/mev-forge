@@ -108,6 +108,10 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			q = append(q, a)
 		}
 	}
+	sendQ := q
+	if b.RangeWhole { // every log of the range, filtered here (Chainstack free: <= 1,000 addresses per call)
+		sendQ = nil
+	}
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
 	lag, retried := 0, false
@@ -120,7 +124,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			wait = 4 * time.Second
 		}
 		c, cancel := context.WithTimeout(ctx, wait)
-		logs, err := get(c, a, z, q)
+		logs, err := get(c, a, z, sendQ)
 		cancel()
 		st.Calls++
 		if err != nil {

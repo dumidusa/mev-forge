@@ -230,3 +230,29 @@ func TestRangeFollowNodeBehind(t *testing.T) {
 		t.Fatal("notYet classification")
 	}
 }
+
+// -range-whole: no address list is sent (provider address cap), the answer is the same blocks
+func TestRangeFollowWhole(t *testing.T) {
+	hs := rangeChain()
+	b := &blockLogs{WholeBlock: true, RangeWhole: true, addrs: []func() []string{func() []string { return []string{"0xa"} }}}
+	var st rangeStats
+	calls := 0
+	inner := rangeNode(hs, 110, nil, &calls, 0)
+	var sent [][]string
+	get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		sent = append(sent, a)
+		return inner(c, from, to, a)
+	}
+	out, err := b.rangeFollow(context.Background(), hs[100], hs[110], 20, []string{"0xbeacon"}, get, &st)
+	if err != nil || len(out) != 10 {
+		t.Fatalf("out %d err %v", len(out), err)
+	}
+	for _, a := range sent {
+		if a != nil {
+			t.Fatalf("an address list was sent: %v", a)
+		}
+	}
+	if !b.aheadSet["0xa"] { // fetchedFor still knows which addresses the block's logs cover
+		t.Fatal("aheadSet lost the watched addresses")
+	}
+}

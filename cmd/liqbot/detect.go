@@ -95,6 +95,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	rangeWhole := fs.Bool("range-whole", false, "range following asks for every log of the range (no address list), filtered locally: for providers with an address cap (Chainstack free: 1,000; use with -range-blocks 20)")
 	pollEvery := fs.Duration("poll", time.Second, "how often to ask for the newest block (range following fetches everything since the last poll in one call; 2s = half the calls, up to 2 s later)")
 	rangeBlocks := fs.Int("range-blocks", 100, "follow with ONE ranged eth_getLogs (our addresses) per head poll, up to N blocks per call (Base = 5 blocks/s; dRPC free: 100 OK, 1,000 = HTTP 400, OBSERVED); 0 = old path: one header + one eth_getLogs per block")
 	logsByAddr := fs.Bool("logs-by-address", false, "send our ~1,100 watched addresses with each block's eth_getLogs (old behaviour); default = the whole block's logs, filtered locally (dRPC free timed out on the filtered call, 2026-11-07)")
@@ -271,7 +272,7 @@ func cmdDetect(args []string) int {
 	}
 	fmt.Printf("snapshot  block %d (%s)\n", snap.Number, snap.Hash[:10])
 
-	logs := &blockLogs{hot: hot, logf: logf, WholeBlock: !*logsByAddr}
+	logs := &blockLogs{hot: hot, logf: logf, WholeBlock: !*logsByAddr, RangeWhole: *rangeWhole}
 	msy := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: mc, Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, morphoAddr) }}
 	logs.addrs = append(logs.addrs, func() []string { return []string{morphoAddr} })
@@ -619,7 +620,7 @@ func cmdDetect(args []string) int {
 	}
 	if rangeOn {
 		fmt.Printf("range     ON: the blocks between two head polls come from ONE eth_getLogs with our addresses (<= %d blocks per call) + %d beacon addresses, no header per block · provider %s%s\n",
-			*rangeBlocks, len(rangeBeacons[cfg.ChainID]), hostOf(rangeURL), map[bool]string{true: " (RANGE_RPC_URL: its own key)", false: " (same key as the rest)"}[rangeURL != hot.URL])
+			*rangeBlocks, len(rangeBeacons[cfg.ChainID]), hostOf(rangeURL), map[bool]string{true: " (RANGE_RPC_URL: its own key)", false: " (same key as the rest)"}[rangeURL != hot.URL]+map[bool]string{true: " · whole blocks, filtered locally", false: ""}[*rangeWhole])
 	}
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)

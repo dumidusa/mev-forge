@@ -555,6 +555,9 @@ type blockLogs struct {
 	// whole block in 91 ms (60 KB, OBSERVED) but timed out on the same call with our ~1,100-address filter:
 	// 2,299 eth_getLogs in 15 min and not one block applied. The filter result is the same either way.
 	WholeBlock bool
+	// RangeWhole (2026-11-08): range following asks for EVERY log of the range (no address list) and filters here.
+	// Chainstack free: <= 1,000 addresses per call (we have ~1,100) but whole blocks x 20 = 0.02 s (OBSERVED).
+	RangeWhole bool
 
 	hash string
 	logs []eth.Log
