@@ -91,6 +91,12 @@ CLAUDE.md
 │     Idea A HyperEVM ✅ (results/49, 60 d via HyperSync): 11 new Morpho markets, 1 with liqs, $20 GROSS → ❌
 │        side note: OLD HyperEVM markets $239k GROSS / 60 d, 0 % SVR (100 % PUBLIC), top bot 69 %, p50 $0.15 →
 │        heavy tail + R15 says $37k/30d: check concentration before using this number (chain #2 planning)
+│     UNMEASURED run 2026-11-08 (PUBLIC=1, Mac): I1 intents ❌ Across Arbitrum relayers $37k/30d ALL, leader 63 %, median
+│        fill $0.00, needs inventory CAPITAL · R14 redemptions ❌ Arbitrum $3.5k/30d REDEEMED (fees $144, 5 redeemers),
+│        HyperEVM 0 logs (Felix topic? check), ETH failed (bug), Base archive 403 → re-run later · I11 ❌ Base SVR 78
+│        auctions: bid p50 86 % of GROSS → keep 14 % before DEX + gas (R20 said 7 %), no other OEV kind found ·
+│        doors (1 h ETH, 18 min ARB): mostly own-fund moves; 2 ⭐ to check by hand (ETH 0x52aa8994…, ARB 0x00fc00ed…)
+│        · M4 + M5: HyperSync free too slow / too big (M4 ~11 h per chain) → parked
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
