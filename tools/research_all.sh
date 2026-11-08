@@ -273,20 +273,28 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "unmeasured" ]; then
     run "tests: $t (offline)" "$PY" "tools/$t.py" || ok=0
   done
   if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). Nothing else was run."; else
-  run "M4 = F1 + F2 rate arb: vaults + PSMs vs DEX (ETH/Base/Arbitrum, 30 days)" "$PY" tools/rate_arb_scan.py --chains ethereum,base,arbitrum --days 30
-  run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
-  run "M5 = R10 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
-  run "R14 Liquity v2 redemptions (Felix, BOLD, forks; ${RD_DAYS:-90} days)" "$PY" tools/redemption_scan.py \
+  # UM_SKIP=M4,I1,M5,R14,I11,DOORS skips steps (2026-11-08 Mac run: M4 on Ethereum was 12 % after 81 min:
+  # HyperSync answers too big -> 2-block windows + 429s). M4_DAYS / M4_CHAINS shrink M4 instead.
+  want() { case ",${UM_SKIP:-}," in *",$1,"*) skip "$2" "UM_SKIP=$1"; return 1 ;; esac; return 0; }
+  want M4 "M4 rate arb" && run "M4 = F1 + F2 rate arb: vaults + PSMs vs DEX (${M4_CHAINS:-ethereum,base,arbitrum}, ${M4_DAYS:-30} days)" \
+    "$PY" tools/rate_arb_scan.py --chains "${M4_CHAINS:-ethereum,base,arbitrum}" --days "${M4_DAYS:-30}"
+  want I1 "I1 intents" && run "I1 intents: Across relayers + UniswapX fillers (30 days)" "$PY" tools/intent_scan.py --days 30
+  want M5 "M5 CEX-DEX" && run "M5 = R10 CEX-DEX markout, Base (Binance 1 s, 7 days)" "$PY" tools/cexdex_scan.py --days 7
+  want R14 "R14 redemptions" && run "R14 Liquity v2 redemptions (Felix, BOLD, forks; ${RD_DAYS:-90} days)" "$PY" tools/redemption_scan.py \
     --chains "${RD_CHAINS:-hyperevm,ethereum,arbitrum,base,optimism,sonic,avalanche,berachain}" --days "${RD_DAYS:-90}"
+  if want I11 "I11 OEV bids"; then
   if [ ! -f results/25-strategies/svr_multi.csv ]; then
     run "I11 input: how each big liquidation was won (svr_multi, 150 biggest per chain)" "$PY" tools/svr_multi.py --top 150
   fi
   run "I11 other OEV auctions: bids of API3 OEV / Atlas / SVR winners vs GROSS" "$PY" tools/oev_bids.py
+  fi
   DU="$(date -u '+%a-%m%d-%H%M' | tr 'A-Z' 'a-z')"
+  if want DOORS "I9 + I10 door scans"; then
   run "I9 + I10 door scan: Ethereum, last ${DOOR_ETH_BLOCKS:-300} blocks (1 h)" "$PY" tools/door_scan.py --chain ethereum \
     --blocks "${DOOR_ETH_BLOCKS:-300}" --out-dir "results/48-doors/eth-$DU"
   run "I9 + I10 door scan: Arbitrum, last ${DOOR_ARB_BLOCKS:-3600} blocks (15 min)" "$PY" tools/door_scan.py --chain arbitrum \
     --blocks "${DOOR_ARB_BLOCKS:-3600}" --out-dir "results/48-doors/arb-$DU"
+  fi
   say ""
   say "Reports:  results/26-rate-arb/ · results/27-intents/ · results/28-cexdex/ · results/52-redemptions/report.txt ·"
   say "          results/51-oev-bids/report.txt · results/48-doors/eth-$DU/ · results/48-doors/arb-$DU/"
