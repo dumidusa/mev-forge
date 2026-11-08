@@ -136,8 +136,9 @@ CLAUDE.md
 │     2026-10-31 BUDGET: upfront money max ~$50 (Dumidu: "most probably $50"), server = GitHub Student Pack credit, keys/RPC free tiers
 │        → W6 starts validity-only, 1 lane, $5 gas/day, $10 loss/day (Dumidu 2026-11-07, was $2/$5); scale ONLY from profit (ROADMAP W6.5)
 │        never plan work that needs capital, paid data or paid infra until profit pays for it
-│     2026-11-08 (Dumidu): W6 starts 2026-12-12, dry run on Oracle until then (weekly 7-day segments).
-│        ⚠️ before then: dRPC free drops to ~2.5M req/month on Dec 1 · Oracle trial credit ends ~Dec 6–7 (E5 is paid)
+│     2026-11-09 (Dumidu): W6 starts 2026-11-13 (was Dec 12): goal ≥ $500 before Dec 2 to pay for RPC / server.
+│        dry run on Oracle until the morning of Nov 13, then W6 day 1 (docs/W6_DAY1.md) with the free-RPC flags
+│        ⚠️ dRPC free drops to ~2.5M req/month on Dec 1 · Oracle trial credit ends ~Dec 6–7 (E5 is paid)
 │
 ├── 8. ROADMAP + SHORTCUTS   (full plan with checkboxes: docs/ROADMAP.md)
 │     Phase 0 ✅ doctor · Week 1 🟡 positions · Week 2 detect live · Week 3 fork dry-run · Week 4 contract
