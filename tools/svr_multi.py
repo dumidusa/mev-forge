@@ -243,8 +243,7 @@ def main():
     ap.add_argument("--rps", type=float, default=10)
     a = ap.parse_args()
     key = os.environ.get("ALCHEMY_KEY")
-    if not key:
-        sys.exit("need ALCHEMY_KEY")
+    # RPC per chain: any provider (rpc_url); a chain with none is marked NO_RPC, the others go on
     paths = glob.glob(a.liqs, recursive=True)
     if not paths:
         sys.exit(f"no Stage 1 files at {a.liqs} (run tools/liq_stage1.py first)")

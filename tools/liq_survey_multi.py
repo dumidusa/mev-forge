@@ -133,6 +133,13 @@ def rpc_url(chain, key=None):
     return None
 
 
+def need_rpcs(chains, key=None):
+    """exit with one clear line when a chain has no RPC at all (2026-11-08: tools no longer demand ALCHEMY_KEY)"""
+    missing = [c.strip() for c in chains if c.strip() and not rpc_url(c.strip(), key)]
+    if missing:
+        sys.exit(f"no RPC for {missing}: set <CHAIN>_RPC_URL, RPC_PUBLIC_ONLY=1 (publicnode) or ALCHEMY_KEY")
+
+
 def provider_of(url):
     """host of an RPC URL, for logs (never the key / path)"""
     u = (url or "").split("://", 1)[-1]

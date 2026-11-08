@@ -236,8 +236,8 @@ def main():
     ap.add_argument("--out-dir", default="results/52-redemptions")
     a = ap.parse_args()
     key, token = os.environ.get("ALCHEMY_KEY"), os.environ.get("ENVIO_API_TOKEN")
-    if not key or not token:
-        sys.exit("needs ALCHEMY_KEY and ENVIO_API_TOKEN in the environment")
+    if not token:
+        sys.exit("needs ENVIO_API_TOKEN in the environment")  # RPC: any provider per chain (rpc_url)
     allL = []
     for ch in [c.strip() for c in a.chains.split(",") if c.strip()]:
         if ch not in m.CHAINS:

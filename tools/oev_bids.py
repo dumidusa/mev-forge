@@ -151,8 +151,8 @@ def main():
     ap.add_argument("--out-dir", default="results/51-oev-bids")
     a = ap.parse_args()
     key = os.environ.get("ALCHEMY_KEY")
-    if not key:
-        sys.exit("needs ALCHEMY_KEY in the environment")
+    # RPC per chain: any provider (rpc_url: env URL, RPC_PUBLIC_ONLY=1 publicnode, Alchemy); none = that chain fails
+    # its receipts and is reported, the others go on
     if not os.path.exists(a.multi):
         sys.exit(f"{a.multi} missing: run `make research-strategies` (tools/svr_multi.py) first")
     with open(a.multi) as f:

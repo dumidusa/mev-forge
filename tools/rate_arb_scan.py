@@ -341,8 +341,9 @@ def main():
     ap.add_argument("--envio-token", default=os.environ.get("ENVIO_API_TOKEN"))
     ap.add_argument("--out-dir", default=OUT_DIR)
     a = ap.parse_args()
-    if not a.key or not a.envio_token:
-        sys.exit("need ALCHEMY_KEY and ENVIO_API_TOKEN")
+    if not a.envio_token:
+        sys.exit("need ENVIO_API_TOKEN")
+    m.need_rpcs(a.chains.split(","), a.key)  # any RPC: <CHAIN>_RPC_URL, RPC_PUBLIC_ONLY=1 (publicnode), or ALCHEMY_KEY
     L = []
 
     def say(s=""):
