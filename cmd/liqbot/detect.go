@@ -95,6 +95,7 @@ func cmdDetect(args []string) int {
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
+	pollEvery := fs.Duration("poll", time.Second, "how often to ask for the newest block (range following fetches everything since the last poll in one call; 2s = half the calls, up to 2 s later)")
 	rangeBlocks := fs.Int("range-blocks", 100, "follow with ONE ranged eth_getLogs (our addresses) per head poll, up to N blocks per call (Base = 5 blocks/s; dRPC free: 100 OK, 1,000 = HTTP 400, OBSERVED); 0 = old path: one header + one eth_getLogs per block")
 	logsByAddr := fs.Bool("logs-by-address", false, "send our ~1,100 watched addresses with each block's eth_getLogs (old behaviour); default = the whole block's logs, filtered locally (dRPC free timed out on the filtered call, 2026-11-07)")
 	rpcRPS := fs.Float64("rps", 0, "max requests per second of EACH RPC client (bulk + hot); 0 = no limit. On a free plan set it below the plan's cap (mainnet.base.org: 25/s for both together -> -rps 10)")
@@ -219,7 +220,7 @@ func cmdDetect(args []string) int {
 	}
 	// every endpoint must serve THIS chain: a wrong URL (e.g. a Base RPC2 in HyperEVM's env) would feed the bot
 	// another chain's state and every check would look fine (2026-11-02 W5.7 setup trap)
-	cwarn, cerr := checkChainIDs(ctx, cfg.ChainID, map[string]string{"rpc (" + cfg.Provider() + ")": httpURL, "rpc2": rpc2})
+	cwarn, cerr := checkChainIDs(ctx, cfg.ChainID, map[string]string{"rpc (" + cfg.Provider() + ")": httpURL, "rpc2": rpc2, "RANGE_RPC_URL": os.Getenv("RANGE_RPC_URL")})
 	for _, x := range cwarn {
 		logf("warning: %s", x)
 	}
@@ -606,21 +607,25 @@ func cmdDetect(args []string) int {
 	// + 429 pauses are shared with price polls and Aave checks). The range call gets its OWN client: own queue,
 	// a 429 or a slow node fails at once (no pause, no RPC2: mainnet.base.org refuses getLogs, OBSERVED
 	// "request limit reached"), and rangeFollow retries once right away (dRPC: likely another node).
-	rangeC := eth.NewClient(hot.URL)
+	rangeURL := hot.URL
+	if u := os.Getenv("RANGE_RPC_URL"); u != "" { // 2026-11-08: a 2nd free key only for range following (never printed)
+		rangeURL = u
+	}
+	rangeC := eth.NewClient(rangeURL)
 	rangeC.MaxRetries, rangeC.MaxThrottleRetries = 0, 0
 	rangeC.SetRPS(4)
 	getRange := func(c context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
 		return rangeC.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to, Addresses: addrs})
 	}
 	if rangeOn {
-		fmt.Printf("range     ON: the blocks between two head polls come from ONE eth_getLogs with our addresses (<= %d blocks per call) + %d beacon addresses, no header per block\n",
-			*rangeBlocks, len(rangeBeacons[cfg.ChainID]))
+		fmt.Printf("range     ON: the blocks between two head polls come from ONE eth_getLogs with our addresses (<= %d blocks per call) + %d beacon addresses, no header per block · provider %s%s\n",
+			*rangeBlocks, len(rangeBeacons[cfg.ChainID]), hostOf(rangeURL), map[bool]string{true: " (RANGE_RPC_URL: its own key)", false: " (same key as the rest)"}[rangeURL != hot.URL])
 	}
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)
 	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
 	go ws.Run(ctx)
-	go chain.Poll(ctx, rpc, time.Second, headCh, logf)
+	go chain.Poll(ctx, rpc, *pollEvery, headCh, logf)
 	var fbCh chan chain.PendingLog // nil = off: that select case never fires
 	var specCh chan chain.PendingLog
 	if *specDex && book != nil && *flashblocks && wsURL != "" {
