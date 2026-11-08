@@ -113,12 +113,14 @@ def verdict(ll, gk, profit_day_usd, a, dex_checked=True):
         if diff > a.max_diff:
             flags.append(f"PRICE_DIFF {100 * diff:.0f}%")
     if ll is None:
-        flags.append("NO_LLAMA_PRICE")
+        # 2026-11-08 Mac run: GROW / GIVE / CDXR have no DefiLlama price but $0.5-3.8M DEX liquidity: study 06
+        # valued them at $0 (under-counts, never inflates). Suspect only when there is no DEX price either.
+        flags.append("UNPRICED (valued $0 in study 06)" if gk and gk["price"] > 0 else "NO_LLAMA_PRICE")
     elif ll.get("confidence") is not None and ll["confidence"] < a.min_conf:
         flags.append(f"LOW_CONF {ll['confidence']:.2f}")
     if gk and gk["liq"] > 0 and profit_day_usd > a.max_profit_share * gk["liq"]:
         flags.append(f"PROFIT {100 * profit_day_usd / gk['liq']:.0f}% OF LIQ")
-    suspect = bool(flags)
+    suspect = any(not f.startswith("UNPRICED") for f in flags)
     if gk and 0 < gk["liq"] < a.min_liq:
         flags.append("THIN")  # warning only
     return flags, suspect
@@ -238,7 +240,8 @@ def main():
     else:
         L.append(f"R9: {a.r9} missing (run `PUBLIC=1 make research-arb`)")
     L.append("READ: SUSPECT = its $ is likely not real (no / different DEX price, low DefiLlama confidence, or profit "
-             "too big for its pools) · OK + THIN = real but small · use the 'without' numbers for M3 planning")
+             "too big for its pools) · UNPRICED = trades on a DEX but study 06 valued it at $0 (the $ is under-counted) · "
+             "OK + THIN = real but small · 'TOUCHING' share = concentration on these tokens")
     print("\n".join(L))
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "report.txt"), "w") as f:

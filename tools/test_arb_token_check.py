@@ -27,6 +27,9 @@ def test_verdict():
     assert v == ([], False), v
     v = c.verdict(ok_ll, dict(price=1.0, liq=100_000), 20_000, A)          # 20k/d profit on 100k liquidity
     assert v == (["PROFIT 20% OF LIQ"], True), v
+    v = c.verdict(None, dict(price=0.02, liq=3_000_000), 0, A)             # GROW: DEX yes, DefiLlama no
+    assert v == (["UNPRICED (valued $0 in study 06)"], False), v
+    assert c.verdict(None, None, 0, A)[1]                                  # neither source: suspect
     v = c.verdict(ok_ll, dict(price=1.0, liq=20_000), 100, A)              # small but real
     assert v == (["THIN"], False), v
 
