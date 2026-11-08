@@ -86,9 +86,11 @@ CLAUDE.md
 │     R15 ✅ (results/18, 2026-11-08, 27k verified liqs, 18 chains): real long tail is SMALL. Best: HyperLend (HyperEVM,
 │        Aave fork = OURS) ~$0.8k/30d est. you · Benqi Avalanche ~$0.9k (NEW compv2 adapter) · rest < $500 → no extra work;
 │        HyperLend rides along with chain #2. (Morpho Blue was mis-listed as long tail: name fixed)
-│     R12 🟡 (results/15): 10 threshold cuts off Base, ALL direct (risk steward / multisig, 0 via timelock) → no lead
-│        time → $0 known-ahead; Base's 15 cuts skipped (old blocks refused) → fallbacks added, re-run · idea A HyperEVM:
-│        public RPC covered 0.1 day → now HyperSync, re-run
+│     R12 ✅ (results/15, 2026-11-08, 14 chains, 96 d): 25 threshold cuts, ALL direct (risk steward / multisig),
+│        0 via timelock → never known ahead; liqs after cuts ≈ $150 GROSS in 96 d → ❌ topic closed
+│     Idea A HyperEVM ✅ (results/49, 60 d via HyperSync): 11 new Morpho markets, 1 with liqs, $20 GROSS → ❌
+│        side note: OLD HyperEVM markets $239k GROSS / 60 d, 0 % SVR (100 % PUBLIC), top bot 69 %, p50 $0.15 →
+│        heavy tail + R15 says $37k/30d: check concentration before using this number (chain #2 planning)
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
