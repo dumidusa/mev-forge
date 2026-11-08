@@ -38,8 +38,8 @@ var rangeBeacons = map[uint64][]string{
 var errRangeReorg = errors.New("range: block hash differs from the head's chain (reorg?)")
 
 type rangeStats struct {
-	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails, Lagging int
-	NoTimestamp                                                   bool // the node did not send blockTimestamp on some log
+	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails, Lagging, Retried int
+	NoTimestamp                                                            bool // the node did not send blockTimestamp on some log
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
 	// halves it; every 20 good calls it tries double again, never above the flag.
 	Chunk, good int
@@ -110,7 +110,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 	}
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
-	lag := 0
+	lag, retried := 0, false
 	for a := from; a <= to; {
 		z := min(a+uint64(chunk)-1, to)
 		// run 7 (2026-11-07): some 100-block calls hung until 15 s and held up the loop (22 blocks over 1 s);
@@ -136,6 +136,11 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 				lag++
 				st.Lagging++
 				to = z - min(z-a, 2) // ask again without the newest blocks: they come with the next poll
+				continue
+			}
+			if !retried && ctx.Err() == nil { // one more try at once: a slow / throttled dRPC node, likely another one now
+				retried = true
+				st.Retried++
 				continue
 			}
 			if st.Fails++; st.Fails <= 5 && b.logf != nil {

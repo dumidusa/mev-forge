@@ -184,8 +184,22 @@ func TestRangeTooBig(t *testing.T) {
 		return inner(c, from, to, a)
 	}
 	out, err := b.rangeFollow(context.Background(), hs[100], hs[110], 4, nil, get, &st)
-	if err != nil || len(out) != 4 || st.Split != 0 || st.Chunk != 4 || st.Fails != 1 {
-		t.Fatalf("a 429 must keep the range size and return what it has: out %d err %v %+v", len(out), err, st)
+	if err != nil || len(out) != 10 || st.Split != 0 || st.Chunk != 4 || st.Retried != 1 || st.Fails != 0 {
+		t.Fatalf("one 429: retried at once, range size kept, nothing lost: out %d err %v %+v", len(out), err, st)
+	}
+	// two failures in a row: keep what we have, the rest at the next poll (never a pause)
+	var st2 rangeStats
+	n = 0
+	get2 := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		if n++; n >= 2 {
+			return nil, errors.New("context deadline exceeded")
+		}
+		return inner(c, from, to, a)
+	}
+	b2 := &blockLogs{WholeBlock: true}
+	out, err = b2.rangeFollow(context.Background(), hs[100], hs[110], 4, nil, get2, &st2)
+	if err != nil || len(out) != 4 || st2.Retried != 1 || st2.Fails != 1 || st2.Split != 0 {
+		t.Fatalf("two failures: out %d err %v %+v", len(out), err, st2)
 	}
 }
 

@@ -602,8 +602,15 @@ func cmdDetect(args []string) int {
 	var rst rangeStats
 	rangeOn := *rangeBlocks > 0
 	rangeReorgs := 0
+	// 2026-11-08 Oracle: 157 "context deadline exceeded" in ~40 min live on the shared hot client (its 8/s queue
+	// + 429 pauses are shared with price polls and Aave checks). The range call gets its OWN client: own queue,
+	// a 429 or a slow node fails at once (no pause, no RPC2: mainnet.base.org refuses getLogs, OBSERVED
+	// "request limit reached"), and rangeFollow retries once right away (dRPC: likely another node).
+	rangeC := eth.NewClient(hot.URL)
+	rangeC.MaxRetries, rangeC.MaxThrottleRetries = 0, 0
+	rangeC.SetRPS(4)
 	getRange := func(c context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
-		return hot.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to, Addresses: addrs})
+		return rangeC.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to, Addresses: addrs})
 	}
 	if rangeOn {
 		fmt.Printf("range     ON: the blocks between two head polls come from ONE eth_getLogs with our addresses (<= %d blocks per call) + %d beacon addresses, no header per block\n",
@@ -1087,10 +1094,10 @@ loop:
 	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
 	if rangeOn {
-		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
-			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Lagging, rst.Reorgs)
+		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls (%d retried at once) · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
+			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Retried, rst.Lagging, rst.Reorgs)
 	}
-	printUsage(w, usageSince(usageBase, rpc, hot), time.Since(followStart))
+	printUsage(w, usageSince(usageBase, rpc, hot, rangeC), time.Since(followStart))
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
 		_, p95, _ = pct(st.total)
