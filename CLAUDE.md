@@ -163,6 +163,10 @@ CLAUDE.md
 │     Chain ordering changes (Base Flashblocks, Arbitrum Timeboost): re-verify from official docs, never assume
 │     Base = 200 ms blocks (5/s, OBSERVED 2026-11-07, 17,880 blocks in 3,576 s): per-block RPC = 10 calls/s → too much for
 │        free RPCs → detect follows by RANGE (one eth_getLogs for many blocks, -range-blocks); budgets/day are 10× the 2 s era
+│     FREE-RPC SETUP THAT WORKS (Oracle, 2026-11-08, ~1 h, OBSERVED: caught up in 4 min, 46 range errors, 3 NO_BLOCK,
+│        8 poll misses): dRPC free = main + catch-up · Chainstack free = RANGE_RPC_URL for recent ranges only (keeps
+│        ~128 blocks = 25 s; ≤ 1,000 addresses) · flags -rps 3 -poll 2s -range-whole -range-blocks 20 · the head poll
+│        + range call have their own fail-fast clients (one shared 429 pause froze the loop for up to 30 s)
 │   ALGORITHMS (edge = doing less work, not a faster language)
 │     Event-driven + dependency index · positions sorted by liquidation price (range lookup, no full scan)
 │     Oracle anticipation (near Chainlink threshold → pre-built, pre-signed tx) · size to DEX depth (concave)
