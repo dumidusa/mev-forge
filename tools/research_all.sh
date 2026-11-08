@@ -26,6 +26,7 @@
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
 #   make research-unmeasured  every scored idea nobody measured yet: M4 rate arb (F1+F2) · I1 intents · M5 CEX-DEX (R10)
 #                          · R14 redemptions · I11 OEV bids · I9/I10 door scan on Ethereum + Arbitrum (ENVIO + ALCHEMY, ~2-4 h)
+#   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
 #                          (ALCHEMY_KEY or <CHAIN>_RPC_URL for names / archive reads; ENVIO_API_TOKEN for topic-only logs)
@@ -80,6 +81,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "doors" ] && KEYS=""     # public receipts + DefiLlama, no keys
 [ "$MODE" = "newmarkets" ] && KEYS=""   # public getLogs (one address) + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
+[ "$MODE" = "arbtokens" ] && KEYS=""   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
@@ -166,8 +168,9 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "arb" ]; then
   END_ARGS=(); [ -n "${ARB_END:-}" ] && END_ARGS=(--end "$ARB_END")
   run "study 06 refresh: Base DEX arbitrage, 1 day up to ${ARB_END:-now} (input of R9)" "$PY" tools/l2_arb_scan.py --chains base --days 1 ${END_ARGS[@]+"${END_ARGS[@]}"}
   run "R9 Base arb x validity txs: backruns, winners' fees, our share" "$PY" tools/arb_validity_study.py --top 400
+  run "arb token check: are the long-tail profit tokens real? (DefiLlama vs GeckoTerminal, liquidity)" "$PY" tools/arb_token_check.py
   say ""
-  say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt"
+  say "Reports:  results/12-arb-validity/report.txt · results/06-l2-arbitrage/base_*/report.txt · results/53-arb-tokens/report.txt"
   ok=0
 fi
 
@@ -242,6 +245,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "arbtokens" ]; then
+  # 2026-11-08: only the token check, on the study 06 + R9 files already on disk (no keys, no RPC)
+  run "arb token check: are the long-tail profit tokens real? (DefiLlama vs GeckoTerminal, liquidity)" "$PY" tools/arb_token_check.py
+  say ""
+  say "Report:  results/53-arb-tokens/report.txt · tokens.csv"
   ok=0
 fi
 
