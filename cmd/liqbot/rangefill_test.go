@@ -231,28 +231,42 @@ func TestRangeFollowNodeBehind(t *testing.T) {
 	}
 }
 
-// -range-whole: no address list is sent (provider address cap), the answer is the same blocks
-func TestRangeFollowWhole(t *testing.T) {
-	hs := rangeChain()
-	b := &blockLogs{WholeBlock: true, RangeWhole: true, addrs: []func() []string{func() []string { return []string{"0xa"} }}}
+// 2026-11-08: Chainstack free = only the last ~128 blocks, max 1,000 addresses. Recent ranges go there as whole
+// blocks (no address list); old ranges (catch-up) and archive refusals go to the main RPC with the address list.
+func TestSplitGetter(t *testing.T) {
 	var st rangeStats
-	calls := 0
-	inner := rangeNode(hs, 110, nil, &calls, 0)
-	var sent [][]string
-	get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
-		sent = append(sent, a)
-		return inner(c, from, to, a)
+	type call struct {
+		who      string
+		from     uint64
+		addrsNil bool
 	}
-	out, err := b.rangeFollow(context.Background(), hs[100], hs[110], 20, []string{"0xbeacon"}, get, &st)
-	if err != nil || len(out) != 10 {
-		t.Fatalf("out %d err %v", len(out), err)
+	var calls []call
+	primaryErr := error(nil)
+	primary := func(_ context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		calls = append(calls, call{"primary", from, a == nil})
+		return nil, primaryErr
 	}
-	for _, a := range sent {
-		if a != nil {
-			t.Fatalf("an address list was sent: %v", a)
-		}
+	fallback := func(_ context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		calls = append(calls, call{"fallback", from, a == nil})
+		return nil, nil
 	}
-	if !b.aheadSet["0xa"] { // fetchedFor still knows which addresses the block's logs cover
-		t.Fatal("aheadSet lost the watched addresses")
+	head := uint64(10_000)
+	get := splitGetter(primary, fallback, true, func() uint64 { return head }, 100, &st)
+	addrs := []string{"0xa"}
+	get(context.Background(), 9_950, 9_969, addrs) // 50 blocks old: recent -> primary, whole
+	get(context.Background(), 4_000, 4_019, addrs) // catch-up: 6,000 blocks old -> fallback, with addresses
+	primaryErr = errors.New("rpc error -32000: Archive, Debug and Trace requests are not available on your current plan")
+	get(context.Background(), 9_990, 10_000, addrs) // refused as archive -> fallback
+	primaryErr = errors.New("429 Too Many Requests")
+	if _, err := get(context.Background(), 9_995, 10_000, addrs); err == nil { // other errors are NOT rerouted
+		t.Fatal("a 429 must come back as an error (retry rules in rangeFollow)")
+	}
+	want := []call{{"primary", 9_950, true}, {"fallback", 4_000, false}, {"primary", 9_990, true},
+		{"fallback", 9_990, false}, {"primary", 9_995, true}}
+	if fmt.Sprint(calls) != fmt.Sprint(want) || st.Fallback != 2 {
+		t.Fatalf("calls %v\nwant  %v\nfallback %d", calls, want, st.Fallback)
+	}
+	if !isArchive(errors.New("Archive, Debug and Trace requests are not available")) || isArchive(errors.New("HTTP 400")) {
+		t.Fatal("isArchive")
 	}
 }

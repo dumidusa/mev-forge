@@ -38,8 +38,8 @@ var rangeBeacons = map[uint64][]string{
 var errRangeReorg = errors.New("range: block hash differs from the head's chain (reorg?)")
 
 type rangeStats struct {
-	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails, Lagging, Retried int
-	NoTimestamp                                                            bool // the node did not send blockTimestamp on some log
+	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails, Lagging, Retried, Fallback int
+	NoTimestamp                                                                      bool // the node did not send blockTimestamp on some log
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
 	// halves it; every 20 good calls it tries double again, never above the flag.
 	Chunk, good int
@@ -108,10 +108,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			q = append(q, a)
 		}
 	}
-	sendQ := q
-	if b.RangeWhole { // every log of the range, filtered here (Chainstack free: <= 1,000 addresses per call)
-		sendQ = nil
-	}
+
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
 	lag, retried := 0, false
@@ -124,7 +121,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			wait = 4 * time.Second
 		}
 		c, cancel := context.WithTimeout(ctx, wait)
-		logs, err := get(c, a, z, sendQ)
+		logs, err := get(c, a, z, q)
 		cancel()
 		st.Calls++
 		if err != nil {
@@ -258,4 +255,33 @@ func sortLogs(ls []eth.Log) []eth.Log {
 	}
 	sort.Slice(ls, func(i, j int) bool { return ls[i].LogIndex < ls[j].LogIndex })
 	return ls
+}
+
+// isArchive: the provider refuses OLD data on this plan (Chainstack free: "Archive, Debug and Trace requests are
+// not available on your current plan" for logs older than ~128 blocks = ~25 s of Base, OBSERVED 2026-11-08).
+func isArchive(err error) bool {
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "archive") || strings.Contains(s, "missing trie node") || strings.Contains(s, "pruned")
+}
+
+// splitGetter: a range within maxAge blocks of the head goes to `primary` (whole blocks when whole: no address
+// list, for providers with an address cap); an older range (catch-up after loading or a stall), or one that
+// primary refuses as archive, goes to `fallback` with the address list. head() = the newest polled head.
+func splitGetter(primary, fallback getLogsRange, whole bool, head func() uint64, maxAge uint64, st *rangeStats) getLogsRange {
+	return func(ctx context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
+		if h := head(); h > from+maxAge {
+			st.Fallback++
+			return fallback(ctx, from, to, addrs)
+		}
+		send := addrs
+		if whole {
+			send = nil
+		}
+		logs, err := primary(ctx, from, to, send)
+		if err != nil && isArchive(err) {
+			st.Fallback++
+			return fallback(ctx, from, to, addrs)
+		}
+		return logs, err
+	}
 }

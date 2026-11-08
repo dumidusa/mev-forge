@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -272,7 +273,7 @@ func cmdDetect(args []string) int {
 	}
 	fmt.Printf("snapshot  block %d (%s)\n", snap.Number, snap.Hash[:10])
 
-	logs := &blockLogs{hot: hot, logf: logf, WholeBlock: !*logsByAddr, RangeWhole: *rangeWhole}
+	logs := &blockLogs{hot: hot, logf: logf, WholeBlock: !*logsByAddr}
 	msy := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: mc, Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, morphoAddr) }}
 	logs.addrs = append(logs.addrs, func() []string { return []string{morphoAddr} })
@@ -615,8 +616,21 @@ func cmdDetect(args []string) int {
 	rangeC := eth.NewClient(rangeURL)
 	rangeC.MaxRetries, rangeC.MaxThrottleRetries = 0, 0
 	rangeC.SetRPS(4)
-	getRange := func(c context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
-		return rangeC.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to, Addresses: addrs})
+	byClient := func(cl *eth.Client) getLogsRange {
+		return func(c context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
+			return cl.GetLogs(c, eth.LogFilter{FromBlock: from, ToBlock: to, Addresses: addrs})
+		}
+	}
+	var rangeHead atomic.Uint64 // newest polled head, for splitGetter
+	getRange := byClient(rangeC)
+	if rangeURL != hot.URL || *rangeWhole {
+		// 2026-11-08: Chainstack free serves only the last ~128 blocks (~25 s of Base) and refused every catch-up
+		// range as "Archive ... not available on your current plan" (1,154 times in 1 h, OBSERVED). Recent ranges
+		// -> RANGE_RPC_URL; older ones (catch-up, after a stall) or an archive refusal -> dRPC with our addresses.
+		rangeD := eth.NewClient(hot.URL)
+		rangeD.MaxRetries, rangeD.MaxThrottleRetries = 0, 0
+		rangeD.SetRPS(4)
+		getRange = splitGetter(byClient(rangeC), byClient(rangeD), *rangeWhole, rangeHead.Load, 100, &rst)
 	}
 	if rangeOn {
 		fmt.Printf("range     ON: the blocks between two head polls come from ONE eth_getLogs with our addresses (<= %d blocks per call) + %d beacon addresses, no header per block · provider %s%s\n",
@@ -760,6 +774,7 @@ loop:
 					}
 				}
 				tR := time.Now()
+				rangeHead.Store(hN.Number)
 				hs, err := d.logs.rangeFollow(ctx, tracker.Tip(), hN, *rangeBlocks, rangeBeacons[cfg.ChainID], getRange, &rst)
 				if err == nil && len(hs) > 0 {
 					var ch chain.Change
@@ -1106,8 +1121,8 @@ loop:
 	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
 	if rangeOn {
-		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls (%d retried at once) · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
-			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Retried, rst.Lagging, rst.Reorgs)
+		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls (%d retried at once) · %d old ranges / archive refusals sent to the main RPC · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
+			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Retried, rst.Fallback, rst.Lagging, rst.Reorgs)
 	}
 	printUsage(w, usageSince(usageBase, rpc, hot, rangeC, pollC), time.Since(followStart))
 	p95 := time.Duration(0)
