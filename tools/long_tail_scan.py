@@ -40,6 +40,10 @@ SEL_MARKET_ID = "0x568ef470"    # getMarketId() -> string
 SEL_COMPTROLLER = "0x5fe3b567"  # comptroller()
 SEL_SYMBOL = "0x95d89b41"       # symbol()
 ADAPTER_PROTOCOLS = {"aave", "morpho"}   # internal/protocols/ in the Go bot
+# Morpho Blue has no name(): its singletons by address (Base/Ethereum = same CREATE2 address; HyperEVM =
+# config/hyperevm.json). 2026-11-08 Mac run: unnamed, they showed up as "long tail" at the top of that list.
+KNOWN_NAMES = {"0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb": "Morpho Blue",
+               "0x68e37de8d93d3496ae143f2e900490f6280c57cd": "Morpho Blue (HyperEVM)"}
 # big names everybody's bot already watches (a fork with one of these names is not "long tail")
 BIG = re.compile(r"aave|spark|compound|venus|moonwell|morpho|radiant|seamless|euler|fluid|silo|dolomite", re.I)
 FOCUS, ADDON, LEADER_MAX, ONE_MONTH = 2000.0, 500.0, 0.80, 0.50
@@ -118,7 +122,7 @@ def summarize(rows, days, comptroller, names, ours):
         leader = ranked[0] / total if total > 0 else None
         one = max(months.values()) / total if total > 0 and months else None
         gas = [sm.num(e.get("gas_usd"), None) for e in es if e.get("gas_usd") not in (None, "")]
-        name = names.get((chain, dep), "")
+        name = names.get((chain, dep), "") or (KNOWN_NAMES.get(dep.lower(), "") if proto == "morpho" else "")
         tag = adapter_tag(chain, proto, dep, ours)
         out.append(dict(chain=chain, protocol=proto, deployment=dep, name=name,
                         big_name=bool(BIG.search(name)) if name else "", adapter=tag,
@@ -203,6 +207,8 @@ def report(deps, rows, days, files, top):
                      f"{d['liqs']:5d} {d['bots']:4d} {lead:>5s} {one:>5s} ${d['median_bonus']:6,.0f} {d['adapter']:5s} "
                      f"{d['verdict']}")
 
+    L.append("⚠ est. you is BEFORE the OEV-auction share: Chainlink SVR takes most of Base (76 %) and Ethereum Aave (92 %)"
+             " price-driven liquidations (R2b / Sprint 1): read those rows as upper bounds")
     long_tail = [d for d in deps if d["big_name"] is not True]
     table("LONG TAIL (no big name, or name unknown) - sorted by est. you", long_tail)
     table("ALL DEPLOYMENTS - sorted by est. you", deps)

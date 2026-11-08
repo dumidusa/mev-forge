@@ -37,6 +37,7 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arb_anatomy as aa  # noqa: E402  (historical DefiLlama prices)
 import l2_arb_scan as la  # noqa: E402
+import hs_topics as hs  # noqa: E402
 import liq_survey_multi as m  # noqa: E402
 import svr_multi as sm  # noqa: E402
 
@@ -130,10 +131,19 @@ def block_seconds(rpc, head, span=100_000):
     return (t_hi - t_lo) / max(head - lo, 1), t_hi
 
 
-def scan(rpc, head, blocks, say, window=50_000, morpho=None):
+def scan(rpc, head, blocks, say, window=50_000, morpho=None, chain=None):
     """CreateMarket + Liquidate logs back from head, window by window, until `blocks` or the node refuses.
-    A refused window is halved (provider range / result limit) down to MIN_WINDOW; refused there = no older data."""
+    A refused window is halved (provider range / result limit) down to MIN_WINDOW; refused there = no older data.
+    2026-11-08: with ENVIO_API_TOKEN the whole window is ONE HyperSync query (the public HyperEVM RPC gave up
+    after 0.1 day: "eth_getLogs: too many retries", OBSERVED)."""
     morpho = morpho or MORPHO
+    if chain and os.environ.get("ENVIO_API_TOKEN"):
+        lo = max(head - blocks + 1, 0)
+        try:
+            logs = hs.logs(chain, [T_CREATE, T_LIQ], lo, head, address=morpho, say=say)
+            return [x for x in logs if (x.get("address") or "").lower() == morpho.lower()], lo
+        except Exception as e:  # HyperSync down / chain not served: the RPC windows below
+            say(f"  HyperSync failed ({str(e)[:80]}): eth_getLogs windows instead")
     logs, lo_done, hi, n = [], head + 1, head, 0
     while hi > head - blocks:
         lo = max(hi - window + 1, head - blocks + 1)
@@ -189,7 +199,7 @@ def main():
     ts = lambda b: int(head_ts - (head - b) * bs)
     say(f"new-market study: Morpho Blue {morpho[:10]}… on {chain} via {m.provider_of(url)}, back {a.days:g} days "
         f"from block {head:,} · {bs:.3f} s/block (MEASURED)")
-    logs, lo = scan(rpc, head, int(a.days * 86400 / bs), say, window=a.window, morpho=morpho)
+    logs, lo = scan(rpc, head, int(a.days * 86400 / bs), say, window=a.window, morpho=morpho, chain=chain)
     days = (head - lo + 1) * bs / 86400
     markets, liqs = {}, []
     for lg in logs:

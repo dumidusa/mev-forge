@@ -83,6 +83,12 @@ CLAUDE.md
 │        tokens on Uni V4 ≈ 2/3 of the $ → CHECKED (results/53, research-arbtokens): REAL, one token FAMILY
 │        (GULD GROW GIVE CDXR ≈ $0.02, $0.5–3.8M liquidity, ~$4M vol/day each); 75 % of arb $ touches it → ⚠️
 │        concentration (reward-program tokens can vanish) → re-check on a 2nd day before building M3 for it
+│     R15 ✅ (results/18, 2026-11-08, 27k verified liqs, 18 chains): real long tail is SMALL. Best: HyperLend (HyperEVM,
+│        Aave fork = OURS) ~$0.8k/30d est. you · Benqi Avalanche ~$0.9k (NEW compv2 adapter) · rest < $500 → no extra work;
+│        HyperLend rides along with chain #2. (Morpho Blue was mis-listed as long tail: name fixed)
+│     R12 🟡 (results/15): 10 threshold cuts off Base, ALL direct (risk steward / multisig, 0 via timelock) → no lead
+│        time → $0 known-ahead; Base's 15 cuts skipped (old blocks refused) → fallbacks added, re-run · idea A HyperEVM:
+│        public RPC covered 0.1 day → now HyperSync, re-run
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed

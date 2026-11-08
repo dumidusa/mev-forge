@@ -128,6 +128,46 @@ def word0(hexdata):
     return int(h[:64], 16) if len(h) >= 64 else None
 
 
+def block_ts(rpc, block, rows):
+    """timestamp of a block: the header (RPC), else interpolated between the nearest Stage 1 rows (block, ts).
+    2026-11-08: publicnode refuses OLD headers ("Archive requests require a personal token", OBSERVED: Base was
+    skipped). Interpolation error = seconds; the effect window is 24 h."""
+    try:
+        if rpc is not None:
+            blk = rpc.call("eth_getBlockByNumber", [hex(block), False])
+            if blk:
+                return int(blk["timestamp"], 16)
+    except Exception:
+        pass
+    pts = sorted({(int(r["block"]), int(r["ts"])) for r in rows if r.get("block") and r.get("ts")})
+    if not pts:
+        return 0
+    lo = max((p for p in pts if p[0] <= block), default=pts[0])
+    hi = min((p for p in pts if p[0] >= block), default=pts[-1])
+    if hi[0] == lo[0]:
+        return lo[1]
+    return int(lo[1] + (hi[1] - lo[1]) * (block - lo[0]) / (hi[0] - lo[0]))
+
+
+def tx_logs(chain, rpc, c, say):
+    """the cut tx's logs as a receipt dict: eth_getTransactionReceipt, else HyperSync logs of that block with the
+    governance topics, kept for that tx (old receipts are refused by public nodes too)"""
+    try:
+        if rpc is not None:
+            rec = rpc.call("eth_getTransactionReceipt", [c["tx"]])
+            if rec:
+                return rec
+    except Exception:
+        pass
+    if not os.environ.get("ENVIO_API_TOKEN"):
+        return {}
+    try:
+        lg = hs.logs(chain, [T_PAYLOAD_EXEC, T_TL_EXEC], c["block"], c["block"], say=say)
+    except Exception:
+        return {}
+    return {"logs": [x for x in lg if (x.get("transactionHash") or "").lower() == c["tx"]]}
+
+
 def scan_chain(chain, rows, a, say):
     url = m.rpc_url(chain, a.key)
     rpc = m.RPC(url, a.rps) if url else None
@@ -195,8 +235,7 @@ def scan_chain(chain, rows, a, say):
     days = max((max(r["ts"] for r in rows) - min(r["ts"] for r in rows)) / 86400, 1.0)
     out = []
     for c in cuts:
-        blk = rpc.call("eth_getBlockByNumber", [hex(c["block"]), False]) if rpc else None
-        c["ts"] = int(blk["timestamp"], 16) if blk else 0
+        c["ts"] = block_ts(rpc, c["block"], rows)
         coll = c["asset"]
         if c["kind"] == "compv2":                      # the event names the cToken; Stage 1 stores the underlying
             if coll not in under:
@@ -206,8 +245,7 @@ def scan_chain(chain, rows, a, say):
         liqs = by.get((c["deployment"], coll), [])
         c.update(effect(c, liqs, len(liqs) / days, a.hours))
         # known ahead? governance logs in the execution tx, then the queue log
-        rec = rpc.call("eth_getTransactionReceipt", [c["tx"]]) if rpc else {}
-        kind, ctl, key = governance_of(rec or {})
+        kind, ctl, key = governance_of(tx_logs(chain, rpc, c, say))
         c.update(gov=kind, lead_h=None)
         if kind != "direct":
             back = max(c["block"] - int(a.queue_days * 86400 / max(a.block_s.get(chain, 2), 0.2)), 0)

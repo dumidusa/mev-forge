@@ -87,7 +87,7 @@ CHAIN_ID = {"ethereum": 1, "arbitrum": 42161, "optimism": 10, "base": 8453, "pol
 # first EVM block (block search must not go below it: earlier blocks crash some RPCs)
 FIRST_EVM_BLOCK = {"sei": 79_123_881}
 # HyperSync host when <chain-id>.hypersync.xyz does not resolve (docs.envio.dev supported networks)
-HYPERSYNC_SLUG = {"celo": "celo", "sei": "sei"}
+HYPERSYNC_SLUG = {"celo": "celo", "sei": "sei", "hyperevm": "hyperliquid"}  # hyperliquid = config/hyperevm.json (Go bot)
 DEFAULT_CHAINS = "base,optimism,polygon,bsc,avalanche,linea,scroll,gnosis,sonic,mantle"
 
 STABLE = {"USDC", "USDC.E", "USDBC", "USDT", "USDT0", "DAI", "XDAI", "WXDAI", "FDUSD", "USDE", "GHO", "LUSD",

@@ -228,6 +228,35 @@ def test_old_threshold_from_history():
     assert len(calls) == 2, fc.methods                    # provider + configurator only: no archive getConfiguration
 
 
+def test_old_block_fallbacks():
+    """2026-11-08: publicnode refuses old headers + receipts (Base skipped): interpolate ts, HyperSync for gov logs"""
+    class Refuse:
+        def call(self, method, params, retries=6):
+            raise RuntimeError("HTTP 403: Archive requests require a personal token")
+    rows = [dict(block=1_000, ts=10_000), dict(block=2_000, ts=10_200), dict(block=3_000, ts=12_200)]
+    assert s.block_ts(Refuse(), 1_500, rows) == 10_100          # half way between 1,000 and 2,000
+    assert s.block_ts(Refuse(), 2_000, rows) == 10_200 and s.block_ts(Refuse(), 500, rows) == 10_000
+    assert s.block_ts(Refuse(), 2_500, rows) == 11_200
+    got = []
+
+    def fake_logs(chain, topics, start, end, address=None, rpc=None, token=None, say=print):
+        got.append((start, end, tuple(topics)))
+        return [{"transactionHash": "0xcut", "topics": [s.T_PAYLOAD_EXEC, "0x" + "0" * 63 + "7"], "address": "0xpc",
+                 "data": "0x"}, {"transactionHash": "0xother", "topics": [s.T_TL_EXEC], "address": "0xtl", "data": "0x"}]
+    old_logs, old_tok = s.hs.logs, os.environ.get("ENVIO_API_TOKEN")
+    s.hs.logs, os.environ["ENVIO_API_TOKEN"] = fake_logs, "t"
+    try:
+        rec = s.tx_logs("base", Refuse(), dict(tx="0xcut", block=42), lambda *_: None)
+    finally:
+        s.hs.logs = old_logs
+        if old_tok is None:
+            os.environ.pop("ENVIO_API_TOKEN", None)
+        else:
+            os.environ["ENVIO_API_TOKEN"] = old_tok
+    assert got == [(42, 42, (s.T_PAYLOAD_EXEC, s.T_TL_EXEC))] and len(rec["logs"]) == 1
+    assert s.governance_of(rec) == ("aave_gov", "0xpc", 7)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
