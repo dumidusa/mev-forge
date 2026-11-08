@@ -72,7 +72,7 @@ func cmdDetect(args []string) int {
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
 	quiet := fs.Bool("quiet", false, "do not print PRICE lines (feed updates)")
-	coldEvery := fs.Int("cold-every", 15, "re-read oracles of markets with no position near liquidation every N blocks only (C4; 1 = every block)")
+	coldEvery := fs.Int("cold-every", 150, "re-read oracles of markets with no position near liquidation every N blocks only (C4; 1 = every block). 150 = 30 s on Base (200 ms blocks; was 15 = 30 s at 2 s blocks)")
 	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
 	llamaEvery := fs.Duration("llama-refresh", 30*time.Minute, "how often to re-check oracle prices against DefiLlama")
 	cpuProf := fs.String("cpuprofile", "", "write a CPU profile here (go tool pprof bin/liqbot <file>)")

@@ -55,6 +55,7 @@ type Syncer struct {
 	HotOracle func(oracle.Addr) bool
 	ColdEvery int
 	coldSkip  map[oracle.Addr]bool // oracles not re-read at the latest block
+	lastPoll  uint64               // block of the previous poll (range following polls once per ~5 blocks)
 }
 
 // Read runs view calls at one block with the bulk client (chunked, in order).
@@ -375,6 +376,10 @@ func (y *Syncer) PollFeedsOf(agg oracle.Addr) int {
 // groups fresh. coldSkip remembers what was not re-read, so the drift check does not compare it.
 func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 	y.coldSkip = map[oracle.Addr]bool{}
+	prev := y.lastPoll
+	if block > prev {
+		y.lastPoll = block
+	}
 	if y.HotOracle == nil || y.ColdEvery <= 1 {
 		return p
 	}
@@ -383,7 +388,7 @@ func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 	for i, n := range p.sizes {
 		hot := p.owners[i] == nil
 		for _, o := range p.owners[i] {
-			if y.HotOracle(o.Addr) || y.coldDue(o.Addr, block) {
+			if y.HotOracle(o.Addr) || y.coldDue(o.Addr, prev, block) {
 				hot = true
 				break
 			}
@@ -402,8 +407,15 @@ func (y *Syncer) pollFor(p *poll, block uint64) *poll {
 	return q
 }
 
-func (y *Syncer) coldDue(a oracle.Addr, block uint64) bool {
-	return (block+uint64(a[0])+uint64(a[19]))%uint64(y.ColdEvery) == 0
+// coldDue: is the oracle's turn (every ColdEvery blocks, staggered by its address) in (prev, block]?
+// 2026-11-08: polls now come once per ~5 blocks (range following on 200 ms Base blocks), so "exactly this
+// block" would skip most turns; a span counts every turn once. prev = 0 / no span = the old exact check.
+func (y *Syncer) coldDue(a oracle.Addr, prev, block uint64) bool {
+	k, n := uint64(a[0])+uint64(a[19]), uint64(y.ColdEvery)
+	if prev == 0 || block <= prev {
+		return (block+k)%n == 0
+	}
+	return (block+k)/n > (prev+k)/n
 }
 
 // svrFeeds: the event-followed feeds whose aggregator logged SecondaryRoundIdUpdated in this block.
