@@ -1087,8 +1087,8 @@ loop:
 	fmt.Fprintf(w, "%-34s %d blocks over 1 s; rpc 429s hot %d bulk %d; ws reconnects %d; network stalls %d (logs unreachable, retried); output lines dropped %d (OBSERVED)\n", "hiccups",
 		slow, hot.Stats.Throttled.Load(), rpc.Stats.Throttled.Load(), ws.Reconnects.Load(), netStalls, out.Dropped.Load())
 	if rangeOn {
-		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls · %d reorg checks failed (OBSERVED)\n",
-			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Reorgs)
+		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
+			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Lagging, rst.Reorgs)
 	}
 	printUsage(w, usageSince(usageBase, rpc, hot), time.Since(followStart))
 	p95 := time.Duration(0)

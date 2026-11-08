@@ -188,3 +188,31 @@ func TestRangeTooBig(t *testing.T) {
 		t.Fatalf("a 429 must keep the range size and return what it has: out %d err %v %+v", len(out), err, st)
 	}
 }
+
+// 2026-11-08 Oracle: dRPC sometimes answers from a node 1-2 blocks behind ("unsupported block number"):
+// ask again without the newest blocks; they come with the next poll. Not a failure.
+func TestRangeFollowNodeBehind(t *testing.T) {
+	hs := rangeChain()
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), hs[100])
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls := 0
+	inner := rangeNode(hs, 110, nil, &calls, 0)
+	get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		if to > 107 { // this node has blocks up to 107 only
+			return nil, errors.New("rpc error -32000: unsupported block number")
+		}
+		return inner(c, from, to, a)
+	}
+	out, err := b.rangeFollow(context.Background(), tr.Tip(), hs[110], 100, nil, get, &st)
+	if err != nil || len(out) != 6 || out[5].Number != 106 || st.Lagging == 0 || st.Fails != 0 {
+		t.Fatalf("out %d err %v %+v", len(out), err, st)
+	}
+	if _, err := tr.Extend(out); err != nil {
+		t.Fatal(err)
+	}
+	if !notYet(errors.New("rpc error -32000: unsupported block number")) || notYet(errors.New("HTTP 400")) {
+		t.Fatal("notYet classification")
+	}
+}

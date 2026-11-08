@@ -38,8 +38,8 @@ var rangeBeacons = map[uint64][]string{
 var errRangeReorg = errors.New("range: block hash differs from the head's chain (reorg?)")
 
 type rangeStats struct {
-	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails int
-	NoTimestamp                                          bool // the node did not send blockTimestamp on some log
+	Calls, Blocks, Empty, Deferred, Split, Reorgs, Fails, Lagging int
+	NoTimestamp                                                   bool // the node did not send blockTimestamp on some log
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
 	// halves it; every 20 good calls it tries double again, never above the flag.
 	Chunk, good int
@@ -50,6 +50,19 @@ type getLogsRange func(ctx context.Context, from, to uint64, addrs []string) ([]
 
 // placeholder hash of a block that has none of our logs (never sent to an RPC: its logs are stored as empty)
 func placeholderHash(n uint64) string { return fmt.Sprintf("0x%064x", n) }
+
+// notYet: the node that answered does not have the newest blocks yet (2026-11-08 Oracle, dRPC: "rpc error -32000:
+// unsupported block number" every few polls, OBSERVED). Not a failure: ask for fewer blocks.
+func notYet(err error) bool {
+	s := strings.ToLower(err.Error())
+	for _, k := range []string{"unsupported block number", "block not found", "header not found", "unknown block",
+		"after last accepted", "block range extends beyond", "beyond current head"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
+}
 
 // tooBig: the provider refused the RANGE (dRPC: HTTP 400 at 1,000 blocks; others: "range", "more than N results").
 // Only this halves the range: run 6 (2026-11-07) halved on 429s / timeouts too and fell to 1 block per call,
@@ -97,6 +110,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 	}
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
+	lag := 0
 	for a := from; a <= to; {
 		z := min(a+uint64(chunk)-1, to)
 		// run 7 (2026-11-07): some 100-block calls hung until 15 s and held up the loop (22 blocks over 1 s);
@@ -116,6 +130,12 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 				if st.Split <= 5 && b.logf != nil {
 					b.logf("range: %d blocks refused (%v): now %d per call", z-a+1, err, chunk)
 				}
+				continue
+			}
+			if notYet(err) && z > a && ctx.Err() == nil && lag < 3 { // a node a few blocks behind (dRPC balances)
+				lag++
+				st.Lagging++
+				to = z - min(z-a, 2) // ask again without the newest blocks: they come with the next poll
 				continue
 			}
 			if st.Fails++; st.Fails <= 5 && b.logf != nil {
