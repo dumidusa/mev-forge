@@ -49,6 +49,25 @@ def test_public_only():
         clean()
 
 
+def test_block_at_reads_recent_blocks_only():
+    """2026-11-08: publicnode refuses old headers ("archive"): block_at steps back from the head first"""
+    class R:
+        def __init__(self):
+            self.reads = []
+
+        def call(self, method, params):
+            n = int(params[0], 16)
+            self.reads.append(n)
+            if n < 900_000:
+                raise RuntimeError("HTTP 403: Archive requests require a personal token")
+            return {"timestamp": hex(1_000_000 + n // 5)}          # 5 blocks per second, like Base
+    for target in (999_999, 950_000, 1_000_000, 990_001):
+        r = R()
+        ts = 1_000_000 + target // 5
+        want = min(n for n in range(target - 10, 1_000_001) if 1_000_000 + n // 5 >= ts)
+        assert m.block_at(r, ts, 0, 1_000_000) == want and min(r.reads) >= 900_000
+
+
 if __name__ == "__main__":
     saved = {n: os.environ[n] for n in NAMES if n in os.environ}  # the caller's env comes back after the tests
     for name, fn in list(globals().items()):

@@ -197,7 +197,16 @@ def ih(s):
 
 # ======================================================================== range
 def block_at(rpc, ts, lo, hi):
-    """First block with timestamp >= ts (binary search)."""
+    """First block with timestamp >= ts. Steps back from hi first (1k, 2k, 4k … blocks), then binary search:
+    only recent blocks are read. 2026-11-08: a plain binary search from block 0 read very old headers, and
+    publicnode answers those with HTTP 403 "Archive requests require a personal token" (OBSERVED)."""
+    step = 1024
+    while hi - step > lo:
+        probe = hi - step
+        if ih(rpc.call("eth_getBlockByNumber", [hx(probe), False])["timestamp"]) < ts:
+            lo = probe
+            break
+        hi, step = probe, step * 2
     while lo < hi:
         mid = (lo + hi) // 2
         t = ih(rpc.call("eth_getBlockByNumber", [hx(mid), False])["timestamp"])
