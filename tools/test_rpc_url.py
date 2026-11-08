@@ -6,7 +6,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import liq_survey_multi as m  # noqa: E402
 
-NAMES = ("BASE_RPC_URL", "RPC_BASE", "BASE_RPC", "HYPEREVM_RPC_URL", "RPC_HYPEREVM", "ETHEREUM_RPC_URL", "RPC_ETHEREUM")
+NAMES = ("BASE_RPC_URL", "RPC_BASE", "BASE_RPC", "HYPEREVM_RPC_URL", "RPC_HYPEREVM", "ETHEREUM_RPC_URL", "RPC_ETHEREUM",
+         "RPC_PUBLIC_ONLY")  # PUBLIC=1 runs export it before the offline tests (2026-11-08 Mac run)
 
 
 def clean():
@@ -49,7 +50,9 @@ def test_public_only():
 
 
 if __name__ == "__main__":
+    saved = {n: os.environ[n] for n in NAMES if n in os.environ}  # the caller's env comes back after the tests
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
             fn()
             print("ok", name)
+    os.environ.update(saved)
