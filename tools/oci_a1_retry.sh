@@ -81,6 +81,12 @@ case "$IMG" in ocid1.image.*) ;; *) echo "image not found: $IMG"; exit 1 ;; esac
 case "$SUB" in ocid1.subnet.*) ;; *) echo "subnet '$SUBNET_NAME' not found: $SUB"; exit 1 ;; esac
 [ -s "$SSH_KEYS" ] || { echo "ssh keys file $SSH_KEYS missing"; exit 1; }
 
+# the webhook: from the env, else the bot's .env (2026-11-09: started with nohup, the env had none -> no ping)
+ENV_FILE="$(dirname "$0")/../.env"
+if [ -z "${ALERT_WEBHOOK:-}" ] && [ -f "$ENV_FILE" ]; then
+  ALERT_WEBHOOK="$(sed -n 's/^ALERT_WEBHOOK=//p' "$ENV_FILE" | head -1 | tr -d "\"'")"
+fi
+
 notify() {
   [ -n "${ALERT_WEBHOOK:-}" ] || return 0
   curl -s -m 10 -H 'Content-Type: application/json' -d "{\"content\":\"$1\"}" "$ALERT_WEBHOOK" >/dev/null || true
@@ -92,7 +98,12 @@ live() {  # number of instances named $NAME that are provisioning / running
     --raw-output 2>/dev/null || echo "?"
 }
 
-log "asking for $NAME: VM.Standard.A1.Flex $OCPUS OCPU / $MEM_GB GB, every ${SLEEP}s, ADs: $(echo $ADS)"
+log "asking for $NAME: VM.Standard.A1.Flex $OCPUS OCPU / $MEM_GB GB, every ${SLEEP}s, ADs: $(echo $ADS) · Discord ping: $([ -n "${ALERT_WEBHOOK:-}" ] && echo on || echo OFF)"
+if [ "${1:-}" = "--test-ping" ]; then
+  notify "A1 retry script: test ping (Discord works)"
+  log "test ping sent"
+  exit 0
+fi
 n=0
 while true; do
   for AD in $ADS; do
