@@ -73,6 +73,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | O6 | reorg-safe AMM state cache (amms-rs pattern) | – | engineering | M3 Rust sidecar |
 | I8 | Sui (liquidations Suilend / Navi / AlphaLend, Pyth push in one PTB; arb) | 4 | 🅿️ parked | arb ≈ $0 (sui-arb-scanner, OBSERVED) · liqs ≈ $1k/month base case (ESTIMATED) · new Move stack |
 | I9 | keeper bounties (public functions that pay the caller: harvest, earmarkRewards, rollover) | 7 | 2 scored | found by I12 · no capital · Base ❌ (results/48) · Ethereum + Arbitrum: `make research-unmeasured` |
+| I9b | ⭐ **trigger JIT**: flash-loan JIT around a public swap we call (harvest / compound) — Dumidu: should try | 7 | 2 scored | after W6 live: stage 1 scan (extend `door_scan.py`, multi-chain, $0) during W6.4 wait · build only if ≥ $500/month, after M3 |
 | I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 · Base ❌ (results/48) · Ethereum + Arbitrum: `make research-unmeasured` |
 | I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | 🟡 tool ✅ 2026-11-03 (`tools/oev_bids.py`, results/51: bid / GROSS per chain, like R20) · run `make research-unmeasured` |
 | I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | ✅ tested 2026-11-01 | ❌ Base, 3 windows: no open door ≥ $500/month (results/48); `make research-doors` monthly |
@@ -283,6 +284,35 @@ Cheapest test:   HyperSync, 30 days, Base + Ethereum first (a few days, ESTIMATE
 Order:           after I4 (rule: finish open proofs first)
 ```
 
+## Card: I9b trigger JIT (talk 2026-11-08) — ⭐ should try (Dumidu), after W6 is live
+
+```text
+I9b trigger JIT (flash-loan JIT on a swap WE trigger)     score 1·1·1·2·2 = 7
+What:            ONE tx: flash borrow (Morpho, 0 fee) → mint a 1-tick range just above / below the price
+                 (one-sided = one token) → call a PUBLIC function that swaps through that CL pool
+                 (vault harvest / compound / rebalance, = I9 doors) → burn + collect → buy back on Pool B → repay
+Why it is allowed: the swapper is a contract we call, not a user → no front-run (CLAUDE.md §9);
+                 the vault gets MORE depth = better price · normal LPs at that tick lose fee share (accepted)
+Money source:    fee share (≈ 90 % of the swap fee) + spread (sold at the moved price) − Pool B fee − impact − gas
+                 + the I9 caller bounty when the vault pays one · capital $0 (flash loan)
+Edge (ESTIMATED): 0.05 % pool ≈ 0.045 % of swap · 0.3 % pool ≈ 0.1–0.25 % · thin / no Pool B → 0 (revert)
+                 example 100k USDC swap: +45 fee +45 spread −45 Pool B −9 impact ≈ +36 NET
+Size (ESTIMATED): NET/month = N swaps × V size × edge × w win share → likely $50–1k, top case few $k
+                 Base hint: I12 doors (results/48) found no open door ≥ $500/month → Base N is probably small
+Only on CL pools: Uni v3 / v4, Aerodrome Slipstream · v2 / stable pools = no JIT
+NOT this card:   classic JIT around a user swap (capital ≈ swap size, front-run → Parked: never)
+                 filler JIT (UniswapX etc.): we pay the fee to ourselves → no extra income = I1 (❌ UniswapX)
+Cost to test:    stage 1 scan $0 · stage 2 fork $0 · stage 3 shadow 1 week $0 · stage 4 live ≈ $5–11 (deploy + gas)
+Contract notes:  pool.mint() directly (own mint callback, no NFT: 120–200k gas vs 400–500k) · callbacks check
+                 msg.sender + initiator · profit swept to OWNER in the same tx · exact approvals · require(minProfit)
+Cheapest test:   extend tools/door_scan.py: public call (≥ 3 callers) → Swap on a CL pool in the same tx →
+                 per chain (Base, Arbitrum, Ethereum, HyperEVM): N/day, V p50/p90, fee tier, active-tick depth,
+                 Pool B fee + depth, caller leader share → est. NET with the edge formula → normal gate (≥ $500)
+Order:           W6 live first (M1, 2026-11-11) → stage 1 scan during the W6.4 "14 clean days" wait (research
+                 only, $0, next to M3 work) → build ONLY if ≥ $500/month AND after M3 is live (one new live
+                 strategy at a time, RULE 2b)
+```
+
 ## Card: I8 Sui (talk 2026-10-25)
 
 ```text
@@ -310,7 +340,7 @@ Re-check this table **every month together with R8**: for each row, did its "re-
 | pre-liquidations | ~$0, dying (study) | Morpho changes pre-liq rules |
 | backrun-only bot | ~$0 now → only as an add-on | — |
 | L2 DEX arb (classic) | small pie, crowded, many bots lose after spam | R9 (validity txs) is positive |
-| JIT liquidity around a user swap | front-runs the user (never front-run, CLAUDE.md §9) | never |
+| JIT liquidity around a user swap | front-runs the user (never front-run, CLAUDE.md §9); needs capital ≈ swap size (flash loan can't span 3 txs) | never (the flash-loan version we trigger ourselves = I9b) |
 | flash-loan oracle manipulation / governance vote borrowing | an exploit / attack, not MEV | never |
 | I8 Sui arb / CEX-DEX / backrun (2026-10-25) | ≈ $0/day, gaps close < 0.25 s (sui-arb-scanner, OBSERVED) | a big new Sui DEX or launchpad appears, or a scanner re-run shows arb > $100/day |
 | I8 Sui liquidations (2026-10-25) | ≈ $1k/month base case (ESTIMATED), new Move stack | Sui lending borrowed > $1.5B (DefiLlama), or a crash month shows Sui liqs > $50k all bots |
