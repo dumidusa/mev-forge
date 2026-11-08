@@ -78,6 +78,9 @@ CLAUDE.md
 │     R9 ✅ (results/12-arb-validity, 2026-10-31): Base arbs 98 % = backruns of ONE swap (validity shape fits)
 │        calm day NET all bots $258k/30d (crash day $1.08M) · winners pay 56 % of profit as tip (fee war)
 │        new validity bot at 5 % share, paying winners' tip: calm $4.9k · crash $37.8k /30d (ESTIMATED) → M3 = #2
+│     R9 re-run 2026-11-08 (1 day to Nov 7, PUBLIC=1): NET all bots $10.3k/day ($309k/30d) · BACKRUN-NEXT 88 %
+│        winners' tip only 0.6 % of profit (was 56 %) → 5 % share ≈ $13k/30d (ESTIMATED) BUT ⚠️ 3 unknown long-tail
+│        tokens on Uni V4 (0x1223…, GULD 0x14d6…, 0x9566…) ≈ 2/3 of the $ → verify price + liquidity before believing
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
