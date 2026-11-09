@@ -192,7 +192,7 @@ batch + fork replays of real liquidations (`forge test`).
 | keys | owner (receives profit) **never** on the server; bot key = gas money only, can only call our contract; keys from files outside the repo, passwords from env, never printed |
 | default | dry-run: decide + build, never send |
 | live gates (6) | `-live` + `-confirm-live base` · modules file `live: true` · caps ≤ W6 ceilings · contract deployed · contract knows our keys · wallets have gas |
-| caps (W6 file) | size $2,000 · gas/day $5 · loss/day $10 · kill at the 2nd revert in a row (2026-11-07, was $2 / $5) |
+| caps (W6 file) | size $2,000 · gas/day $40 · loss/day $10 · kill at the 2nd revert in a row · bid floor 15.5 gwei (2026-11-09, was $5 gas) |
 | validity | off until the end-to-end test passes; a lost validity tx costs $0 |
 | money flow | flash loan inside the tx; profit to OWNER in the same tx; nothing stays on the server |
 | never | sandwich or front-run users (CLAUDE.md) |
