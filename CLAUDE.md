@@ -143,7 +143,7 @@ CLAUDE.md
 │        → W6 starts validity-only, 1 lane, $40 gas/day, $10 loss/day (Dumidu 2026-11-09, was $5: one win at the 15.5 gwei
 │          floor ≈ $10 tip, paid only on wins; wave night winners bid 15 gwei); scale ONLY from profit (ROADMAP W6.5)
         2026-11-09 dry run: 1,851 plans refused "worst case" (600k gas × 15.5 gwei ≈ $22 > $10 cap) → keep the $10 cap,
-          price a lost race at revert_gas (early revert, 250k ASSUMED → measure: forge test --match-contract LostRace)
+          price a lost race at revert_gas 200k (LostRace fork test, OBSERVED 187k on 2 Oct cases, one market, Panic 0x11 = Morpho underflow: rival took it; +7 % margin)
         money goals: protect the $50 first (stop at −$25 total) · ≥ $250 NET before Dec 1 or pause
 │        never plan work that needs capital, paid data or paid infra until profit pays for it
 │     2026-11-09 (Dumidu): W6 starts 2026-11-13 (was Dec 12): goal ≥ $500 before Dec 2 to pay for RPC / server.

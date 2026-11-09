@@ -107,7 +107,7 @@ The last line = the free-RPC setup the Oracle dry run proved (2026-11-08: 0 paus
 Chainstack free as `RANGE_RPC_URL` in `.env` (CLAUDE.md LESSONS). Same flags as the dry run, so live = what was tested.
 
 It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
-size $2,000, gas $40/day, loss $10/day, 2 reverts, revert_gas 250k (a lost race priced at the gas a revert burns, contracts/test/LostRace.t.sol), bid floor 15.5 gwei (Dumidu 2026-11-09, was $5 gas). Without `-validity-live` the W6 config sends nothing (validity-only).
+size $2,000, gas $40/day, loss $10/day, 2 reverts, revert_gas 200k (a lost race, 187k measured, priced at the gas a revert burns, contracts/test/LostRace.t.sol), bid floor 15.5 gwei (Dumidu 2026-11-09, was $5 gas). Without `-validity-live` the W6 config sends nothing (validity-only).
 
 ## 8. Watch (daily, docs/TUNING.md)
 
