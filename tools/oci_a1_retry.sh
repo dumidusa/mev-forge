@@ -110,7 +110,9 @@ if [ "${1:-}" = "--test-ping" ]; then
   exit 0
 fi
 n=0
+nads=$(echo "$ADS" | wc -w)
 while true; do
+  limited=0   # ADs that said LimitExceeded this round (the Micro exists in ONE AD only: the others say limit 0)
   for AD in $ADS; do
     n=$((n + 1))
     have="$(count "$(live)")"
@@ -136,7 +138,12 @@ while true; do
     case "$kind" in
       capacity)  log "try $n $AD: out of capacity" ;;
       throttled) log "try $n $AD: Oracle says too many requests: waiting 5 min"; sleep 300 ;;
-      limit)     log "try $n $AD: LIMIT reached (an A1 already uses the free cores?): stopping. $(echo "$out" | tr '\n' ' ' | cut -c1-200)"; exit 1 ;;
+      limit)
+        limited=$((limited + 1))
+        if [ "$limited" -ge "$nads" ]; then
+          log "try $n $AD: LIMIT in every AD (the free quota is used, or this shape is not free here): stopping. $(echo "$out" | tr '\n' ' ' | cut -c1-160)"; exit 1
+        fi
+        log "try $n $AD: limit 0 in this AD (shape not offered here?): next AD" ;;
       auth)      log "try $n $AD: API key / permission problem: stopping. $(echo "$out" | tr '\n' ' ' | cut -c1-200)"; exit 1 ;;
       *)         log "try $n $AD: other error: $(echo "$out" | tr '\n' ' ' | cut -c1-200)" ;;
     esac
