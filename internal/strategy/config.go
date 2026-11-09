@@ -25,6 +25,9 @@ type ModuleConfig struct {
 	MaxGasDayUSD  float64 `json:"max_gas_day_usd"`
 	MaxLossDayUSD float64 `json:"max_loss_day_usd"`
 	MaxReverts    int     `json:"max_reverts_in_row"`
+	// gas a lost race burns (our tx reverts early: a rival took the position); the worst-case loss gate
+	// prices a plan at this gas. 0 / omitted = the whole gas (old rule). Measured: contracts/test/LostRace.t.sol
+	RevertGas uint64 `json:"revert_gas,omitempty"`
 	// O5: skip a position this long after its tx reverted (doubles per further revert, max 6 h);
 	// 0 / omitted = 600 s. A cooldown is always on: a broken position must not eat the daily loss cap
 	CooldownSec int64 `json:"cooldown_after_revert_sec,omitempty"`
@@ -56,6 +59,8 @@ const (
 	ceilBidBps     = 5_000 // never offer more than half the NET
 	ceilBidGwei    = 100
 	ceilCooldown   = 86_400 // 1 day
+	floorRevertGas = 50_000 // ASSUMED: 21k intrinsic + ~8k calldata + entry checks + Morpho's health check
+	ceilRevertGas  = 5_000_000
 
 	defaultCooldownSec = 600
 )
@@ -83,6 +88,10 @@ func (c ModuleConfig) Validate(name string) error {
 	}
 	if c.MaxReverts < 0 || c.MaxReverts > ceilReverts {
 		bad("max_reverts_in_row = %d must be 0..%d", c.MaxReverts, ceilReverts)
+	}
+	if c.RevertGas != 0 && (c.RevertGas < floorRevertGas || c.RevertGas > ceilRevertGas) {
+		// too low would hide real losses: a lost race always pays 21,000 + calldata + Morpho's checks
+		bad("revert_gas = %d must be 0 (whole gas) or %d..%d", c.RevertGas, floorRevertGas, ceilRevertGas)
 	}
 	if c.CooldownSec < 0 || c.CooldownSec > ceilCooldown {
 		bad("cooldown_after_revert_sec = %d must be 0..%d (0 = %d)", c.CooldownSec, ceilCooldown, defaultCooldownSec)
@@ -131,7 +140,7 @@ func (c ModuleConfig) Limits() Limits {
 	}
 	return Limits{Enabled: c.Enabled, Live: c.Live, MinNetCents: cents(c.MinNetUSD), MaxSizeCents: cents(c.MaxSizeUSD),
 		MaxGasDayCents: cents(c.MaxGasDayUSD), MaxLossDayCents: cents(c.MaxLossDayUSD), MaxRevertsInRow: c.MaxReverts,
-		ValidityOnly:        c.ValidityOnly,
+		ValidityOnly: c.ValidityOnly, RevertGas: c.RevertGas,
 		CooldownAfterRevert: time.Duration(cool) * time.Second}
 }
 

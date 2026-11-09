@@ -21,6 +21,11 @@ type Limits struct {
 	// ValidityOnly (W6 small budget): only waiting (validity) plans go out. A normal tx that loses the race
 	// still lands and pays its gas; a lost validity tx costs $0.
 	ValidityOnly bool
+	// RevertGas: gas a LOST race burns (a rival took the position first; Morpho reverts early in our tx).
+	// The worst-case gate prices a plan's possible loss at this gas instead of the full GasUnits
+	// (2026-11-09: 1,851 plans refused because 600k ASSUMED gas x 15.5 gwei ~ $22 > the $10 loss cap).
+	// 0 = the whole gas + tip (old rule). Measured by contracts/test/LostRace.t.sol.
+	RevertGas uint64
 
 	// O5: after a revert, every position (Opportunity.Groups) of that tx is skipped for this long, doubled
 	// for each further revert of the same position (capped at maxCooldown); a landed tx clears it.
@@ -225,12 +230,24 @@ func (r *Runner) check(m *module, p Plan) string {
 		return "validity-only: a normal tx can lose gas on a lost race"
 	case m.st.GasDayCents+budgetGas(p) > m.lim.MaxGasDayCents:
 		return fmt.Sprintf("gas budget: %d¢ spent today + %d¢ > %d¢", m.st.GasDayCents, budgetGas(p), m.lim.MaxGasDayCents)
-	case m.lim.MaxLossDayCents > 0 && -m.st.NetDayCents+p.GasCostCents > m.lim.MaxLossDayCents:
-		// worst case = it lands and reverts: gas + the whole tip lost. That must not break today's loss limit.
-		// A winning day raises NetDayCents, so the room for bids grows with profit (W6 scales from profit)
-		return fmt.Sprintf("worst case: loss today %d¢ + gas and tip %d¢ > %d¢", -m.st.NetDayCents, p.GasCostCents, m.lim.MaxLossDayCents)
+	case m.lim.MaxLossDayCents > 0 && -m.st.NetDayCents+worstCase(p, m.lim.RevertGas) > m.lim.MaxLossDayCents:
+		// worst case = it lands and reverts: gas + tip of the gas a revert burns. That must not break today's
+		// loss limit. A winning day raises NetDayCents, so the room for bids grows with profit (W6 scales from profit)
+		return fmt.Sprintf("worst case: loss today %d¢ + gas and tip of a revert %d¢ > %d¢", -m.st.NetDayCents,
+			worstCase(p, m.lim.RevertGas), m.lim.MaxLossDayCents)
 	}
 	return ""
+}
+
+// worstCase is what a plan loses if it lands and reverts (a lost race): its gas + tip priced at revertGas
+// instead of the whole GasUnits (both fees are per gas USED), rounded up. Unknown units or revertGas = 0 or
+// above GasUnits -> the whole GasCostCents. ASSUMED: the L1 data fee scales too (on Base it is ~1 % of it).
+func worstCase(p Plan, revertGas uint64) int64 {
+	if revertGas == 0 || p.GasUnits == 0 || revertGas >= p.GasUnits || p.GasCostCents <= 0 {
+		return p.GasCostCents
+	}
+	num := uint64(p.GasCostCents) * revertGas
+	return int64((num + p.GasUnits - 1) / p.GasUnits)
 }
 
 // budgetGas is what a plan takes from the daily gas budget before it is sent. A waiting (validity) plan's tip

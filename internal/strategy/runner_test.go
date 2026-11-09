@@ -319,3 +319,62 @@ func TestW6SafeBudgetRules(t *testing.T) {
 		t.Fatal("rule 3: 300¢ lost + 330¢ worst case > 500¢")
 	}
 }
+
+// 2026-11-09 revert_gas: a LOST race reverts early (Morpho: the position is already liquidated), so it burns
+// ~revert_gas, not the plan's whole gas. Numbers by hand, W6 limits (loss $10/day):
+//
+//	plan: 600,000 gas, gas + tip 2,200¢ (15.5 gwei floor ~ $22)        old rule: 2,200¢ > 1,000¢ -> refused
+//	revert_gas 200,000: worst = ceil(2,200 x 200,000 / 600,000) = 734¢ (733.33 rounded UP) -> passes
+//	after a $3 losing day: 300 + 734 = 1,034¢ > 1,000¢ -> refused again (the cap still holds)
+//	revert_gas above the plan's gas, or unknown units -> the whole 2,200¢ (never less safe than before)
+func TestWorstCaseRevertGas(t *testing.T) {
+	p := Plan{NetCents: 5_000, SizeCents: 100_000, GasCostCents: 2_200, TipCents: 2_150, GasUnits: 600_000, Waiting: true}
+	for _, c := range []struct {
+		revert uint64
+		units  uint64
+		want   int64
+	}{{0, 600_000, 2_200}, {200_000, 600_000, 734}, {600_000, 600_000, 2_200}, {900_000, 600_000, 2_200},
+		{200_000, 0, 2_200}, {300_000, 600_000, 1_100}} {
+		q := p
+		q.GasUnits = c.units
+		if got := worstCase(q, c.revert); got != c.want {
+			t.Errorf("worstCase(revert %d, units %d) = %d, want %d", c.revert, c.units, got, c.want)
+		}
+	}
+	lim := Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 4_000, MaxLossDayCents: 1_000,
+		MaxRevertsInRow: 2, ValidityOnly: true}
+	r := NewRunner(nil, nil, nil)
+	m := &module{lim: lim}
+	if why := r.check(m, p); why == "" {
+		t.Fatal("old rule: 2,200¢ worst case > 1,000¢ must be refused")
+	}
+	m.lim.RevertGas = 200_000
+	if why := r.check(m, p); why != "" {
+		t.Fatalf("revert_gas 200k: 734¢ fits under 1,000¢: %q", why)
+	}
+	m.st.NetDayCents = -300
+	if why := r.check(m, p); why == "" {
+		t.Fatal("300¢ lost + 734¢ > 1,000¢ must be refused")
+	}
+}
+
+func TestRevertGasValidate(t *testing.T) {
+	base := ModuleConfig{Enabled: true, MinNetUSD: 1, MaxSizeUSD: 2000, MaxGasDayUSD: 40, MaxLossDayUSD: 10}
+	for _, c := range []struct {
+		g  uint64
+		ok bool
+	}{{0, true}, {49_999, false}, {50_000, true}, {200_000, true}, {5_000_001, false}} {
+		cfg := base
+		cfg.RevertGas = c.g
+		if err := cfg.Validate("m1"); (err == nil) != c.ok {
+			t.Errorf("revert_gas %d: err %v, want ok=%v", c.g, err, c.ok)
+		}
+	}
+	if base.Limits().RevertGas != 0 {
+		t.Fatal("omitted = 0 = the whole gas")
+	}
+	base.RevertGas = 200_000
+	if base.Limits().RevertGas != 200_000 {
+		t.Fatal("Limits must carry revert_gas")
+	}
+}

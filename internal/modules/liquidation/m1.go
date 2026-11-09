@@ -548,6 +548,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	}
 	sz := &sizes[best]
 	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents, TipCents: gasCents - cents(gasUSD), Waiting: c.watch != nil,
+		GasUnits:  m.gas.Used(len(c.hits)),
 		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
 		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
 			sizeBps: sz.bps, tipWei: tip}}, nil
