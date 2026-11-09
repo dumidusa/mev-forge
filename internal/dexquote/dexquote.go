@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/dumidu/mev-sim/internal/multicall"
 	"github.com/holiman/uint256"
@@ -205,6 +206,38 @@ type Quoter struct {
 	Local     LocalQuoter // X5: answered locally first when set (nil = every quote via eth_call)
 
 	routes map[[2]Addr][]Route
+
+	learned atomic.Int64 // largest batch that worked after an "out of gas" refusal (0 = none yet)
+}
+
+// outOfGas: the provider's eth_call gas cap refused the whole multicall (2026-11-09 Oracle dry run, dRPC free:
+// "rpc error -32003: out of gas" on 364 of 419 simulate skips with 40 quotes per call). Not a revert of one quote:
+// those come back per call (allowFailure).
+func outOfGas(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "out of gas") || strings.Contains(m, "gas required exceeds") || strings.Contains(m, "-32003")
+}
+
+// doSplit runs one multicall; if the provider refuses it for gas, it splits it in halves (at most log2(n)
+// levels, each half retried once per level) and remembers the size that worked for the next calls.
+func (x *Quoter) doSplit(ctx context.Context, calls []multicall.Call, block any) ([]multicall.Result, error) {
+	res, err := multicall.Do(ctx, x.RPC, x.Multicall, calls, block)
+	if err == nil || len(calls) < 2 || !outOfGas(err) {
+		return res, err
+	}
+	half := len(calls) / 2
+	if l := x.learned.Load(); l == 0 || int64(half) < l {
+		x.learned.Store(int64(half))
+	}
+	a, err := x.doSplit(ctx, calls[:half], block)
+	if err != nil {
+		return nil, err
+	}
+	b, err := x.doSplit(ctx, calls[half:], block)
+	if err != nil {
+		return nil, err
+	}
+	return append(a, b...), nil
 }
 
 type q struct {
@@ -232,12 +265,15 @@ func (x *Quoter) run(ctx context.Context, qs []q, blockHash string, local bool) 
 		chunk = 40
 	}
 	for at := 0; at < len(idx); at += chunk {
+		if l := int(x.learned.Load()); l > 0 && l < chunk {
+			chunk = l // a provider refused bigger batches ("out of gas"): use what worked, also mid-run
+		}
 		end := min(at+chunk, len(idx))
 		calls := make([]multicall.Call, 0, end-at)
 		for _, i := range idx[at:end] {
 			calls = append(calls, multicall.Call{Target: qs[i].r.Venue.Quoter, Data: qs[i].r.Calldata(qs[i].amt)})
 		}
-		res, err := multicall.Do(ctx, x.RPC, x.Multicall, calls, map[string]any{"blockHash": blockHash})
+		res, err := x.doSplit(ctx, calls, map[string]any{"blockHash": blockHash})
 		if err != nil {
 			return nil, err
 		}
