@@ -34,3 +34,20 @@ system, not a trade.
 
 Rule that follows: a share of every month's profit goes to a **capital pot** for phase 2 (amount: decided when
 there is profit; never borrowed money).
+
+## Growth ladder: every step is paid by profit (Dumidu 2026-11-09: "the only way to grow is from its profit")
+
+Start: ~$50 of ETH (gas + tips only; the liquidation size is a flash loan). Unlock the next rung only when the
+bot's own NET profit (pnl ledger) has paid for it. Never borrowed or outside money.
+
+| Rung | Unlocked at total NET profit (ASSUMED) | What it buys | Why first |
+|---|---|---|---|
+| 0 | $0 | W6: Base, validity-only, 1 lane, size cap $2k, gas $40/day, loss $10/day | prove we can win |
+| 1 | first clean wins | size cap $2k -> $10k (flash loan, no capital) | 3-5x NET per win, $0 cost |
+| 2 | ~$100 | 2nd lane + keep LANE1 topped up from profit | more parallel races |
+| 3 | ~$300 | paid RPC tier if free limits bite (dRPC Dec 1) / keep the server | uptime = income |
+| 4 | ~$500 | HyperEVM chain #2 (same adapters, 0 % SVR) | 2nd income source (RULE 2a) |
+| 5 | ~$1-2k | M3 arb backruns on Base | 2nd strategy (RULE 2b) |
+| 6 | ~$5k+ / month steady | capital pot: intents filler, CEX-DEX, market making | the durable jobs (see above) |
+
+Personal stop rule: total spent - total earned > $25 -> pause the bot and review before anything else.
