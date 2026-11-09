@@ -26,6 +26,7 @@
 #   make research-newmarkets  idea A: do NEW Morpho markets get liquidated early, with fewer bots? (NM_DAYS=60, no keys)
 #   make research-unmeasured  every scored idea nobody measured yet: M4 rate arb (F1+F2) · I1 intents · M5 CEX-DEX (R10)
 #                          · R14 redemptions · I11 OEV bids · I9/I10 door scan on Ethereum + Arbitrum (ENVIO + ALCHEMY, ~2-4 h)
+#   PUBLIC=1 make research-winners   who won the dry run's races: priority, gas, batching (server: races.csv is there)
 #   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
@@ -81,7 +82,8 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "doors" ] && KEYS=""     # public receipts + DefiLlama, no keys
 [ "$MODE" = "newmarkets" ] && KEYS=""   # public getLogs (one address) + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
-[ "$MODE" = "arbtokens" ] && KEYS=""   # DefiLlama + GeckoTerminal on files already on disk, no keys
+[ "$MODE" = "arbtokens" ] && KEYS=""
+[ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
@@ -245,6 +247,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "winners" ]; then
+  # 2026-11-09: who won the races of the newest detect dry run, their priority + gas (run on the server: races.csv is there)
+  run "race winners: who won our in-time races, priority, gas per liquidation, batching" "$PY" tools/race_winners.py
+  say ""
+  say "Report:  results/54-race-winners/report.txt · winners.csv"
   ok=0
 fi
 
