@@ -82,10 +82,10 @@ cd ~/mev-forge && git pull && docker compose build
 read -s -p "bot key password: " BOT_KEY_PW; export BOT_KEY_PW; echo
 docker run -d --name w6-live --env-file .env -e BOT_KEY_PW -u $(id -u):$(id -g) \
   -v $PWD/results:/app/results -v $PWD/data:/app/data -v $HOME/mev-keys:/keys:ro liqbot:latest \
-  detect -modules m1 -modules-config config/base_modules_w6.json -local-dex \
+  detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
   -live -confirm-live base -bot-key /keys/<bot file> -bot-address <BOT address> \
   -validity-live -lane-keys /keys/<lane1 file> \
-  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 20 -duration 168h \
+  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 10 -duration 168h \
   -out-dir results/10-detect-live/w6
 unset BOT_KEY_PW
 docker logs -f w6-live     # Ctrl-C stops only the log view
@@ -98,11 +98,13 @@ Without Docker (Mac / a server with Go):
 git pull && go build -o bin/liqbot ./cmd/liqbot
 export RPC2_URL=https://mainnet.base.org
 read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
-./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json -local-dex \
+./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
   -live -confirm-live base -bot-key ~/mev-keys/<bot file> -bot-address <BOT address> \
   -validity-live -lane-keys ~/mev-keys/<lane1 file> \
-  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20
+  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 10
 ```
+**Same flags as the W5.7 dry run (w57-oracle, 2026-11-09)**: no `-local-dex` (untested after the fixes),
+`-m1-wait-max 10` (20 timed out 88 %), `-m1-wait-batch`. Live = exactly what was tested.
 The last line = the free-RPC setup the Oracle dry run proved (2026-11-08: 0 pauses in 7 h): dRPC free main +
 Chainstack free as `RANGE_RPC_URL` in `.env` (CLAUDE.md LESSONS). Same flags as the dry run, so live = what was tested.
 
