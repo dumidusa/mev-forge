@@ -98,6 +98,11 @@ CLAUDE.md
 │        auctions: bid p50 86 % of GROSS → keep 14 % before DEX + gas (R20 said 7 %), no other OEV kind found ·
 │        doors (1 h ETH, 18 min ARB): mostly own-fund moves; 2 ⭐ to check by hand (ETH 0x52aa8994…, ARB 0x00fc00ed…)
 │        · M4 + M5: HyperSync free too slow / too big (M4 ~11 h per chain) → parked
+│     WAVE NIGHT 2026-11-09 ✅ (Oracle dry run + results/54 race_winners, 600 of 1,501 Morpho races, OBSERVED): 37 winners,
+│        top 0x583dcf… 48 % at a FLAT 15.00 gwei with 8 EOAs (lanes) and BATCHES of ~27 liqs/tx (107k gas/liq);
+│        #2 0x0268… 13 % at 3.7–60 gwei, batch ~40 · gas/liq p50 165k p90 497k (batching) · our 15.5 gwei floor beats
+│        the winner's priority in 92 % · our in-time races NET p50 $49 · LESSON: winners batch → their tip per liq
+│        ≈ $4 vs ours single ≈ $22 at 600k ASSUMED gas → X6 -m1-wait-batch matters before small races pay
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
