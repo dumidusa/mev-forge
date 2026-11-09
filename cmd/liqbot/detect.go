@@ -1472,8 +1472,11 @@ func (d *detector) applyBlocks(ctx context.Context, bs []chain.Header, live bool
 }
 
 func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) error {
-	if d.book != nil {
-		d.book.PrefetchFees(b) // X5: Slipstream fees of this block, read while its logs are fetched
+	// X5: Slipstream fees, read while the block's logs are fetched - for the NEWEST block of a batch only
+	// (osy.SkipPoll is set for the others). 2026-11-09: one call for EVERY block = 5 calls/s on 200 ms Base blocks
+	// against -rps 3: the bulk queue only grew and 70 of 86 decisions hit the 20 s timeout (OBSERVED)
+	if d.book != nil && !d.osy.SkipPoll {
+		d.book.PrefetchFees(b)
 	}
 	all, err := d.allLogs(ctx, b.Hash)
 	if err != nil {
