@@ -1,0 +1,19 @@
+{
+  "m1": {
+    "enabled": true,
+    "live": false,
+    "min_net_usd": 1,
+    "max_size_usd": 2000,
+    "max_gas_day_usd": 40,
+    "max_loss_day_usd": 10,
+    "max_reverts_in_row": 2,
+    "cooldown_after_revert_sec": 600,
+    "slip_bps": 50,
+    "gas_per_extra_liq": 150000,
+    "bid_share_bps": 300,
+    "bid_floor_gwei": 15.5,
+    "bid_waiting_share_bps": 1000,
+    "bid_cap_gwei": 20,
+    "validity_only": true
+  }
+}

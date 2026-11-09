@@ -92,7 +92,10 @@ func cmdDetect(args []string) int {
 	localDex := fs.Bool("local-dex", false, "X5: price DEX sales from a local Uniswap V3 / Slipstream pool book kept exact from the block's logs (wei-exact vs QuoterV2, results/43-local-dex); the quoter contracts only answer what the book cannot")
 	waitBatch := fs.Bool("m1-wait-batch", false, "X6: waiting positions of one market on the same feed round share ONE parked tx (minProfit = the first borrower alone)")
 	laneModel := fs.String("m1-lane-model", "closeness", "X4: rank waiting plans for the lanes by 'closeness' (NET x closeness, ASSUMED weights) or 'first-passage' (NET x P(reach the trigger in 20 s) from the feed's volatility)")
-	m1WaitEvery := fs.Uint64("m1-wait-every", 150, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; ASSUMED ~5 min)")
+	// 2026-11-09: 150 was ~5 min at 2 s blocks but only 30 s at Base's 200 ms blocks: the wave night re-planned the
+	// same 338 positions 117,869 times, filling the per-poll cap while 1,333 of 1,501 races had no plan (OBSERVED)
+	m1WaitEvery := fs.Uint64("m1-wait-every", 1500, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; 1500 = 5 min of 200 ms Base blocks)")
+	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
@@ -671,7 +674,7 @@ func cmdDetect(args []string) int {
 		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
 	}
 	if mod != nil && *m1Wait {
-		d.wait = newWaitState(*m1Near, 10, *m1WaitEvery) // 10 plans per block (ASSUMED: each costs ~3 RPC calls)
+		d.wait = newWaitState(*m1Near, *m1WaitMax, *m1WaitEvery) // per scan (ASSUMED: each plan costs ~3 RPC calls)
 		aggs := eventAggs(osy.Markets)
 		go d.wait.findSlots(ctx, rpc, aggs)
 		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",
