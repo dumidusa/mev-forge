@@ -70,6 +70,30 @@ Make a Discord channel → Integrations → Webhook → copy the URL. On the ser
 
 ## 7. Go live (server)
 
+⚠️ **One password for all keys:** the BOT key and every lane key are unlocked with the SAME env variable
+(`BOT_KEY_PW`, cmd/liqbot/live.go). If LANE1's keystore has another password, re-encrypt it with the BOT one
+before day 1 (Mac: `cast wallet import` the same key again with the BOT password), or W6 refuses to start.
+
+**Docker (Oracle):** keys mounted read-only from `~/mev-keys` (outside the repo), the password passed by name
+(`-e BOT_KEY_PW` copies it from your shell: it is never typed into the command line or shown by `docker ps`):
+
+```bash
+cd ~/mev-forge && git pull && docker compose build
+read -s -p "bot key password: " BOT_KEY_PW; export BOT_KEY_PW; echo
+docker run -d --name w6-live --env-file .env -e BOT_KEY_PW -u $(id -u):$(id -g) \
+  -v $PWD/results:/app/results -v $PWD/data:/app/data -v $HOME/mev-keys:/keys:ro liqbot:latest \
+  detect -modules m1 -modules-config config/base_modules_w6.json -local-dex \
+  -live -confirm-live base -bot-key /keys/<bot file> -bot-address <BOT address> \
+  -validity-live -lane-keys /keys/<lane1 file> \
+  -flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 20 -duration 168h \
+  -out-dir results/10-detect-live/w6
+unset BOT_KEY_PW
+docker logs -f w6-live     # Ctrl-C stops only the log view
+```
+No `--restart`: a live bot that crashed is looked at before it runs again. Stop: `docker stop -t 60 w6-live`.
+
+Without Docker (Mac / a server with Go):
+
 ```bash
 git pull && go build -o bin/liqbot ./cmd/liqbot
 export RPC2_URL=https://mainnet.base.org
