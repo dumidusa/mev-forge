@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# A1_SHAPE=VM.Standard.E2.1.Micro A1_SLEEP=120 ./tools/oci_a1_retry.sh  -> the AMD Micro instead (backup, ORACLE_MICRO.md)
 # Oracle Always Free A1 (ARM) is "Out of host capacity" in Ashburn most of the time (2026-11-07, every try).
 # This asks Oracle for ONE A1.Flex instance (1 OCPU / 6 GB = inside the Always Free limits) about once a minute,
 # rotating the availability domains, until one is created. Then it stops (and pings Discord if ALERT_WEBHOOK is set).
@@ -13,7 +14,9 @@
 # log in with), so the new instance opens with the key you already have.
 set -u
 
-NAME="${A1_NAME:-w6-a1}"
+SHAPE="${A1_SHAPE:-VM.Standard.A1.Flex}"   # or VM.Standard.E2.1.Micro (AMD, 1 OCPU / 1 GB, Always Free x2; docs/ORACLE_MICRO.md)
+case "$SHAPE" in *Micro*) DEF_NAME=w6-micro ;; *) DEF_NAME=w6-a1 ;; esac
+NAME="${A1_NAME:-$DEF_NAME}"
 OCPUS="${A1_OCPUS:-1}"
 MEM_GB="${A1_MEM_GB:-6}"
 SUBNET_NAME="${A1_SUBNET_NAME:-public subnet-w6-vcn}"
@@ -65,13 +68,13 @@ C="${A1_COMPARTMENT:-$(sed -n 's/^tenancy *= *//p' ~/.oci/config | head -1)}"
 ADS="$($OCI iam availability-domain list -c "$C" --query 'data[].name' --raw-output 2>&1)" || { echo "AD list failed: $ADS"; exit 1; }
 ADS="$(echo "$ADS" | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))')"
 IMG="${A1_IMAGE:-$($OCI compute image list -c "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" \
-  --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output 2>&1)}"
+  --shape "$SHAPE" --sort-by TIMECREATED --sort-order DESC --query 'data[0].id' --raw-output 2>&1)}"
 SUB="${A1_SUBNET:-$($OCI network subnet list -c "$C" --query "data[?\"display-name\"=='$SUBNET_NAME'].id | [0]" --raw-output 2>&1)}"
 
 if [ "${1:-}" = "--discover" ]; then
   echo "compartment (tenancy): $C"
   echo "availability domains:"; echo "$ADS" | sed 's/^/  /'
-  echo "image (Ubuntu 24.04 for A1): $IMG"
+  echo "image (Ubuntu 24.04 for $SHAPE): $IMG"
   echo "subnet '$SUBNET_NAME': $SUB"
   echo "ssh keys file: $SSH_KEYS ($(wc -l < "$SSH_KEYS" 2>/dev/null || echo missing) key line(s))"
   exit 0
@@ -98,7 +101,9 @@ live() {  # number of instances named $NAME that are provisioning / running
     --raw-output 2>/dev/null || echo "?"
 }
 
-log "asking for $NAME: VM.Standard.A1.Flex $OCPUS OCPU / $MEM_GB GB, every ${SLEEP}s, ADs: $(echo $ADS) · Discord ping: $([ -n "${ALERT_WEBHOOK:-}" ] && echo on || echo OFF)"
+SHAPE_ARGS=(--shape "$SHAPE")
+case "$SHAPE" in *Flex*) SHAPE_ARGS+=(--shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM_GB}") ;; esac
+log "asking for $NAME: $SHAPE $( [[ $SHAPE == *Flex* ]] && echo "$OCPUS OCPU / $MEM_GB GB" ), every ${SLEEP}s, ADs: $(echo $ADS) · Discord ping: $([ -n "${ALERT_WEBHOOK:-}" ] && echo on || echo OFF)"
 if [ "${1:-}" = "--test-ping" ]; then
   notify "A1 retry script: test ping (Discord works)"
   log "test ping sent"
@@ -120,7 +125,7 @@ while true; do
     fi
     # --no-retry: the CLI otherwise retries "Out of host capacity" (a 500) by itself for minutes per try
     out="$($OCI --no-retry compute instance launch -c "$C" --availability-domain "$AD" --display-name "$NAME" \
-      --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM_GB}" \
+      "${SHAPE_ARGS[@]}" \
       --image-id "$IMG" --subnet-id "$SUB" --assign-public-ip true --ssh-authorized-keys-file "$SSH_KEYS" 2>&1)"
     if [ $? -eq 0 ]; then
       log "✅ CREATED in $AD after $n tries. Console -> Compute -> Instances -> $NAME (public IP shows when RUNNING)"
