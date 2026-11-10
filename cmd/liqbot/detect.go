@@ -451,7 +451,8 @@ func cmdDetect(args []string) int {
 	}
 
 	var mod *modRunner
-	var livePx *livePrices // live only: prices for the receipt watcher
+	var m1Client *eth.Client // M1's own client (nil = no module): counted in the RPC usage report
+	var livePx *livePrices   // live only: prices for the receipt watcher
 	if *liveFlag && !strings.Contains(*modules, "m1") {
 		return fail("live", errors.New("-live needs -modules m1"))
 	}
@@ -470,8 +471,16 @@ func cmdDetect(args []string) int {
 		}
 		weth, _ := dexquote.ParseAddr(cfg.Addr("weth"))
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
-		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
-			perLiq: mc1.GasPerExtraLiq, perLiqTx: 96}
+		// M1 prices plans against a deadline: its own client = the bulk client's -rps budget (shared limiter, not one
+		// call more) but its own throttle pause and short waits like `hot`. E5 2026-11-10: a 429 on any bulk call
+		// (drift check, NET quote, receipt) paused the shared client 1-30 s and 345 quotes hit their deadline.
+		m1rpc := rpc.Sibling()
+		m1rpc.MaxRetries, m1rpc.MaxThrottleRetries = 2, 20
+		m1rpc.BaseThrottleWait, m1rpc.MaxThrottleWait = 100*time.Millisecond, time.Second
+		mo.rpcStats("m1", m1rpc)
+		m1Client = m1rpc
+		g := m1Gas{rpc: m1rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
+			perLiq: mc1.GasPerExtraLiq, perLiqTx: 96, l1: &l1FeeCache{}}
 		// NO g.observed here (AUDIT R-GAS 2026-11-10): the winners' per-liquidation gas (wave night p50 165k, they
 		// batch ~27 per tx) is THEIR cost, not ours. Pricing our plans with it made the tip ~4x cheaper than what our
 		// tx really pays (tip/gas x OUR gasUsed): a "win" could lose money, and the tx-gas / loss gates saw ~$5
@@ -494,7 +503,7 @@ func cmdDetect(args []string) int {
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, SlipBps: mc1.SlipBps, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
-			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
+			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
 			g, pools) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender
 		if *liveFlag {
@@ -1143,7 +1152,7 @@ loop:
 		fmt.Fprintf(w, "%-34s %d blocks from %d ranged eth_getLogs (%.1f blocks/call) · %d with none of our logs · %d waited for the next poll · %d splits (%d blocks per call now) · %d failed calls (%d retried at once) · %d old ranges / archive refusals sent to the main RPC · %d answers from a node behind (asked again for fewer blocks) · %d reorg checks failed (OBSERVED)\n",
 			"range following", rst.Blocks, rst.Calls, float64(rst.Blocks)/float64(max(rst.Calls, 1)), rst.Empty, rst.Deferred, rst.Split, rst.Chunk, rst.Fails, rst.Retried, rst.Fallback, rst.Lagging, rst.Reorgs)
 	}
-	printUsage(w, usageSince(usageBase, rpc, hot, rangeC, pollC), time.Since(followStart))
+	printUsage(w, usageSince(usageBase, rpc, hot, rangeC, pollC, m1Client), time.Since(followStart))
 	p95 := time.Duration(0)
 	if len(st.total) > 0 {
 		_, p95, _ = pct(st.total)

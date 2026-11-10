@@ -657,3 +657,14 @@ func (c *Client) LogsByBlockHash(ctx context.Context, hash string, addresses []s
 	sort.Slice(out, func(i, j int) bool { return out[i].LogIndex < out[j].LogIndex })
 	return out, nil
 }
+
+// Sibling returns a second client for the same endpoints that SHARES this client's rate limiter (the -rps
+// budget stays one: not a request more per second) but has its own throttle pause, retry settings and stats.
+// For work with a deadline next to bulk work: a 429 on a bulk call pauses every user of that client for up to
+// MaxThrottleWait (E5 2026-11-10: M1's quotes waited behind it until their deadline). Call it after SetRPS /
+// Fallback are set; the caller sets the sibling's own retry fields.
+func (c *Client) Sibling() *Client {
+	s := NewClient(c.URL)
+	s.HTTP, s.Fallback, s.limiter = c.HTTP, c.Fallback, c.limiter
+	return s
+}

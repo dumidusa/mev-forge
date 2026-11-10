@@ -119,6 +119,45 @@ type m1Gas struct {
 	txBytes   uint64
 	perLiqTx  uint64        // extra calldata bytes per batch borrower (3 ABI words)
 	observed  func() uint64 // winners' median gas (0 = none yet)
+	l1        *l1FeeCache   // nil = ask every time (old behaviour)
+}
+
+// l1FeeCache: the GasPriceOracle's answer per (block, tx size). E5 2026-11-10: every plan asked again, up to 10
+// identical calls for the waiting plans of one block inside one 20 s deadline at -rps 2 (54 plans lost on
+// "L1 fee: context deadline exceeded"). One block = one L1 fee: ask once.
+// When the RPC does not answer and a fee of the same size is known from the last l1StaleBlocks blocks, the call
+// gets `wait` and then that fee is used (ESTIMATED: the L1 fee is ~1 % of our gas cost on Base and moves with the
+// L1 base fee, once per 12 s). No recent fee -> the error, never a made-up number.
+type l1FeeCache struct {
+	wait time.Duration // how long a call may take when a recent fee exists (0 = 2 s)
+	mu   sync.Mutex
+	by   map[uint64]l1Fee // by tx size: the newest answer
+}
+
+type l1Fee struct {
+	hash  string
+	block uint64
+	fee   uint256.Int
+}
+
+const l1StaleBlocks = 150 // 30 s of 200 ms Base blocks (ASSUMED bound: 2-3 L1 blocks)
+
+func (c *l1FeeCache) get(size uint64) (l1Fee, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, ok := c.by[size]
+	return f, ok
+}
+
+func (c *l1FeeCache) put(size uint64, f l1Fee) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.by == nil {
+		c.by = map[uint64]l1Fee{}
+	}
+	if old, ok := c.by[size]; !ok || f.block >= old.block { // never replace a newer block's fee by an older one
+		c.by[size] = f
+	}
 }
 
 func (g m1Gas) Used(liqs int) uint64 {
@@ -138,16 +177,45 @@ func (g m1Gas) CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint25
 	if g.gasOracle == "" {
 		return wei, nil
 	}
-	size := uint256.NewInt(g.txBytes + g.perLiqTx*extra).Bytes32()
+	nBytes := g.txBytes + g.perLiqTx*extra
+	var last l1Fee
+	recent := false
+	if g.l1 != nil {
+		var ok bool
+		if last, ok = g.l1.get(nBytes); ok {
+			if last.hash == blk.Hash {
+				return wei.Add(wei, &last.fee), nil
+			}
+			recent = blk.Number >= last.block && blk.Number-last.block <= l1StaleBlocks
+		}
+	}
+	callCtx := ctx
+	if recent { // a fallback exists: this call must not eat the plan's deadline
+		wait := g.l1.wait
+		if wait <= 0 {
+			wait = 2 * time.Second
+		}
+		var cancel context.CancelFunc
+		callCtx, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	size := uint256.NewInt(nBytes).Bytes32()
 	data := append(append([]byte{}, selL1FeeUpperBound...), size[:]...)
-	res, err := multicall.Do(ctx, g.rpc, g.mc, []multicall.Call{{Target: g.gasOracle, Data: data}}, map[string]any{"blockHash": blk.Hash})
+	res, err := multicall.Do(callCtx, g.rpc, g.mc, []multicall.Call{{Target: g.gasOracle, Data: data}}, map[string]any{"blockHash": blk.Hash})
 	if err != nil {
+		if recent && ctx.Err() == nil {
+			return wei.Add(wei, &last.fee), nil
+		}
 		return nil, fmt.Errorf("L1 fee: %w", err)
 	}
 	if !res[0].OK || len(res[0].Data) < 32 {
 		return nil, fmt.Errorf("L1 fee: GasPriceOracle call failed")
 	}
-	return wei.Add(wei, new(uint256.Int).SetBytes32(res[0].Data[:32])), nil
+	fee := new(uint256.Int).SetBytes32(res[0].Data[:32])
+	if g.l1 != nil {
+		g.l1.put(nBytes, l1Fee{hash: blk.Hash, block: blk.Number, fee: *fee})
+	}
+	return wei.Add(wei, fee), nil
 }
 
 // modRunner feeds events to the Runner in its own goroutine (never blocks the scanner).

@@ -571,7 +571,7 @@ func cmdBacktest(args []string) int {
 	usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
 	nw := &netWorker{out: out, ch: make(chan netJob), stopped: make(chan struct{})} // not started: only holds the winners' median gas (as live)
 	g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
-		perLiq: mc1.GasPerExtraLiq, perLiqTx: 96} // no observed: M1 prices OUR gas (AUDIT R-GAS)
+		perLiq: mc1.GasPerExtraLiq, perLiqTx: 96, l1: &l1FeeCache{}} // no observed: M1 prices OUR gas (AUDIT R-GAS)
 	var liquidator morpho.Addr
 	if a := cfg.Addr("liquidator"); a != "" {
 		liquidator = mustAddr(a)
