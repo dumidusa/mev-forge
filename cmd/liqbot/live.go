@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -238,6 +239,11 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 		}
 		w.Add(normal.TakePending()...)
 		if vs != nil {
+			var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
+			for _, p := range vs.Waiting() {
+				parked = append(parked, sender.Pending{Hash: p.Hash, Nonce: p.Nonce, Module: p.Plan.Opp.Module, SentAt: p.SentAt, Plan: p.Plan})
+			}
+			w.SetParked(parked)
 			if h, err := head(ctx); err == nil {
 				rs, err := vs.Settle(ctx, h.Number)
 				if err != nil {
@@ -410,6 +416,13 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	}
 	start := func(record func(string, strategy.Outcome) error, allow func(string, strategy.Plan) string) {
 		w.Record = record
+		w.Path = filepath.Join("data", "pending_"+s.cfg.Chain+".json")
+		w.Dropped = func(sender.Pending) { normal.Nonces.Resync() } // A9-2: a dropped tx must not leave a nonce gap
+		if k, err := w.Restore(); err != nil {
+			s.logf("pending journal NOT restored (txs of the last run are not booked): %v", err)
+		} else if k > 0 {
+			s.print(fmt.Sprintf("live      %d tx(s) of the last run wait for a receipt: booked on the next ticks", k))
+		}
 		if vs != nil {
 			vs.Allow = allow // A4-1: re-parks ask the Runner (kill switch, day limits, cooldown)
 		}
