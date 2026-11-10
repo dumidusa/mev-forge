@@ -385,6 +385,9 @@ func (m *M1) firstOnly(ctx context.Context, c *cand, l *morpho.Liq, route dexquo
 		return zero, false
 	}
 	outs, err := rq.SellOn(ctx, route, []*uint256.Int{&l.SeizedAssets}, c.block.Hash)
+	if err == nil && len(outs) == 1 && c.watch != nil {
+		outs[0] = atTrigger(outs[0], c.watch.ChainGap)
+	}
 	if err != nil || len(outs) != 1 || outs[0] == nil || !outs[0].Gt(&l.RepaidAssets) {
 		return zero, false
 	}
@@ -398,6 +401,23 @@ func (m *M1) firstOnly(ctx context.Context, c *cand, l *morpho.Liq, route dexquo
 		return zero, false
 	}
 	return *minP, true
+}
+
+// atTrigger (AUDIT A4-2): what a sale quoted NOW brings when the waiting tx fires. The tx fires only after the
+// oracle price fell by `gap` (Watch.ChainGap), and the DEX price falls with it, so the quote is cut by the
+// same share (bps rounded up; ASSUMED: the DEX follows the oracle 1:1 - a DEX that already fell is cut twice,
+// which only lowers NET and minProfit, never causes a revert). Without the cut every plan with a gap above
+// SlipBps reverted LowProfit when it fired (whole gas paid). gap <= 0: unchanged. A new value: the quote stays.
+func atTrigger(out *uint256.Int, gap float64) *uint256.Int {
+	if out == nil || !(gap > 0) {
+		return out
+	}
+	bps := uint64(10_000)
+	if gap < 1 {
+		bps = uint64(math.Ceil(gap * 1e4))
+	}
+	v := new(uint256.Int).Mul(out, uint256.NewInt(10_000-bps))
+	return v.Div(v, uint256.NewInt(10_000))
 }
 
 // alone: the same opportunity with only its first borrower (the batch fallback).
@@ -481,6 +501,11 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	sales, err := m.quote.Sell(ctx, mk.Params.CollateralToken, mk.Params.LoanToken, amounts, c.block.Hash)
 	if err != nil {
 		return strategy.Plan{}, fmt.Errorf("quote: %w", err)
+	}
+	if c.watch != nil { // AUDIT A4-2: the sale happens AFTER the price fell to the trigger
+		for i := range sales {
+			sales[i].Out = atTrigger(sales[i].Out, c.watch.ChainGap)
+		}
 	}
 	gasWei, err := m.gas.CostWei(ctx, c.block, len(c.hits))
 	if err != nil {

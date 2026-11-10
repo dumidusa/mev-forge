@@ -246,6 +246,29 @@ func (r *Runner) check(m *module, p Plan) string {
 	return ""
 }
 
+// MayResend (AUDIT A4-1): may a plan that already passed Handle go out AGAIN now? The validity sender re-parks
+// expired and queued plans by itself (same calldata, no new Handle), so without this a module killed by the
+// loss limit kept parking until each plan's contract deadline. "" = yes, else the reason: the module's state
+// and limits as they are NOW (off / dry-run, killed, day gas and loss limits, size, cooldown of its positions).
+func (r *Runner) MayResend(name string, p Plan) string {
+	r.mu.Lock()
+	m, ok := r.mods[name]
+	if !ok {
+		r.mu.Unlock()
+		return ErrUnknownModule.Error()
+	}
+	m.roll(day(r.now()))
+	on := m.lim.Enabled && m.lim.Live
+	r.mu.Unlock()
+	if !on {
+		return "module is off or dry-run"
+	}
+	if why := r.check(m, p); why != "" {
+		return why
+	}
+	return r.cooling(name, p.Opp)
+}
+
 // worstCase is what a plan loses if it lands and reverts (a lost race): its gas + tip priced at revertGas
 // instead of the whole GasUnits (both fees are per gas USED), rounded up. Unknown units or revertGas = 0 or
 // above GasUnits -> the whole GasCostCents. ASSUMED: the L1 data fee scales too (on Base it is ~1 % of it).
@@ -389,29 +412,6 @@ func (r *Runner) Record(name string, o Outcome) error {
 	}
 	r.persist(name)
 	return nil
-}
-
-// Allowed (AUDIT A3-1) is check + cooldown for a plan that is sent again LATER, outside Handle: the validity
-// sender re-parks expired plans and parks queued ones for minutes after the Runner said yes. "" = still ok.
-// A killed / switched-off module, a used-up day budget or a cooling position refuses it.
-func (r *Runner) Allowed(name string, p Plan) string {
-	r.mu.Lock()
-	m, ok := r.mods[name]
-	if ok {
-		m.roll(day(r.now()))
-	}
-	on := ok && m.lim.Enabled && m.lim.Live
-	r.mu.Unlock()
-	switch {
-	case !ok:
-		return "unknown strategy module " + name
-	case !on:
-		return "module is off or not live"
-	}
-	if why := r.check(m, p); why != "" {
-		return why
-	}
-	return r.cooling(name, p.Opp)
 }
 
 func (r *Runner) persist(name string) {

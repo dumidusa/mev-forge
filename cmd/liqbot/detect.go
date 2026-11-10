@@ -472,10 +472,10 @@ func cmdDetect(args []string) int {
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
 		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
 			perLiq: mc1.GasPerExtraLiq, perLiqTx: 96}
-		// NO g.observed here (AUDIT 2026-11-10): the winners' per-liquidation gas (wave night p50 165k, they batch
-		// ~27 per tx) is THEIR cost, not ours. Pricing our plans with it made the tip ~4x cheaper than what our tx
-		// really pays (tip/gas x OUR gasUsed): a "win" could lose money, and the tx-gas / loss gates saw ~$5 instead
-		// of ~$28. The NET worker's shadow report may still use it; M1 prices OUR gas
+		// NO g.observed here (AUDIT R-GAS 2026-11-10): the winners' per-liquidation gas (wave night p50 165k, they
+		// batch ~27 per tx) is THEIR cost, not ours. Pricing our plans with it made the tip ~4x cheaper than what our
+		// tx really pays (tip/gas x OUR gasUsed): a "win" could lose money, and the tx-gas / loss gates saw ~$5
+		// instead of ~$25. The NET worker's shadow report may still use it; M1 prices OUR gas
 		var liquidator morpho.Addr
 		if a := cfg.Addr("liquidator"); a != "" {
 			liquidator = mustAddr(a)
@@ -499,13 +499,14 @@ func cmdDetect(args []string) int {
 		var snd strategy.Sender
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
-				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, txGas: m1.GasLimit(1), logf: logf,
+				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, logf: logf,
+				laneGas: m1.GasLimit(1), gasFirst: m1.GasLimit(1) * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: max(normalBid.CapWei, waitBid.CapWei),
 				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
 			if err != nil {
 				return fail("live", err)
 			}
 			snd, livePx = lp.router, lp.prices
-			*botAddr = lp.botAddr // LOW_GAS watches the live bot wallet
+			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
 		if err := r.Add(m1, mc1.Limits()); err != nil {
@@ -513,7 +514,7 @@ func cmdDetect(args []string) int {
 		}
 		m1.SetCooling(func(g string) bool { _, c := r.Cooling(liquidation.Name, g); return c }) // O5, before the first event
 		if s, ok := snd.(startOnFirstUse); ok {
-			s.start(r.Record, r.Allowed) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
+			s.start(r.Record, r.MayResend) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
 		}
 		r.StatePath = filepath.Join("data", "modules_state_"+cfg.Chain+".json") // a kill survives a restart (W5.3)
 		if err := r.LoadState(r.StatePath); err != nil {

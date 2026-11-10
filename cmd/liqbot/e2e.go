@@ -207,13 +207,24 @@ func cmdValidityE2E(args []string) int {
 			return 1
 		}
 	}
+	// AUDIT A4-5: bounds and waits in SECONDS of blocks. Base makes a block every 200 ms: the old fixed counts
+	// (29 / 5 / 3 / 7 blocks, sized for 2 s blocks) gave the trigger 5.8 s and expired the "never" tx in 1 s,
+	// often before the sequencer had it ("bound already passed").
+	ms := uint64(2000)
+	if hN, err := head(); err == nil && hN.Number > 600 {
+		if hO, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", fmt.Sprintf("0x%x", hN.Number-500)); err == nil && blockMs(hN, hO) > 0 {
+			ms = blockMs(hN, hO)
+		}
+	}
+	blocks := func(sec uint64) uint64 { return max(sec*1000/ms, 1) }
+	fmt.Fprintf(w, "info  block time %d ms (OBSERVED, 500 blocks)\n", ms)
 	slot0 := uint256.NewInt(0)
 	park := func(want uint64, expiry uint64, key string) (*validity.Sender, [32]byte, chain.Header, error) {
 		vs, err := validity.NewSender(seq, rpc, []*signer.Signer{a})
 		if err != nil {
 			return nil, [32]byte{}, chain.Header{}, err
 		}
-		vs.ExpiryBlocks = expiry
+		vs.ExpiryBlocks, vs.BlockMs = expiry, ms
 		h, err := head()
 		if err != nil {
 			return nil, [32]byte{}, h, err
@@ -230,14 +241,14 @@ func cmdValidityE2E(args []string) int {
 
 	// 1-2. park, then nothing may happen while the flag is 0
 	nA := nonceOf(a)
-	const promoteExpiry = 29 // the longest bound Base allows (60 s): room for a slow trigger
+	promoteExpiry := blocks(58) // the longest bound Base allows (60 s): room for a slow trigger
 	vs, hashA, h1, err := park(1, promoteExpiry, "e2e-promote")
 	check(err == nil, "1 sequencer accepts the validity tx", fmt.Sprintf("block %d, tx 0x%x… %v", h1.Number, hashA[:6], errOr(err)))
 	if err != nil {
 		return finishE2E(w, &rep, *outDir, stamp, pass, fail)
 	}
-	waitBlocks(3)
-	check(nonceOf(a) == nA, "2 parked: not included while flag = 0", fmt.Sprintf("A nonce still %d after 3 blocks (no gas paid)", nA))
+	waitBlocks(blocks(6))
+	check(nonceOf(a) == nA, "2 parked: not included while flag = 0", fmt.Sprintf("A nonce still %d after 6 s (no gas paid)", nA))
 
 	// 3-4. trigger, then A must land right after
 	sentB := time.Now()
@@ -275,11 +286,12 @@ func cmdValidityE2E(args []string) int {
 
 	// 5. a tx whose predicate never comes true expires unused; its nonce is reused
 	nA = nonceOf(a)
-	vs2, hashX, h5, err := park(2, 5, "e2e-expire")
+	expire := blocks(10)
+	vs2, hashX, h5, err := park(2, expire, "e2e-expire")
 	check(err == nil, "5a never-true validity tx accepted", fmt.Sprintf("block %d, tx 0x%x… %v", h5.Number, hashX[:6], errOr(err)))
 	if err == nil {
-		waitBlocks(7)
-		res, err := vs2.Settle(ctx, h5.Number+6)
+		waitBlocks(expire + blocks(4))
+		res, err := vs2.Settle(ctx, h5.Number+expire+1)
 		ok := err == nil && len(res) == 1 && !res[0].Included && nonceOf(a) == nA
 		check(ok, "5b expired unused, nonce free again", fmt.Sprintf("A nonce %d (unchanged), settle %+v %v", nonceOf(a), len(res), errOr(err)))
 	}

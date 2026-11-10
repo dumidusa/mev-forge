@@ -1,7 +1,7 @@
 {
   "chain": "base",
   "chain_id": 8453,
-  "block_time_ms": 2000,
+  "block_time_ms": 200,
   "max_head_lag_s": 10,
   "rpc": {
     "alchemy_network": "base-mainnet",

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -27,6 +28,9 @@ type fake struct {
 	sent   []*types.Transaction
 	preds  [][]Predicate
 	fail   bool              // chain reads fail
+	stale  map[string]uint64 // a lagging node: what "latest" still answers for an address (A4-3)
+	tags   []string          // block tags of the nonce reads
+	hang   bool              // the sequencer takes the tx but the answer never arrives (A4-6)
 	store  map[string]string // eth_getStorageAt: slot -> 32-byte hex value
 }
 
@@ -47,13 +51,16 @@ func (f *fake) Call(_ context.Context, method string, params []any, out any) err
 		if f.fail {
 			return errors.New("429")
 		}
-		if params[1] != "latest" {
-			return fmt.Errorf("want latest, got %v", params[1])
+		tag, _ := params[1].(string)
+		f.tags = append(f.tags, tag)
+		n := f.nonces[params[0].(string)]
+		if old, ok := f.stale[params[0].(string)]; ok && tag == "latest" {
+			n = old
 		}
-		*(out.(*string)) = fmt.Sprintf("0x%x", f.nonces[params[0].(string)])
+		*(out.(*string)) = fmt.Sprintf("0x%x", n)
 	case "base_sendRawTransactionValidity":
 		if f.reject != "" {
-			return errors.New(f.reject)
+			return &eth.RPCError{Code: -32000, Message: f.reject} // the sequencer's own answer: a refusal
 		}
 		b, _ := hex.DecodeString(strings.TrimPrefix(params[0].(string), "0x"))
 		var tx types.Transaction
@@ -67,6 +74,9 @@ func (f *fake) Call(_ context.Context, method string, params []any, out any) err
 			return fmt.Errorf("bad validity param %s", j)
 		}
 		f.sent, f.preds = append(f.sent, &tx), append(f.preds, v.Validity)
+		if f.hang {
+			return context.DeadlineExceeded
+		}
 		*(out.(*string)) = tx.Hash().Hex()
 	default:
 		return fmt.Errorf("unexpected %s", method)

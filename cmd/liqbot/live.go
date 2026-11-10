@@ -6,7 +6,7 @@ package main
 //	gates (ALL must pass, else detect refuses to start; nothing is sent):
 //	  1 -live and -confirm-live <chain>          two explicit switches, typed by a person
 //	  2 the modules file says "live": true        (config/base_modules_w6.json)
-//	  3 caps inside the W6 tiny-money ceilings    size $5k · gas/day $20 · loss/day $50
+//	  3 caps inside the W6 tiny-money ceilings    size $5k · gas/day $40 · loss/day $50
 //	  4 the Liquidator is deployed (has code)     contracts.liquidator in the chain config
 //	  5 the bot key loads, outside the repo        and the contract knows it (BOT() or isBot)
 //	  6 the bot wallet has gas                     >= -min-gas-eth
@@ -47,7 +47,7 @@ var (
 // W6 tiny-money ceilings: a live config above these is refused (raise them in code, on purpose, after W6.4).
 const (
 	liveMaxSizeUSD    = 5_000
-	liveMaxGasDayUSD  = 40 // AUDIT A3-2: was 20, below the W6 profile's own 40 (2026-11-09) -> refused to start
+	liveMaxGasDayUSD  = 40 // was 20: Dumidu 2026-11-09 set the W6 profile to $40/day (commit 33513e9), the gate refused it (AUDIT A4-7)
 	liveMaxLossDayUSD = 50
 )
 
@@ -59,7 +59,43 @@ type liveGate struct {
 	bot       *signer.Signer
 	lanes     []*signer.Signer
 	minGasETH float64
-	txGas     uint64 // gas limit of one liquidation tx (M1.GasLimit(1)); 0 = unknown: no lane-funding check
+
+	// A4-4: what ONE waiting tx needs up front in its lane wallet (0 laneGas = not checked: no lanes / tests)
+	laneGas   uint64 // gas limit of a one-borrower M1 tx
+	tipCapWei uint64 // the bid cap (priority fee per gas)
+	baseFee   uint64 // base fee now
+}
+
+// laneNeedWei: the balance the sequencer wants before it takes a tx = gas limit x maxFeePerGas (AUDIT A4-4).
+func laneNeedWei(gasLimit, baseFee, tipCapWei uint64) *big.Int {
+	return new(big.Int).Mul(new(big.Int).SetUint64(gasLimit), validity.MaxFeeWei(baseFee, 0, tipCapWei))
+}
+
+// laneBatchMax: the most borrowers a waiting batch may have for this balance (gas limit = 1.5 x (first +
+// perExtra x (n-1)), like M1.GasLimit). 0 = not even one.
+func laneBatchMax(balance *big.Int, gasFirst, gasPerExtra, baseFee, tipCapWei uint64) int {
+	n := 0
+	for n < 32 { // liqtx.MaxBatch
+		g := gasFirst + gasPerExtra*uint64(n)
+		if balance.Cmp(laneNeedWei(g+g/2, baseFee, tipCapWei)) < 0 {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// blockMs: the chain's block time from two headers (0 = unknown). Base: 200 ms (AUDIT A4-5).
+func blockMs(newer, older chain.Header) uint64 {
+	if newer.Number <= older.Number || newer.Timestamp <= older.Timestamp {
+		return 0
+	}
+	return (newer.Timestamp - older.Timestamp) * 1000 / (newer.Number - older.Number)
+}
+
+func weiETH(v *big.Int) float64 {
+	f, _ := new(big.Float).Quo(new(big.Float).SetInt(v), big.NewFloat(1e18)).Float64()
+	return f
 }
 
 func hexAddr(a [20]byte) string { return "0x" + hex.EncodeToString(a[:]) }
@@ -114,7 +150,7 @@ func checkLive(ctx context.Context, rpc sender.RPC, g liveGate) []string {
 			bad = append(bad, fmt.Sprintf("lane %s is not allowed by the contract (owner: setBot)", l))
 		}
 	}
-	for _, s := range append([]*signer.Signer{g.bot}, g.lanes...) {
+	for i, s := range append([]*signer.Signer{g.bot}, g.lanes...) {
 		var h string
 		a := s.Address()
 		if err := rpc.Call(ctx, "eth_getBalance", []any{hexAddr(a), "latest"}, &h); err != nil {
@@ -128,13 +164,9 @@ func checkLive(ctx context.Context, rpc sender.RPC, g liveGate) []string {
 		eth, _ := new(big.Float).Quo(new(big.Float).SetInt(v), big.NewFloat(1e18)).Float64()
 		if eth < g.minGasETH {
 			bad = append(bad, fmt.Sprintf("%s has %.5f ETH < %.5f gas minimum", s, eth, g.minGasETH))
-			continue
-		}
-		// AUDIT A3-3 (EXACT, EIP-1559): a tx is valid only if balance >= gas limit x maxFeePerGas. A lane below
-		// one tx at the FLOOR tip can never park anything (the sequencer refuses every tx: insufficient funds)
-		if need := float64(g.txGas) * g.cfg.BidFloorGwei / 1e9; s != g.bot && need > 0 && eth < need {
-			bad = append(bad, fmt.Sprintf("lane %s has %.5f ETH: cannot pay for one tx (gas limit %d x %.1f gwei floor tip = %.5f ETH + base fee; at the %.1f gwei cap %.5f ETH)",
-				s, eth, g.txGas, g.cfg.BidFloorGwei, need, g.cfg.BidCapGwei, float64(g.txGas)*g.cfg.BidCapGwei/1e9))
+		} else if need := laneNeedWei(g.laneGas, g.baseFee, g.tipCapWei); i > 0 && g.laneGas > 0 && v.Cmp(need) < 0 {
+			bad = append(bad, fmt.Sprintf("lane %s has %.5f ETH but ONE waiting tx needs %.5f ETH up front (gas limit %d x max fee %.2f gwei): the sequencer would refuse every park",
+				s, eth, weiETH(need), g.laneGas, float64(validity.MaxFeeWei(g.baseFee, 0, g.tipCapWei).Uint64())/1e9))
 		}
 	}
 	return bad
@@ -267,7 +299,10 @@ type liveSetup struct {
 	rpc2         string
 	hot, rpc     *eth.Client
 	minGasETH    float64
-	txGas        uint64 // M1's gas limit for one liquidation (lane-funding gate)
+	laneGas      uint64 // A4-4: gas limit of a one-borrower M1 tx, first + per-extra gas, the bid cap
+	gasFirst     uint64
+	gasPerExtra  uint64
+	tipCapWei    uint64
 	logf         func(string, ...any)
 	print        func(string)
 }
@@ -276,6 +311,10 @@ type liveParts struct {
 	router  strategy.Sender
 	prices  *livePrices
 	botAddr string
+	// A4-4: the wallet LOW_GAS watches and its threshold. With validity live it is lane 1 (it pays every
+	// waiting tx) and what one park needs; else the bot wallet and -min-gas-eth.
+	watchAddr string
+	watchETH  float64
 }
 
 // setupLive loads the keys, checks every gate against the chain and starts the live loop. Any failed gate
@@ -315,8 +354,20 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	if id, err := s.rpc.ChainID(c); err != nil || id != s.cfg.ChainID {
 		return liveParts{}, fmt.Errorf("rpc chain id %d (%v), config says %d", id, err, s.cfg.ChainID)
 	}
+	head, err := chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", "latest")
+	if err != nil || head.Number < 600 {
+		return liveParts{}, fmt.Errorf("read the head block: %v", err)
+	}
+	old, err := chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", fmt.Sprintf("0x%x", head.Number-500))
+	if err != nil {
+		return liveParts{}, fmt.Errorf("read block %d (block time): %v", head.Number-500, err)
+	}
+	ms := blockMs(head, old)
+	if ms == 0 {
+		return liveParts{}, fmt.Errorf("cannot measure the block time (blocks %d..%d)", old.Number, head.Number)
+	}
 	if bad := checkLive(c, s.rpc, liveGate{confirm: s.confirm, chain: s.cfg.Chain, cfg: s.mc1, contract: contract, bot: bot,
-		lanes: lanes, minGasETH: s.minGasETH, txGas: s.txGas}); len(bad) > 0 {
+		lanes: lanes, minGasETH: s.minGasETH, laneGas: s.laneGas, tipCapWei: s.tipCapWei, baseFee: head.BaseFee}); len(bad) > 0 {
 		return liveParts{}, fmt.Errorf("refusing to go live, %d gate(s) failed:\n  - %s", len(bad), strings.Join(bad, "\n  - "))
 	}
 	owner, err := ethCall(c, s.rpc, contract, selOWNER)
@@ -339,15 +390,28 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		if vs, err = validity.NewSender(seq, s.rpc, lanes); err != nil {
 			return liveParts{}, err
 		}
+		vs.BlockMs = ms // A4-5: bounds and deadlines in real seconds (Base: 200 ms blocks)
 		rt.validity = vs
 	}
 	px := &livePrices{}
 	w := &sender.Watcher{RPC: s.rpc, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD}
-	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address())}
+	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH}
+	laneNote := ""
+	if vs != nil && s.laneGas > 0 {
+		need := laneNeedWei(s.laneGas, head.BaseFee, s.tipCapWei)
+		parts.watchAddr, parts.watchETH = hexAddr(lanes[0].Address()), max(s.minGasETH, weiETH(need))
+		var h string
+		if err := s.rpc.Call(c, "eth_getBalance", []any{parts.watchAddr, "latest"}, &h); err == nil {
+			if bal, ok := new(big.Int).SetString(strings.TrimPrefix(h, "0x"), 16); ok {
+				laneNote = fmt.Sprintf(" · lane 1 holds %.5f ETH: one park needs %.5f, batches up to %d borrower(s), bigger ones are refused by the sequencer",
+					weiETH(bal), weiETH(need), laneBatchMax(bal, s.gasFirst, s.gasPerExtra, head.BaseFee, s.tipCapWei))
+			}
+		}
+	}
 	start := func(record func(string, strategy.Outcome) error, allow func(string, strategy.Plan) string) {
 		w.Record = record
 		if vs != nil {
-			vs.Allow = allow // AUDIT A3-1: re-parks and queued plans pass the Runner's gates again
+			vs.Allow = allow // A4-1: re-parks ask the Runner (kill switch, day limits, cooldown)
 		}
 		head := func(c context.Context) (chain.Header, error) {
 			return chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", "latest")
@@ -355,9 +419,9 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		go liveLoop(loopCtx, head, normal, vs, w, pnlPath(s.cfg.Chain), s.logf, s.print)
 	}
 	parts.router = startOnFirstUse{router: rt, start: start}
-	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s\n",
+	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s · block time %d ms (OBSERVED, %d blocks)%s\n",
 		bot, hexAddr(contract), owner[12:], len(lanes), map[bool]string{true: " (validity LIVE)", false: " (validity plans dry-run)"}[s.validityLive],
-		map[bool]string{true: " + RPC2", false: ""}[s.rpc2 != ""])
+		map[bool]string{true: " + RPC2", false: ""}[s.rpc2 != ""], ms, head.Number-old.Number, laneNote)
 	return parts, nil
 }
 
