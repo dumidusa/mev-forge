@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"sort"
 	"strings"
@@ -516,7 +517,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		return strategy.Plan{}, errors.New("gas token has no USD price")
 	}
 	// gas in loan units (rounded up): a landed tx must at least pay for itself
-	gasLoan := uint256.NewInt(uint64(math.Ceil(gasUSD / loanUSD * math.Pow10(int(loanDec)))))
+	gasLoan := loanUnitsUp(gasUSD, loanUSD, loanDec)
 	best, bestNet := -1, int64(math.MinInt64)
 	var bestMin uint256.Int
 	quoted := false
@@ -573,7 +574,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		}
 		tip, bestNet, gasCents = t, bestNet-cost, gasCents+cost
 		// the contract must also refuse a fill that would not pay gas + bid (loan units, rounded up)
-		floor := uint256.NewInt(uint64(math.Ceil(float64(gasCents) / 100 / loanUSD * math.Pow10(int(loanDec)))))
+		floor := loanUnitsUp(float64(gasCents)/100, loanUSD, loanDec)
 		if bestMin.Lt(floor) {
 			if batch { // raising minProfit above the first's guarantee could make a partial fire revert
 				return m.Simulate(ctx, alone(o))
@@ -653,4 +654,26 @@ func FlashAssets(repaid *uint256.Int, bufBps uint64) *uint256.Int {
 	f.Div(f, uint256.NewInt(10_000))
 	f.Add(f, repaid)
 	return f.Add(f, uint256.NewInt(1))
+}
+
+// loanUnitsUp (AUDIT A2-1): usd in loan-token units, rounded UP, as a uint256. Never through uint64: an
+// 18-decimal $1 token passes 2^64 at $18.45, and a float above it converts to 9.2e18 (amd64), so the
+// minProfit floor fell BELOW gas + tip and a losing fill could land. No usable price -> the max (a floor
+// nothing reaches: the plan is refused), never 0.
+func loanUnitsUp(usd, loanUSD float64, dec uint8) *uint256.Int {
+	x := usd / loanUSD
+	if !(loanUSD > 0) || !(x >= 0) || math.IsInf(x, 0) {
+		return new(uint256.Int).SetAllOne()
+	}
+	f := new(big.Float).SetPrec(320).SetFloat64(x)
+	f.Mul(f, new(big.Float).SetPrec(320).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(dec)), nil)))
+	i, acc := f.Int(nil)
+	if acc == big.Below {
+		i.Add(i, big.NewInt(1))
+	}
+	out, overflow := uint256.FromBig(i)
+	if overflow {
+		return new(uint256.Int).SetAllOne()
+	}
+	return out
 }
