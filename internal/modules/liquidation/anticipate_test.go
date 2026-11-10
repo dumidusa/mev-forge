@@ -286,9 +286,11 @@ func TestWaitBatchGuaranteesTheFirst(t *testing.T) {
 	if len(pl.liqs) != 2 {
 		t.Fatalf("a batch of 2, got %d", len(pl.liqs))
 	}
-	// hand: first-only out at the same quote formula, minus its repay, minus 1 % of the out
+	// hand: first-only out at the same quote formula, cut to the trigger price (A4-2: the first is 0.1 % away
+	// = 10 bps), minus its repay, minus 1 % of the out
 	l0 := pl.liqs[0]
 	out0, _ := rquoter{quoter{px: 2090}}.SellOn(context.Background(), dexquote.Route{}, []*uint256.Int{&l0.SeizedAssets}, "")
+	out0[0] = new(uint256.Int).Div(new(uint256.Int).Mul(out0[0], uint256.NewInt(9_990)), uint256.NewInt(10_000))
 	want := new(uint256.Int).Sub(out0[0], &l0.RepaidAssets)
 	want.Sub(want, new(uint256.Int).Div(new(uint256.Int).Mul(out0[0], uint256.NewInt(100)), uint256.NewInt(10_000)))
 	if !pl.minProfit.Eq(want) {
@@ -356,5 +358,67 @@ func TestBidLevelsPickTheArm(t *testing.T) {
 	levels[arm] = 100
 	if tipOf(Config{MinGrossUSD: 1, Bid: normal, BidLevels: levels}) != base {
 		t.Fatal("same level = same tip")
+	}
+}
+
+// AUDIT A4-2: a waiting tx fires AFTER the price fell to the trigger, so the collateral is sold at about the
+// trigger price, not at the price the plan was quoted at. Position of waiting(): X = $2,093.02. Oracle and
+// DEX now at $2,125 (gap 1.5 %, inside -m1-wait-near 2 %). The sale at the fire moment (DEX = $2,093):
+//
+//	seized  = 18,000 x 1.04384 / 2,093.02            = 8.977 WETH (virtual hit, EXACT in the code)
+//	profit  = 8.977 x 2,093 - 18,000                 = ~ $789   <- what the contract will measure
+//	old min = 8.977 x 2,125 x (1 - 0.5 %) - 18,000   = ~ $981   <- LowProfit revert, the whole gas is paid
+func TestWaitingMinProfitHoldsAtTheTrigger(t *testing.T) {
+	o, h, _ := waiting(t)
+	o.Feeds[0].Answer = *uint256.NewInt(2125e8)
+	tr, err := validity.FindTrigger(o, 0, &h.Pos, &h.Market)
+	if err != nil || tr.AlreadyIn {
+		t.Fatal(err)
+	}
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gap := 1 - 2093.02325589/2125.0
+	m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1, SlipBps: 50}, env{}, quoter{px: 2125}, gas{wei: 1e14}, router{})
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr, Gap: gap, ChainGap: gap}
+	ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000},
+		Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := p.Payload.(*plan)
+	// the same collateral sold when the DEX is at the trigger price ($2,093 per WETH, floor)
+	var seized uint256.Int
+	for i := range pl.liqs {
+		seized.Add(&seized, &pl.liqs[i].SeizedAssets)
+	}
+	at, _ := quoter{px: 2093}.Sell(context.Background(), weth, usdc, []*uint256.Int{&seized}, "")
+	profit := new(uint256.Int).Sub(at[0].Out, &pl.repaid)
+	if profit.Lt(&pl.minProfit) {
+		t.Fatalf("fires and reverts LowProfit: profit at the trigger price %s < minProfit %s (USDC units)", profit.Dec(), pl.minProfit.Dec())
+	}
+	// and the NET the Runner sees is the NET at the trigger price, not at today's price (ESTIMATED, +- $5)
+	want := cents(amount(profit, 6) - 1e14/1e18*2000)
+	if d := p.NetCents - want; d > 500 || d < -500 {
+		t.Fatalf("NET %d c, at the trigger price %d c", p.NetCents, want)
+	}
+}
+
+// a waiting plan without a gap (0) and a normal plan are priced as before
+func TestAtTrigger(t *testing.T) {
+	out := uint256.NewInt(1_000_000)
+	if atTrigger(out, 0).Uint64() != 1_000_000 || atTrigger(out, -1).Uint64() != 1_000_000 {
+		t.Fatal("no gap = no cut")
+	}
+	if atTrigger(out, 0.01501).Uint64() != 984_900 { // 150.1 bps -> rounded UP to 151 bps
+		t.Fatalf("got %d", atTrigger(out, 0.01501).Uint64())
+	}
+	if !atTrigger(out, 2).IsZero() || atTrigger(nil, 0.5) != nil {
+		t.Fatal("clamp / nil")
+	}
+	if out.Uint64() != 1_000_000 {
+		t.Fatal("the quote itself must not change")
 	}
 }

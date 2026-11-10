@@ -378,3 +378,49 @@ func TestRevertGasValidate(t *testing.T) {
 		t.Fatal("Limits must carry revert_gas")
 	}
 }
+
+// AUDIT A4-1: MayResend is the Runner's answer for a plan that is sent AGAIN without a new Handle (the
+// validity sender re-parks old calldata). It must refuse exactly what Handle would refuse now.
+func TestMayResend(t *testing.T) {
+	lim := Limits{Enabled: true, Live: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 4_000,
+		MaxLossDayCents: 1_000, MaxRevertsInRow: 2, RevertGas: 200_000, CooldownAfterRevert: 10 * time.Minute}
+	r := NewRunner(&sender{}, nil, nil)
+	if err := r.Add(&fake{name: "m1"}, lim); err != nil {
+		t.Fatal(err)
+	}
+	p := Plan{Opp: Opportunity{Module: "m1", Key: "mkt:u1"}, NetCents: 5_000, SizeCents: 100_000, GasCostCents: 2_400,
+		TipCents: 2_300, GasUnits: 600_000, Waiting: true}
+	if why := r.MayResend("m1", p); why != "" {
+		t.Fatalf("a healthy module may re-park: %q", why)
+	}
+	if r.MayResend("nope", p) == "" {
+		t.Fatal("unknown module")
+	}
+	// another position reverted with the whole gas: -$24 > the $10 loss limit -> kill switch
+	if err := r.Record("m1", Outcome{Reverted: true, NetCents: -2_400, GasCostCents: 2_400, Groups: []string{"mkt:u9"}}); err != nil {
+		t.Fatal(err)
+	}
+	if why := r.MayResend("m1", p); !strings.Contains(why, "killed") {
+		t.Fatalf("after the kill switch nothing may be parked again: %q", why)
+	}
+	// a person resets the kill: the day's loss still blocks the plan (worst case above the limit)
+	_ = r.Reset("m1")
+	if why := r.MayResend("m1", p); !strings.Contains(why, "worst case") {
+		t.Fatalf("day loss limit: %q", why)
+	}
+	// cooldown: the plan's own position reverted
+	r2 := NewRunner(&sender{}, nil, nil)
+	lim.MaxLossDayCents = 100_000
+	_ = r2.Add(&fake{name: "m1"}, lim)
+	_ = r2.Record("m1", Outcome{Reverted: true, NetCents: -100, GasCostCents: 100, Groups: []string{"mkt:u1"}})
+	if why := r2.MayResend("m1", p); !strings.Contains(why, "cooldown") {
+		t.Fatalf("cooldown: %q", why)
+	}
+	// a dry-run module never re-parks
+	r3 := NewRunner(nil, nil, nil)
+	lim.Live = false
+	_ = r3.Add(&fake{name: "m1"}, lim)
+	if r3.MayResend("m1", p) == "" {
+		t.Fatal("not live")
+	}
+}

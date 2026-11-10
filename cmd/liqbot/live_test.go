@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/keccak"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/sender"
@@ -181,5 +183,68 @@ func TestLedgerRows(t *testing.T) {
 		r.GasCents != 10 || r.TipCents != 4 || r.L1Cents != 2 || r.ProfitCents != 1_000 || !r.Time.Equal(now) ||
 		!strings.HasPrefix(r.Hash, "0xab00") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// AUDIT A4-7: the W6 profile the runbook starts (config/base_modules_w6.json) must pass the cap gate, else
+// `detect -live` refuses to start on day 1.
+func TestW6ProfilePassesTheCapGate(t *testing.T) {
+	c, _, err := m1Config("../../config/base_modules_w6.json", nil, strategy.ModuleConfig{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, lane := key(t, anvil0), key(t, anvil1)
+	chainOK := &fakeChain{code: "0x6080", bot: bot.Address(), allowed: map[[20]byte]bool{lane.Address(): true},
+		wei: map[[20]byte]string{bot.Address(): "0x2386f26fc10000", lane.Address(): "0x2386f26fc10000"}}
+	g := liveGate{confirm: "base", chain: "base", cfg: c, contract: [20]byte{0xcc}, bot: bot, lanes: []*signer.Signer{lane}, minGasETH: 0.005}
+	if bad := checkLive(context.Background(), chainOK, g); len(bad) != 0 {
+		t.Fatalf("the shipped W6 profile is refused: %v", bad)
+	}
+}
+
+// AUDIT A4-4: the sequencer only takes a tx whose wallet holds gasLimit x maxFeePerGas (the normal tx-pool
+// rule), whatever the tx pays in the end. One M1 waiting tx at the W6 bid cap (EXACT):
+//
+//	900,000 gas x (4 x 0.005 gwei + 20 gwei) = 0.018018 ETH      at the 15.5 gwei floor: 0.013968 ETH
+//
+// docs/W6_DAY1.md funded LANE 1 with 0.012 ETH and the gate only asked for 0.005: every park would have been
+// refused ("insufficient funds"), the bot live but never in a race.
+func TestLaneMustAffordItsTx(t *testing.T) {
+	if got := laneNeedWei(900_000, 5_000_000, 20_000_000_000).String(); got != "18018000000000000" {
+		t.Fatalf("need %s wei, hand 0.018018 ETH", got)
+	}
+	bot, lane := key(t, anvil0), key(t, anvil1)
+	fc := func(laneWei string) *fakeChain {
+		return &fakeChain{code: "0x6080", bot: bot.Address(), allowed: map[[20]byte]bool{lane.Address(): true},
+			wei: map[[20]byte]string{bot.Address(): "0x2386f26fc10000", lane.Address(): laneWei}}
+	}
+	g := liveGate{confirm: "base", chain: "base", cfg: w6(), contract: [20]byte{0xcc}, bot: bot, lanes: []*signer.Signer{lane}, minGasETH: 0.005,
+		laneGas: 900_000, tipCapWei: 20_000_000_000, baseFee: 5_000_000}
+	bad := checkLive(context.Background(), fc("0x2aa1efb94e0000"), g) // 0.012 ETH (the runbook's funding)
+	if len(bad) != 1 || !strings.Contains(bad[0], "0.01802") {
+		t.Fatalf("a lane that cannot park one tx must be refused, with the amount: %v", bad)
+	}
+	if bad := checkLive(context.Background(), fc("0x470de4df820000"), g); len(bad) != 0 { // 0.02 ETH
+		t.Fatalf("0.02 ETH parks one tx: %v", bad)
+	}
+	// how many borrowers a waiting batch may have on that balance: 0.02 ETH -> 1, 0.03 ETH -> 3 (1.5x headroom)
+	if n := laneBatchMax(big.NewInt(20_000_000_000_000_000), 600_000, 150_000, 5_000_000, 20_000_000_000); n != 1 {
+		t.Fatalf("0.02 ETH: %d", n)
+	}
+	if n := laneBatchMax(big.NewInt(30_000_000_000_000_000), 600_000, 150_000, 5_000_000, 20_000_000_000); n != 3 {
+		t.Fatalf("0.03 ETH: %d", n)
+	}
+}
+
+// AUDIT A4-5: the block time is measured from the chain (two headers), not taken from a config that said 2 s.
+func TestBlockMs(t *testing.T) {
+	if ms := blockMs(chain.Header{Number: 1_500, Timestamp: 1_100}, chain.Header{Number: 1_000, Timestamp: 1_000}); ms != 200 {
+		t.Fatalf("500 blocks in 100 s = 200 ms, got %d", ms)
+	}
+	if ms := blockMs(chain.Header{Number: 1_500, Timestamp: 2_000}, chain.Header{Number: 1_000, Timestamp: 1_000}); ms != 2000 {
+		t.Fatalf("got %d", ms)
+	}
+	if blockMs(chain.Header{Number: 5}, chain.Header{Number: 5}) != 0 || blockMs(chain.Header{Number: 9, Timestamp: 1}, chain.Header{Number: 5, Timestamp: 1}) != 0 {
+		t.Fatal("no span / no time = unknown (0)")
 	}
 }

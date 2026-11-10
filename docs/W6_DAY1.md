@@ -13,7 +13,7 @@ the next one. Keys live in `~/mev-keys/` (outside the repo, `chmod 700`); never 
 |---|---|---|
 | **OWNER** (your Mac only, never on the server) | ~$3 of ETH | deploy (~$1) + setBot + approvals; **all profit arrives here** (as tokens) |
 | **BOT** (server) | **0.005 ETH ≈ $12** | the live gate needs ≥ `-min-gas-eth 0.005`; pays gas + tip of landed txs |
-| **LANE 1** (server) | ~0.012 ETH ≈ $28 | the validity lane (parks the waiting tx and pays its tip when it wins: ~$22 per win at the 15.5 gwei floor × 600k ASSUMED gas, ESTIMATED; refill from profit) |
+| **LANE 1** (server) | **≥ 0.019 ETH ≈ $46** (AUDIT A4-4, was 0.012) | the validity lane. The sequencer only takes a tx if the wallet holds **gas limit × max fee** = 900k × 20.02 gwei = **0.01802 ETH** (EXACT at the 20 gwei cap; 0.01397 at the 15.5 floor), even though a win pays less (~$22 at the floor × 600k ASSUMED gas, ESTIMATED). Below that every park is refused; the live gate now checks it. **After each win refill it back above 0.019** (`LOW_GAS` now watches LANE 1). Cheaper: `bid_cap_gwei` 15.5 → 0.015 ETH ≈ $36 is enough |
 | buffer | ~$20 | refills / a bad day |
 
 The tip is paid in ETH from BOT / LANE, and the profit arrives as USDC / WETH in OWNER. So refill BOT / LANE from
@@ -31,7 +31,7 @@ Write down the 3 addresses (addresses are public; the files + passwords are secr
 ## 2. Fund (Base mainnet)
 
 Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.005 ETH to BOT,
-0.012 ETH to LANE 1 (it pays the winning tips). Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
+0.019 ETH to LANE 1 (it pays the winning tips; less than 0.01802 ETH = the gate refuses to start). Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
 
 ## 3. Deploy the Liquidator (OWNER pays, ~$1)
 
@@ -111,6 +111,10 @@ read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 `-m1-wait-max 10` (20 timed out 88 %), `-m1-wait-batch`. Live = exactly what was tested.
 The last line = the free-RPC setup the Oracle dry run proved (2026-11-08: 0 pauses in 7 h): dRPC free main +
 Chainstack free as `RANGE_RPC_URL` in `.env` (CLAUDE.md LESSONS). Same flags as the dry run, so live = what was tested.
+
+⚠️ **`-m1-wait-batch` needs more ETH in LANE 1** (AUDIT A4-4): each extra borrower adds 225k gas limit = +0.0045 ETH up
+front (2 borrowers 0.0225 ETH, 3 = 0.027). The `live` start line prints how many borrowers the lane can afford; a
+bigger batch is refused by the sequencer and those positions wait for the next re-price. With 0.019 ETH: drop the flag.
 
 It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
 size $2,000, gas $40/day, loss $10/day, 2 reverts, revert_gas 200k (a lost race, 187k measured, priced at the gas a revert burns, contracts/test/LostRace.t.sol), bid floor 15.5 gwei (Dumidu 2026-11-09, was $5 gas). Without `-validity-live` the W6 config sends nothing (validity-only).

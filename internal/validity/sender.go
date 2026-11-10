@@ -6,7 +6,7 @@ package validity
 //
 //	one LANE = one wallet = at most one waiting tx
 //	park     lane free -> nonce = getTransactionCount(latest), sign, base_sendRawTransactionValidity
-//	         predicates + block_number <= head + ExpiryBlocks (Base refuses bounds > 60 s ahead)
+//	         predicates + block_number <= head + ExpiryBlocks (20 s of blocks; Base refuses bounds > 60 s ahead)
 //	settle   every new block: a lane whose bound passed is free again; its nonce moved = INCLUDED
 //	         (promoted and landed), else it expired unused (cost: nothing) and the nonce is reused
 //
@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/eth"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/holiman/uint256"
@@ -89,23 +90,59 @@ const maxQueued = 64 // bounded: the lowest priority leaves first
 var (
 	ErrNoLane   = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
 	ErrParked   = errors.New("validity: this key already has a waiting tx")
-	ErrExpiry   = errors.New("validity: expiry must be 1..29 blocks (Base: <= 60 s ahead)")
-	maxExpiry   = uint64(29) // 58 s at 2 s blocks
-	defaultMul  = uint64(4)  // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
-	defaultExpi = uint64(10) // ASSUMED 20 s: short = a dead tx (round moved, price stayed) frees its lane fast
+	ErrExpiry   = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
+	maxExpiryMs = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
+	defaultMul  = uint64(4)      // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
+	defaultExMs = uint64(20_000) // ASSUMED 20 s: short = a dead tx (round moved, price stayed) frees its lane fast
 )
+
+func (s *Sender) blockMs() uint64 {
+	if s.BlockMs == 0 {
+		return 2000
+	}
+	return s.BlockMs
+}
+
+// expiry: how many blocks a parked tx may wait (ExpiryBlocks, or 20 s of blocks), inside Base's window.
+func (s *Sender) expiry() (uint64, error) {
+	exp := s.ExpiryBlocks
+	if exp == 0 {
+		exp = max(defaultExMs/s.blockMs(), 1)
+	}
+	if exp*s.blockMs() > maxExpiryMs {
+		return 0, ErrExpiry
+	}
+	return exp, nil
+}
 
 // Sender parks validity txs on lanes. It implements strategy.Sender (Tx.Cond must be a *Cond).
 type Sender struct {
 	Sequencer    RPC // base_sendRawTransactionValidity (https://mainnet-sequencer.base.org)
 	Chain        RPC // reads: nonces
 	FeeCapMul    uint64
-	ExpiryBlocks uint64
+	ExpiryBlocks uint64 // block bound = head + this (0 = 20 s of blocks)
+	// BlockMs: the chain's block time in ms (0 = 2000). Base = 200 since Denim (OBSERVED 2026-11-07). The
+	// bound is in blocks but Base's limit (60 s) and the contract deadline are in seconds (AUDIT A4-5).
+	BlockMs uint64
+	// Allow (AUDIT A4-1): asked before every RE-park (Refill / Repark), which does not pass the Runner again:
+	// "" = go on, else the reason the plan may not go out now (module killed, day limits, cooldown).
+	// nil = no check (tests, the e2e tool). Set it before the first Refill.
+	Allow func(module string, p strategy.Plan) string
 
 	mu    sync.Mutex
 	lanes []lane
 	queue map[string]queued
 	Sent  int
+}
+
+// MaxFeeWei is the maxFeePerGas Send signs: mul x base fee + tip (mul 0 = 4). The sequencer only takes a tx
+// whose wallet holds gasLimit x this, whatever the tx pays in the end (AUDIT A4-4: the live gate checks it).
+func MaxFeeWei(baseFee, mul, tipWei uint64) *big.Int {
+	if mul == 0 {
+		mul = defaultMul
+	}
+	f := new(big.Int).Mul(new(big.Int).SetUint64(baseFee), new(big.Int).SetUint64(mul))
+	return f.Add(f, new(big.Int).SetUint64(tipWei))
 }
 
 func NewSender(seq, chainRPC RPC, signers []*signer.Signer) (*Sender, error) {
@@ -126,8 +163,12 @@ func NewSender(seq, chainRPC RPC, signers []*signer.Signer) (*Sender, error) {
 }
 
 func (s *Sender) nonce(ctx context.Context, addr string) (uint64, error) {
+	return s.nonceAt(ctx, addr, "latest")
+}
+
+func (s *Sender) nonceAt(ctx context.Context, addr, tag string) (uint64, error) {
 	var h string
-	if err := s.Chain.Call(ctx, "eth_getTransactionCount", []any{addr, "latest"}, &h); err != nil {
+	if err := s.Chain.Call(ctx, "eth_getTransactionCount", []any{addr, tag}, &h); err != nil {
 		return 0, fmt.Errorf("nonce: %w", err)
 	}
 	return strconv.ParseUint(strings.TrimPrefix(h, "0x"), 16, 64)
@@ -146,16 +187,9 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	case c.Head.BaseFee == 0:
 		return errors.New("validity: head has no base fee")
 	}
-	exp := s.ExpiryBlocks
-	if exp == 0 {
-		exp = defaultExpi
-	}
-	if exp > maxExpiry {
-		return ErrExpiry
-	}
-	mul := s.FeeCapMul
-	if mul == 0 {
-		mul = defaultMul
+	exp, err := s.expiry()
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -185,7 +219,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		return err
 	}
 	tip := new(big.Int).SetUint64(tx.MaxPriorityWei)
-	maxFee := new(big.Int).Add(new(big.Int).Mul(new(big.Int).SetUint64(c.Head.BaseFee), new(big.Int).SetUint64(mul)), tip)
+	maxFee := MaxFeeWei(c.Head.BaseFee, s.FeeCapMul, tx.MaxPriorityWei)
 	raw, hash, err := ln.s.Sign(ctx, signer.TxParams{Nonce: nonce, To: tx.To, Data: tx.Data, GasLimit: tx.GasLimit,
 		MaxFeePerGas: maxFee, MaxPriorityFee: tip})
 	if err != nil {
@@ -201,7 +235,11 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	var got string
 	err = s.Sequencer.Call(ctx, "base_sendRawTransactionValidity",
 		[]any{"0x" + hex.EncodeToString(raw), map[string]any{"validity": preds}}, &got)
-	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "already known") {
+	// A JSON-RPC error is the sequencer's own answer = a refusal: the lane is free. Anything else (timeout,
+	// connection cut) is NO answer: the tx may be parked, so the lane stays taken until the bound and the
+	// nonce decides in Settle (AUDIT A4-6; freeing it lost the result of a tx that then fired).
+	var refused *eth.RPCError
+	if err != nil && errors.As(err, &refused) && !strings.Contains(strings.ToLower(err.Error()), "already known") {
 		release()
 		return fmt.Errorf("validity: sequencer: %w", err)
 	}
@@ -264,7 +302,8 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 	var out []Result
 	var errs []error
 	for _, p := range due {
-		n, err := s.nonce(ctx, s.lanes[p.Lane].addr)
+		// at block `head` (> the bound), not "latest": a node that lags answers an error, not an old nonce (A4-3)
+		n, err := s.nonceAt(ctx, s.lanes[p.Lane].addr, fmt.Sprintf("0x%x", head))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -343,14 +382,22 @@ func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.
 	return true, ""
 }
 
-// tooLate: a new block bound from head would end after the contract deadline (2 s blocks): the tx would
-// revert Expired. No RPC.
+// tooLate: a new block bound from head would end after the contract deadline (bound in seconds, rounded up,
+// + 2 s spare): the tx would revert Expired. No RPC.
 func (s *Sender) tooLate(head chain.Header, tx strategy.Tx) bool {
-	exp := s.ExpiryBlocks
-	if exp == 0 {
-		exp = defaultExpi
+	exp, err := s.expiry()
+	if err != nil {
+		return true
 	}
-	return head.Timestamp+2*exp+2 >= tx.Deadline
+	return head.Timestamp+(exp*s.blockMs()+999)/1000+2 >= tx.Deadline
+}
+
+// allowed asks the Runner (Allow) whether a plan may be parked AGAIN ("" = yes).
+func (s *Sender) allowed(module string, tx strategy.Tx) string {
+	if s.Allow == nil {
+		return ""
+	}
+	return s.Allow(module, tx.Plan)
 }
 
 // again: the same calldata with a new head (block bound + fee base); reparked counts one more re-park.
@@ -370,6 +417,9 @@ func again(tx strategy.Tx, head chain.Header, reparked bool) strategy.Tx {
 func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool, string) {
 	if r.Included {
 		return false, "included"
+	}
+	if why := s.allowed(r.Module, r.Tx); why != "" {
+		return false, why
 	}
 	if ok, why := s.stillValid(ctx, head, r.Tx); !ok {
 		return false, why
@@ -447,6 +497,11 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			s.mu.Lock() // no lane left: keep it as a candidate for the next free one
 			s.enqueue(c.module, c.tx, c.tx.Cond.(*Cond))
 			s.mu.Unlock()
+			continue
+		}
+		if why := s.allowed(c.module, c.tx); why != "" { // A4-1: a killed / capped module parks nothing again
+			drop(c.key)
+			notes = append(notes, fmt.Sprintf("%s not parked: %s", c.key, why))
 			continue
 		}
 		if ok, why := s.stillValid(ctx, head, c.tx); !ok {
