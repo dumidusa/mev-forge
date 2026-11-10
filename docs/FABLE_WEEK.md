@@ -47,7 +47,15 @@ Prompt template (A-sessions):
 | H4 | **Competitor forensics** | the 37 winners: lanes, gas, contracts, which markets each ignores → niches with leader < 80 % | RULE "prefer niches big teams ignore" |
 | H5 | **Chain #2 HyperEVM** | concentration of the $239k/60 d (top bot 69 %, p50 $0.15): what would OUR share be? | next rung of the ladder, same adapters |
 | H6 | **M3 Base backruns** | 2nd day of the R9 token-family check; is the GULD/GROW family still there? | ~$13k/30 d est. if real (ESTIMATED) |
+| H8 | **Flash-loan census, all EVM chains** (NEW, the way to find UNSEEN strategies) | every tx that takes a flash loan (Aave V3 / Balancer / Morpho / Uniswap V3 flash events) on ~10 chains for 7 days → who profits, how much (token flows of the sender + tx.to), what contracts it touches → cluster by pattern → table: strategy x chain, $/30d all bots, leader share, median, p90 | it shows strategies we never thought of, measured, not guessed. Flash loans need no capital, so any cluster with leader < 80 % is a candidate |
 | H7 | **Unseen strategies** (open) | from the data in results/: anything that repeats, has no leader > 80 %, needs no capital | the edge pipeline (docs/LONG_TERM.md) |
+
+H8 notes: free data only (HyperSync for logs + public RPCs for receipts/prices; DefiLlama prices, unpriced = excluded).
+Topics from keccak (verify each, CLAUDE.md §10). Profit = net token flow to the tx sender and its contract, priced at
+the block (GROSS), minus gas (NET). Clusters by the set of protocols touched (liquidation, DEX arb, redemption, vault
+share-price, something new). Start with 1 day x 3 chains (sample first, BEFORE HANDING DUMIDU A RUN rule 4).
+NEVER: exploits of protocol bugs, sandwiching or front-running users (CLAUDE.md §9 STRATEGY) - those clusters are
+reported as "not ours", never built.
 
 Prompt template (H-sessions):
 > Research lead **H<n>** of docs/FABLE_WEEK.md. Use the data already in results/ and the tools in tools/ (public RPCs or
