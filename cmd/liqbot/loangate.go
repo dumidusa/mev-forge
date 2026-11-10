@@ -58,8 +58,13 @@ func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	out, err := ethCall(cctx, g.rpc, loan, data)
 	cancel()
+	if err != nil {
+		// fail closed for THIS plan, but do not cache: one RPC hiccup must not switch off the approved
+		// USDC / WETH markets for `retry` (review 2026-11-10); the next plan reads it again
+		return false
+	}
 	ok := false
-	if err == nil && len(out) == 32 {
+	if len(out) == 32 {
 		for _, b := range out[:16] { // any bit at or above 2^128
 			if b != 0 {
 				ok = true

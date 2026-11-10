@@ -75,6 +75,12 @@ func TestLoanGate(t *testing.T) {
 	if g.OK(ctx, down) {
 		t.Fatal("a node error must be not ok (fail closed)")
 	}
+	// ... but it is not cached: once the node answers (max allowance), the very next plan sees ok
+	before := n.calls
+	n.word[down] = strings.Repeat("f", 64)
+	if !g.OK(ctx, down) || n.calls != before+1 {
+		t.Fatalf("an RPC error must not be cached for the retry time (calls %d -> %d)", before, n.calls)
+	}
 	// a small allowance (1,000 USDC, 1e9 units) is not enough for "any size": treated as not approved
 	small := [20]byte{0x0f}
 	n.word[small] = strings.Repeat("0", 56) + "3b9aca00"
