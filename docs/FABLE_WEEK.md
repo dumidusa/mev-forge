@@ -70,7 +70,7 @@ runs dry first, and lives in its own files. Each build = its own chat + branch; 
 
 | # | Build | Done when | Why now |
 |---|---|---|---|
-| B1 | **Backtest harness**: replay recorded blocks (wave night 2026-11-09, races.csv) through the REAL detector + M1 + runner offline → "would we have won, at what NET?" | one command prints per-race: our plan, our bid, winner's bid, would-win, NET; matches the dry-run DECIDE lines on the same blocks | lets every later change (bid, batch, gas) be measured in minutes instead of waiting for the next crash |
+| B1 | **Backtest harness**: replay recorded blocks (wave night 2026-11-09, races.csv) through the REAL detector + M1 + runner offline → "would we have won, at what NET?" | one command prints per-race: our plan, our bid, winner's bid, would-win, NET; matches the dry-run DECIDE lines on the same blocks | lets every later change (bid, batch, gas) be measured in minutes instead of waiting for the next crash · 🟡 2026-11-10 built: `liqbot backtest` / `make backtest` (results/55-backtest); per-race lines ✅ on real wave-night blocks; `-compare` with the live DECIDE lines still to run on the server |
 | B2 | **HyperEVM chain #2 (dry-run)**: config + adapters (Morpho + HyperLend Aave fork), same core | `liqbot detect` on HyperEVM runs dry for 24 h on free RPCs, DECIDE lines appear | ladder rung 4; 0 % SVR there (OBSERVED) |
 | B3 | **H8 census tool** (research) | 1 day x 3 chains table; tests; in research_all.sh | finds strategies from data |
 | B4 | **Batch tuning** (-m1-wait-batch) with B1 | bid/batch rule that beats the single-tx plan on the wave-night races | winners pay ~$4/liq vs our ~$22 (ESTIMATED) |

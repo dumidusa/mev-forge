@@ -39,7 +39,10 @@ func usage() {
   liqbot clmm-check [--rpc https://mainnet.base.org] [--span 3] [--moves 0.0001,0.001,0.01,0.03,0.1]
       X5: local Uniswap V3 / Slipstream quotes vs the DEX quoter at the same block (wei-exact or exit 1)
   liqbot m3-detect [--duration 1h] [--max-usd 20000] [--tip-share 0.56]
-      M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)`)
+      M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)
+  liqbot backtest (--from N --to M | --races <recorded races.csv>) [--offline] [--compare <live decisions.csv>]
+      B1: replay past blocks through the real detector + M1 + Runner: per race our plan, our bid, the winner's bid,
+      would-win, NET. First run records the RPC answers (tape), later runs need no network. Never sends`)
 	os.Exit(2)
 }
 
@@ -74,6 +77,8 @@ func main() {
 		os.Exit(cmdClmmCheck(os.Args[2:]))
 	case "m3-detect":
 		os.Exit(cmdM3Detect(os.Args[2:]))
+	case "backtest":
+		os.Exit(cmdBacktest(os.Args[2:]))
 	default:
 		usage()
 	}
