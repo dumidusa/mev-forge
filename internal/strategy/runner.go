@@ -26,6 +26,10 @@ type Limits struct {
 	// (2026-11-09: 1,851 plans refused because 600k ASSUMED gas x 15.5 gwei ~ $22 > the $10 loss cap).
 	// 0 = the whole gas + tip (old rule). Measured by contracts/test/LostRace.t.sol.
 	RevertGas uint64
+	// MaxTxGasCents (AUDIT A3, 2026-11-10): a revert at the END of a tx (LowProfit, partial fill) burns the whole
+	// gas + tip, not RevertGas. One plan's full gas + tip must stay under this (0 = no limit). It also caps the
+	// batch size: a batch of 10 at the floor tip is ~$73 (ESTIMATED)
+	MaxTxGasCents int64
 
 	// O5: after a revert, every position (Opportunity.Groups) of that tx is skipped for this long, doubled
 	// for each further revert of the same position (capped at maxCooldown); a landed tx clears it.
@@ -43,6 +47,7 @@ type Outcome struct {
 	Reverted     bool     // included and reverted (we paid gas)
 	NetCents     int64    // realised NET (negative = loss), gas included
 	GasCostCents int64    // gas + L1 fee actually paid (0 for a validity tx that never landed)
+	TipCents     int64    // the priority-fee part of GasCostCents (0 = unknown); a WIN's tip is paid from its profit
 	Groups       []string // the plan's positions (Opportunity.Groups, or its Key): the cooldown unit
 }
 
@@ -230,6 +235,8 @@ func (r *Runner) check(m *module, p Plan) string {
 		return "validity-only: a normal tx can lose gas on a lost race"
 	case m.st.GasDayCents+budgetGas(p) > m.lim.MaxGasDayCents:
 		return fmt.Sprintf("gas budget: %d¢ spent today + %d¢ > %d¢", m.st.GasDayCents, budgetGas(p), m.lim.MaxGasDayCents)
+	case m.lim.MaxTxGasCents > 0 && p.GasCostCents > m.lim.MaxTxGasCents:
+		return fmt.Sprintf("tx gas cap: gas and tip if it reverts at the end %d¢ > %d¢", p.GasCostCents, m.lim.MaxTxGasCents)
 	case m.lim.MaxLossDayCents > 0 && -m.st.NetDayCents+worstCase(p, m.lim.RevertGas) > m.lim.MaxLossDayCents:
 		// worst case = it lands and reverts: gas + tip of the gas a revert burns. That must not break today's
 		// loss limit. A winning day raises NetDayCents, so the room for bids grows with profit (W6 scales from profit)
@@ -347,7 +354,13 @@ func (r *Runner) Record(name string, o Outcome) error {
 	m.roll(day(r.now()))
 	m.st.NetDayCents += o.NetCents
 	m.st.NetAllCents += o.NetCents
-	m.st.GasDayCents += o.GasCostCents
+	// AUDIT A3 N4 (2026-11-10): a WIN's tip is paid out of its own profit (the same rule as budgetGas before
+	// sending); counting it made 2-3 wins a day use up the $40 gas budget and stop M1 on a wave night
+	if o.Landed && o.NetCents > 0 && o.TipCents > 0 && o.TipCents <= o.GasCostCents {
+		m.st.GasDayCents += o.GasCostCents - o.TipCents
+	} else {
+		m.st.GasDayCents += o.GasCostCents
+	}
 	switch {
 	case o.Reverted:
 		m.st.Reverted++

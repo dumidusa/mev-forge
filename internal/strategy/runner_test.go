@@ -419,3 +419,34 @@ func TestAllowedRechecksAQueuedPlan(t *testing.T) {
 		t.Fatalf("no room left under the loss cap, got %q", why)
 	}
 }
+
+// AUDIT A3 follow-up (2026-11-10), hand numbers:
+//
+//	tx gas cap $25: a single liquidation at the floor (gas + tip $22.00) passes; a batch of 5 ($45.00) is refused
+//	  even on a fresh day (a revert at the END burns all of it, revert_gas does not apply)
+//	a WIN's tip is paid from its profit: win with gas $22.00 of which tip $21.50 -> gas budget +50¢, not +2,200¢;
+//	  a revert still counts its whole gas ($7.00)
+func TestTxGasCapAndWinTip(t *testing.T) {
+	r := NewRunner(nil, nil, nil)
+	m := &module{lim: Limits{Enabled: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 4_000,
+		MaxLossDayCents: 1_000, MaxRevertsInRow: 2, RevertGas: 200_000, MaxTxGasCents: 2_500}}
+	single := Plan{NetCents: 5_000, SizeCents: 100_000, GasCostCents: 2_200, TipCents: 2_150, GasUnits: 600_000, Waiting: true}
+	batch := Plan{NetCents: 20_000, SizeCents: 150_000, GasCostCents: 4_500, TipCents: 4_400, GasUnits: 1_200_000, Waiting: true}
+	if why := r.check(m, single); why != "" {
+		t.Fatalf("single at the floor must pass: %q", why)
+	}
+	if why := r.check(m, batch); !strings.HasPrefix(why, "tx gas cap") {
+		t.Fatalf("batch of 5 must hit the tx gas cap, got %q", why)
+	}
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	r2 := NewRunner(&sender{}, func() time.Time { return now }, nil)
+	_ = r2.Add(&fake{name: "m1"}, m.lim)
+	_ = r2.Record("m1", Outcome{Landed: true, NetCents: 3_000, GasCostCents: 2_200, TipCents: 2_150, Groups: []string{"a"}})
+	if g := r2.Stats()["m1"].GasDayCents; g != 50 {
+		t.Fatalf("a win counts only its gas: want 50¢, got %d", g)
+	}
+	_ = r2.Record("m1", Outcome{Reverted: true, NetCents: -700, GasCostCents: 700, TipCents: 680, Groups: []string{"b"}})
+	if g := r2.Stats()["m1"].GasDayCents; g != 750 {
+		t.Fatalf("a revert counts its whole gas: want 750¢, got %d", g)
+	}
+}

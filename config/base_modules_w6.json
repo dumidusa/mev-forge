@@ -8,6 +8,7 @@
     "max_loss_day_usd": 10,
     "max_reverts_in_row": 2,
     "revert_gas": 200000,
+    "max_tx_gas_usd": 25,
     "cooldown_after_revert_sec": 600,
     "slip_bps": 50,
     "gas_per_extra_liq": 150000,

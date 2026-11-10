@@ -28,6 +28,8 @@ type ModuleConfig struct {
 	// gas a lost race burns (our tx reverts early: a rival took the position); the worst-case loss gate
 	// prices a plan at this gas. 0 / omitted = the whole gas (old rule). Measured: contracts/test/LostRace.t.sol
 	RevertGas uint64 `json:"revert_gas,omitempty"`
+	// one tx's full gas + tip (a revert at the END burns it all) must stay below this; 0 / omitted = no limit
+	MaxTxGasUSD float64 `json:"max_tx_gas_usd,omitempty"`
 	// O5: skip a position this long after its tx reverted (doubles per further revert, max 6 h);
 	// 0 / omitted = 600 s. A cooldown is always on: a broken position must not eat the daily loss cap
 	CooldownSec int64 `json:"cooldown_after_revert_sec,omitempty"`
@@ -70,7 +72,7 @@ func (c ModuleConfig) Validate(name string) error {
 	var errs []string
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
 	for k, v := range map[string]float64{"min_net_usd": c.MinNetUSD, "max_size_usd": c.MaxSizeUSD,
-		"max_gas_day_usd": c.MaxGasDayUSD, "max_loss_day_usd": c.MaxLossDayUSD} {
+		"max_gas_day_usd": c.MaxGasDayUSD, "max_loss_day_usd": c.MaxLossDayUSD, "max_tx_gas_usd": c.MaxTxGasUSD} {
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
 			bad("%s = %v must be >= 0", k, v)
 		}
@@ -140,7 +142,7 @@ func (c ModuleConfig) Limits() Limits {
 	}
 	return Limits{Enabled: c.Enabled, Live: c.Live, MinNetCents: cents(c.MinNetUSD), MaxSizeCents: cents(c.MaxSizeUSD),
 		MaxGasDayCents: cents(c.MaxGasDayUSD), MaxLossDayCents: cents(c.MaxLossDayUSD), MaxRevertsInRow: c.MaxReverts,
-		ValidityOnly: c.ValidityOnly, RevertGas: c.RevertGas,
+		ValidityOnly: c.ValidityOnly, RevertGas: c.RevertGas, MaxTxGasCents: cents(c.MaxTxGasUSD),
 		CooldownAfterRevert: time.Duration(cool) * time.Second}
 }
 

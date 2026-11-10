@@ -173,6 +173,9 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 				res.TipCents = cents(weiUSD(new(big.Int).Mul(used, new(big.Int).Sub(price, base)), native))
 			}
 			res.Outcome.GasCostCents = cents(gasUSD)
+			if res.TipCents > 0 {
+				res.Outcome.TipCents = res.TipCents
+			}
 			if hexBig(r.Status).Sign() == 0 {
 				res.Status, res.Outcome.Reverted = "reverted", true
 				res.Outcome.NetCents = -res.Outcome.GasCostCents
