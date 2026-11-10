@@ -65,7 +65,9 @@ func cmdDetect(args []string) int {
 	driftEvery := fs.Duration("drift", time.Minute, "how often a background self-check runs; in turn: oracle prices == price(), positions, IRM rates + Aave math (each every 3 ticks)")
 	useAave := fs.Bool("aave", true, "also detect Aave V3 liquidations")
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
-	gasUsed := fs.Uint64("gas-used", 600_000, "ASSUMED gas of liquidate + swap, for NET (Week 3 measures it on a fork)")
+	// 2026-11-10: OUR contract, single liquidation, cold, 32 fork replays (ValidityReplay): p10 655k p50 734k p90 794k
+	// max 872k (OBSERVED). Was 600k ASSUMED -> our gas cost, tip and loss gates were ~20 % too low
+	gasUsed := fs.Uint64("gas-used", 750_000, "gas of OUR liquidate + swap (750k = fork-replay p50 734k OBSERVED, rounded up)")
 	txBytes := fs.Uint64("tx-bytes", 600, "ASSUMED signed tx size, for the L1 data fee")
 	keep := fs.Uint64("match-blocks", 300, "blocks a closed flag is kept to match a later Liquidate event (W2.6)")
 	outDir := fs.String("out-dir", "results/10-detect-live", "CSV + report folder")
@@ -470,9 +472,10 @@ func cmdDetect(args []string) int {
 		usdc, _ := dexquote.ParseAddr(cfg.Addr("usdc"))
 		g := m1Gas{rpc: rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
 			perLiq: mc1.GasPerExtraLiq, perLiqTx: 96}
-		if nw != nil {
-			g.observed = nw.gasObs.Load
-		}
+		// NO g.observed here (AUDIT 2026-11-10): the winners' per-liquidation gas (wave night p50 165k, they batch
+		// ~27 per tx) is THEIR cost, not ours. Pricing our plans with it made the tip ~4x cheaper than what our tx
+		// really pays (tip/gas x OUR gasUsed): a "win" could lose money, and the tx-gas / loss gates saw ~$5 instead
+		// of ~$28. The NET worker's shadow report may still use it; M1 prices OUR gas
 		var liquidator morpho.Addr
 		if a := cfg.Addr("liquidator"); a != "" {
 			liquidator = mustAddr(a)
@@ -488,7 +491,7 @@ func cmdDetect(args []string) int {
 			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
 			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps, LoanOK: loanOK,
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, SlipBps: mc1.SlipBps, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
