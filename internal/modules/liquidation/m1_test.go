@@ -393,3 +393,24 @@ func TestFlashAssets(t *testing.T) {
 		t.Fatalf("%d", got)
 	}
 }
+
+// AUDIT A1-1: the Liquidator pays Morpho from an allowance the OWNER set per loan token (approveSpender).
+// A market whose loan token was never approved cannot be liquidated by our contract: Morpho's transferFrom
+// reverts at the very end (after the liquidation and the sale ran) -> full gas paid, nothing won.
+// The module must drop such a market before it builds a tx.
+func TestSimulateLoanNotApproved(t *testing.T) {
+	asked := morpho.Addr{}
+	cfg := Config{LoanOK: func(_ context.Context, loan morpho.Addr) bool { asked = loan; return false }}
+	m := New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	if _, err := m.Simulate(context.Background(), detectOne(t, m)); !errors.Is(err, ErrLoanNotApproved) {
+		t.Fatalf("no allowance: got %v, want ErrLoanNotApproved", err)
+	}
+	if asked != usdc {
+		t.Fatalf("asked about %x, want the market's loan token", asked)
+	}
+	cfg.LoanOK = func(context.Context, morpho.Addr) bool { return true }
+	m = New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	if _, err := m.Simulate(context.Background(), detectOne(t, m)); err != nil {
+		t.Fatalf("approved loan token: %v", err)
+	}
+}

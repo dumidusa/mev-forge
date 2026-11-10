@@ -483,7 +483,12 @@ func cmdDetect(args []string) int {
 			waitBid = normalBid
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps,
+		var loanOK func(context.Context, morpho.Addr) bool
+		if liquidator != (morpho.Addr{}) { // AUDIT A1-1: only loan tokens the OWNER approved for Morpho
+			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
+			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
+		}
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, SlipBps: mc1.SlipBps, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},

@@ -58,6 +58,10 @@ cast send $L "approveSpender(address,address,uint256)" 0x42000000000000000000000
 cast call $L "isBot(address)(bool)" <LANE1 address> --rpc-url $RPC   # -> true
 ```
 
+Only USDC + WETH loan markets are approved here. M1 reads the allowance itself and **skips** a market whose loan
+token is not approved (AUDIT A1-1, `cmd/liqbot/loangate.go`): no revert, but no profit either. To add one later (EURC, cbBTC, …):
+the same `approveSpender` line with that token; the bot picks it up within 5 minutes, no restart.
+
 ## 5. Validity e2e on mainnet (QA gap G1, ~cents)
 
 docs/VALIDITY_E2E.md **Option C** with BOT as wallet A and LANE 1 as wallet B. It must print PASS (park →

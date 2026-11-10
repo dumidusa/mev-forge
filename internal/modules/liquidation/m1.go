@@ -128,6 +128,11 @@ type Config struct {
 	// by ArmOf(borrower): the same borrower always gets the same level, so the win rate per level can be
 	// measured live (a lost validity tx costs $0). Floor / cap of the waiting rule stay.
 	BidLevels []uint64
+
+	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
+	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
+	// nil = no check (no contract deployed: dry-run).
+	LoanOK func(ctx context.Context, loan morpho.Addr) bool
 }
 
 // ArmOf is the X2 experiment arm of a borrower: FNV-1a (32 bit) of its lowercase 0x address mod n. Python
@@ -409,6 +414,8 @@ func alone(o strategy.Opportunity) strategy.Opportunity {
 var (
 	ErrNoRoute  = errors.New("no DEX route sells the collateral")
 	ErrNoMargin = errors.New("no size is profitable after gas and the slippage buffer")
+	// ErrLoanNotApproved: the OWNER must run approveSpender(loanToken, MORPHO, max) once (docs/W6_DAY1.md step 4)
+	ErrLoanNotApproved = errors.New("loan token not approved for Morpho on the Liquidator")
 )
 
 // Simulate prices every size exactly (the same share of each borrower's max), sells the total collateral
@@ -422,6 +429,9 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	loanUSD, loanDec, ok := c.env.Token(mk.Params.LoanToken)
 	if !ok || loanUSD <= 0 {
 		return strategy.Plan{}, errors.New("loan token has no USD price")
+	}
+	if m.cfg.LoanOK != nil && !m.cfg.LoanOK(ctx, mk.Params.LoanToken) {
+		return strategy.Plan{}, fmt.Errorf("%w: %x", ErrLoanNotApproved, mk.Params.LoanToken)
 	}
 	type size struct {
 		bps            uint64
