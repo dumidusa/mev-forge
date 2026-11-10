@@ -1,0 +1,64 @@
+# Fable week: deep review + strategy hunt (2026-11-10 .. 11-16)
+
+Fable 5.1 / 5.2 access until Nov 16. W6 goes live Nov 13. So: **review the money path first, freeze it, then hunt.**
+
+```text
+Nov 10-12  AUDIT the live path (bugs cost real money)  ──► Nov 12 evening: CODE FREEZE for W6
+Nov 13     W6 day 1 (only fixes for real bugs after this)
+Nov 13-16  HUNT: new strategies + optimisation from data (research code only, never the live path)
+```
+
+## Rules for every session
+
+1. One session = one area below. Paste its prompt. Fable reads the code itself.
+2. Every finding = a failing test FIRST, then the fix (CLAUDE.md §10). No test → it is an opinion, not a bug.
+3. Findings go to `docs/AUDIT_2026-11.md`: severity (money-loss / missed-profit / cosmetic), file:line, test name.
+4. Numbers labeled OBSERVED / EXACT / ESTIMATED / ASSUMED. Strategy ideas get a card in docs/IDEAS.md with a $ estimate
+   and the data that would prove it (CLAUDE.md §6 priority rules decide what gets built).
+5. Before Nov 13: nothing that changes the live path without its tests + a dry run on the E5.
+
+## Part 1 · AUDIT (Nov 10-12), most money at risk first
+
+| # | Area | What to look for | Files |
+|---|---|---|---|
+| A1 | **Contract security** (real funds) | reentrancy via callbacks, who can call what, transient-storage misuse, route abuse (fake pool), minProfit math, rounding, approvals, a leaked BOT key's worst case | contracts/src/Liquidator.sol, contracts/test/* |
+| A2 | **Exact math** | Morpho liquidation math (seized/repaid/shares rounding), incentive factor, health check vs Morpho's own, uint256 overflow, float pre-filter vs exact | internal/liq, internal/morphosync, internal/liqtx, internal/modules/liquidation |
+| A3 | **Safety gates** | runner caps (min net, size, gas, loss, worst case, reverts, cooldown), bid rule clamps, kill switch, what happens on restart (daily counters!) | internal/strategy, internal/bid, config/base_modules_w6*.json |
+| A4 | **Sender / validity txs** | nonce handling across lanes, deadline, gas limit vs real gas, signing, predicate correctness vs Base docs, what if the price never moves | internal/sender, internal/validity, internal/signer, cmd/liqbot/live.go, cmd/liqbot/validity.go |
+| A5 | **RPC failure modes** | 429/403/timeouts/reorgs/lagging nodes/partial ranges/huge responses → missed blocks or WRONG state (worse than missed) | cmd/liqbot/rangefill.go, internal/chain, internal/eth, internal/dexquote |
+| A6 | **Concurrency** | data races (`go test -race ./...`), shared caches, atomic misuse, goroutine leaks over 7 days | cmd/liqbot, internal/oraclesync, internal/morphosync |
+| A7 | **Accounting** | pnl ledger = what really happened (receipts), NetDayCents sign, UTC day roll, gas in ETH vs USD | internal/strategy, internal/pnl, cmd/liqbot/pnl.go |
+| A8 | **Ops + keys** | keystore/password handling, logs never print secrets, Docker flags, `.env` perms, alert coverage | cmd/liqbot/live.go, Dockerfile, docs/W6_DAY1.md |
+
+Prompt template (A-sessions):
+> Audit area **A<n>** of docs/FABLE_WEEK.md in this repo. Read CLAUDE.md, docs/ENGINEERING_GUIDELINES.md and
+> docs/DEFI_CONTRACT_GUIDELINES.md first. Find real bugs only: for each, trace a concrete input from a real caller to
+> the failure, write a failing test, then the minimal fix, run all tests (go test -race ./... ; contracts:
+> tools/forge_cloud.sh). Record each finding in docs/AUDIT_2026-11.md (severity, file:line, test). No refactors,
+> no style changes. If you find nothing real, say so.
+
+## Part 2 · HUNT (Nov 13-16), research code only
+
+| # | Lead (data we already have) | Question | Why it may pay |
+|---|---|---|---|
+| H1 | **UNEXPLAINED 836 Morpho liquidations** (wave night: no plan from us, not SVR, not Aave) | what made them liquidatable that our detector did not see? (interest accrual, a different oracle, a market we do not index, pre-liquidation contracts, …) | 836 races we were blind to = the biggest known gap |
+| H2 | **Batching gap**: top winner batches ~27 liqs/tx (107k gas/liq) vs our single ~600k | exact gain of -m1-wait-batch on the wave-night races; best batch rule (EV per lane) | tip per liq ~$4 vs ~$22 (ESTIMATED) |
+| H3 | **Bidding** (statistics) | P(win) vs priority from race_winners + races.csv; EV-optimal bid per race size; is 15.5 gwei flat right? | the #1 profit lever (X1/X2 exist: re-fit on the new data) |
+| H4 | **Competitor forensics** | the 37 winners: lanes, gas, contracts, which markets each ignores → niches with leader < 80 % | RULE "prefer niches big teams ignore" |
+| H5 | **Chain #2 HyperEVM** | concentration of the $239k/60 d (top bot 69 %, p50 $0.15): what would OUR share be? | next rung of the ladder, same adapters |
+| H6 | **M3 Base backruns** | 2nd day of the R9 token-family check; is the GULD/GROW family still there? | ~$13k/30 d est. if real (ESTIMATED) |
+| H7 | **Unseen strategies** (open) | from the data in results/: anything that repeats, has no leader > 80 %, needs no capital | the edge pipeline (docs/LONG_TERM.md) |
+
+Prompt template (H-sessions):
+> Research lead **H<n>** of docs/FABLE_WEEK.md. Use the data already in results/ and the tools in tools/ (public RPCs or
+> HyperSync only, no paid data). Answer with numbers (median + p10/p90, labeled OBSERVED/ESTIMATED), say what
+> "our share" would be (P(win) vs bid, latency), flag concentration, and end with: build / don't build / measure more,
+> per CLAUDE.md §6. Research scripts go to tools/ with a test and a line in tools/research_all.sh.
+
+## Skipped this week (and why)
+
+| Area | Why not now |
+|---|---|
+| Solana runtime / tx building | a module only "after the gate" (CLAUDE.md §9 ARCHITECTURE): no profit yet |
+| Rust rewrite | the M1 check is 4-5 ms of a 200 ms block and RPC-bound (OBSERVED): speed is not our bottleneck |
+| New infra / paid data | budget rule: only from profit |
