@@ -67,3 +67,4 @@ Now: **Week 2 code is built** (`liqbot detect`, W2.1–W2.7) → live runs: W1.4
 | ASSUMED | a setting we chose (e.g. "you win 10%") |
 
 New runs write here automatically (each script has `--out-dir`). Big CSVs are git-ignored; READMEs and reports are kept.
+| 55 | [Backtest harness](55-backtest/) | B1: replay past blocks (wave night) through the real detector + M1 + Runner: would we have won, at what NET? | tool ✅ 2026-11-10 (smoke: 701 wave-night blocks, offline replay 3 s, repeatable); match with the live DECIDE lines not run yet | 🟡 run `make backtest` on the server + `-compare` |

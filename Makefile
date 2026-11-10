@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners backtest
 
 test:
 	go test ./... -count=1
@@ -125,3 +125,13 @@ research-arbtokens:
 # who won the newest dry run's races (priority, gas per liquidation, batching); PUBLIC=1 recommended
 research-winners:
 	./tools/research_all.sh winners
+
+# B1 backtest harness: replay past blocks through the REAL detector + M1 + Runner (never sends), results/55-backtest.
+# Default = the wave night core (2026-11-09: 1,377 of its 1,501 Morpho liquidations, OBSERVED) + 500 warm-up blocks.
+# First run needs an archive RPC and records a tape; then: make backtest ARGS=-offline (seconds, repeatable)
+BT_FROM ?= 54921500
+BT_TO ?= 54924000
+BT_MODULES ?= config/base_modules_w6.json
+backtest:
+	go build -o bin/liqbot ./cmd/liqbot
+	./bin/liqbot backtest -from $(BT_FROM) -to $(BT_TO) -modules-config $(BT_MODULES) $(ARGS)
