@@ -168,9 +168,14 @@ func (m *mon) rules(hot *eth.Client, mod *modRunner, minGasETH float64) []monito
 	}}}
 	if hot != nil {
 		rate := monitor.NewRate(func() int64 { return hot.Stats.Throttled.Load() + hot.Stats.Retried.Load() }, hot.Stats.Requests.Load)
+		var hy hysteresis
 		rs = append(rs, monitor.Rule{Kind: "RPC_ERRORS", Check: func() (bool, string) {
 			share, n := rate.Next()
-			return n >= 20 && share > 0.2, fmt.Sprintf("%.0f%% of %d hot RPC calls throttled / retried in the last check (add RPC2_URL?)", 100*share, n)
+			// 2026-11-10: dRPC free throttles 30-80 % of checks (the client retries, the bot keeps deciding): the
+			// old 20 % edge flapped and filled Discord. Alert only when it STAYS bad: > 90 % for 3 checks in a row,
+			// resolved after 3 checks < 50 %. The real stop signals are NO_BLOCK and M1_KILLED
+			on := hy.next(n >= 20 && share > 0.9, n < 20 || share < 0.5)
+			return on, fmt.Sprintf("%.0f%% of %d hot RPC calls throttled / retried, 3 checks in a row (the bot may be blind: check NO_BLOCK / DECIDE)", 100*share, n)
 		}})
 	}
 	if mod != nil {
@@ -186,4 +191,29 @@ func (m *mon) rules(hot *eth.Client, mod *modRunner, minGasETH float64) []monito
 		}})
 	}
 	return rs
+}
+
+// hysteresis: on after `need` bad checks in a row, off after `need` good ones (no flapping alerts).
+type hysteresis struct {
+	on        bool
+	bad, good int
+}
+
+func (h *hysteresis) next(bad, good bool) bool {
+	const need = 3
+	switch {
+	case bad:
+		h.bad, h.good = h.bad+1, 0
+	case good:
+		h.good, h.bad = h.good+1, 0
+	default: // in between: keep the state, reset both runs
+		h.bad, h.good = 0, 0
+	}
+	if !h.on && h.bad >= need {
+		h.on = true
+	}
+	if h.on && h.good >= need {
+		h.on = false
+	}
+	return h.on
 }

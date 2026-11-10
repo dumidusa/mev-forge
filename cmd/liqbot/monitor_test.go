@@ -28,9 +28,18 @@ func TestMonRulesAndMetrics(t *testing.T) {
 	hot.Stats.Requests.Add(100)
 	hot.Stats.Throttled.Add(30)
 	wd.Tick()
-	if len(lines) != 3 || !strings.Contains(strings.Join(lines, "|"), "NO_BLOCK no new block applied for 1m0s") ||
-		!strings.Contains(strings.Join(lines, "|"), "RPC_ERRORS 30% of 100") {
+	// 30 % throttled no longer alerts (2026-11-10: flapping noise); only > 90 % for 3 checks in a row does
+	if len(lines) != 2 || !strings.Contains(strings.Join(lines, "|"), "NO_BLOCK no new block applied for 1m0s") ||
+		strings.Contains(strings.Join(lines, "|"), "RPC_ERRORS") {
 		t.Fatalf("%v", lines)
+	}
+	for i := 0; i < 3; i++ {
+		hot.Stats.Requests.Add(100)
+		hot.Stats.Throttled.Add(95)
+		wd.Tick()
+	}
+	if !strings.Contains(strings.Join(lines, "|"), "RPC_ERRORS 95% of 100") {
+		t.Fatalf("3 checks > 90 %% must alert: %v", lines)
 	}
 	m.applied(123, 4.5)
 	wd.Tick()
@@ -51,7 +60,7 @@ func TestMonRulesAndMetrics(t *testing.T) {
 	var sb strings.Builder
 	m.reg.WriteText(&sb)
 	txt := sb.String()
-	for _, want := range []string{"liqbot_head_block 123", "liqbot_scan_ms 4.5", `liqbot_rpc_throttled_total{client="hot"} 30`,
+	for _, want := range []string{"liqbot_head_block 123", "liqbot_scan_ms 4.5", `liqbot_rpc_throttled_total{client="hot"} 315`,
 		`liqbot_liquidations_total{protocol="morpho",class="` + ClsMissed + `"} 1`, `liqbot_decisions_total{module="M1",action="dry-run"} 1`,
 		"liqbot_bot_gas_eth 0.001"} {
 		if !strings.Contains(txt, want) {
