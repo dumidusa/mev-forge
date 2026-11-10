@@ -13,7 +13,7 @@ the next one. Keys live in `~/mev-keys/` (outside the repo, `chmod 700`); never 
 |---|---|---|
 | **OWNER** (your Mac only, never on the server) | ~$3 of ETH | deploy (~$1) + setBot + approvals; **all profit arrives here** (as tokens) |
 | **BOT** (server) | **0.005 ETH ≈ $12** | the live gate needs ≥ `-min-gas-eth 0.005`; pays gas + tip of landed txs |
-| **LANE 1** (server) | ~0.012 ETH ≈ $28 | the validity lane (parks the waiting tx and pays its tip when it wins: ~$22 per win at the 15.5 gwei floor × 600k ASSUMED gas, ESTIMATED; refill from profit) |
+| **LANE 1** (server) | **0.02 ETH ≈ $48** | the validity lane. A tx is only valid if the wallet holds gas limit × max fee (EXACT, EIP-1559): 900k × 15.5 gwei = 0.014 ETH, at the 20 gwei cap 0.018 ETH (AUDIT A3-3: 0.012 could never send; the live gate now checks it). A win pays ~0.005–0.009 ETH of tip (ESTIMATED) → **refill after each win**, or the next tx is refused. This balance is also the most the bot can ever lose |
 | buffer | ~$20 | refills / a bad day |
 
 The tip is paid in ETH from BOT / LANE, and the profit arrives as USDC / WETH in OWNER. So refill BOT / LANE from
@@ -31,7 +31,7 @@ Write down the 3 addresses (addresses are public; the files + passwords are secr
 ## 2. Fund (Base mainnet)
 
 Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.005 ETH to BOT,
-0.012 ETH to LANE 1 (it pays the winning tips). Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
+0.02 ETH to LANE 1 (it pays the winning tips; below 0.014 ETH no tx is valid). Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
 
 ## 3. Deploy the Liquidator (OWNER pays, ~$1)
 

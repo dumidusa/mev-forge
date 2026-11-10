@@ -391,3 +391,35 @@ func TestQueueBoundsAndNewestPlanPerKey(t *testing.T) {
 		t.Fatalf("newest plan per key: head %d prio %d", c.Head.Number, c.Priority)
 	}
 }
+
+// AUDIT A3-1: Refill / Repark send without the Runner. With Allow wired (Runner.Allowed), a plan the Runner
+// would refuse NOW (kill switch, loss cap, cooldown) is dropped: nothing reaches the sequencer.
+func TestRefillAndReparkAskTheGate(t *testing.T) {
+	f := &fake{nonces: map[string]uint64{a0: 7}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	ctx := context.Background()
+	if err := s.Send(ctx, "M1", vtx("m:u1", 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Send(ctx, "M1", vtx("m:u2", 100)); !errors.Is(err, ErrNoLane) || s.Queued() != 1 {
+		t.Fatalf("second plan must be queued: %v", err)
+	}
+	asked := 0
+	s.Allow = func(module string, p strategy.Plan) string { asked++; return "killed: 3 reverts in a row" }
+	rs, err := s.Settle(ctx, 111) // bound 110 passed, nonce still 7: expired unused
+	if err != nil || len(rs) != 1 || rs[0].Included {
+		t.Fatalf("settle: %v %+v", err, rs)
+	}
+	head := chain.Header{Number: 111, BaseFee: 5_000_000, Timestamp: 10}
+	notes := s.Refill(ctx, head, rs)
+	if len(f.sent) != 1 || s.Queued() != 0 || len(s.Waiting()) != 0 || asked != 2 {
+		t.Fatalf("a refused plan must not be parked: sent %d queued %d asked %d notes %v", len(f.sent), s.Queued(), asked, notes)
+	}
+	if ok, why := s.Repark(ctx, head, rs[0]); ok || !strings.HasPrefix(why, "killed") || len(f.sent) != 1 {
+		t.Fatalf("repark must ask the gate too: %v %q", ok, why)
+	}
+	s.Allow = func(string, strategy.Plan) string { return "" }
+	if ok, why := s.Repark(ctx, head, rs[0]); !ok || len(f.sent) != 2 {
+		t.Fatalf("an allowed plan parks again: %q", why)
+	}
+}

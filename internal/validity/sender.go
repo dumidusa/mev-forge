@@ -101,6 +101,11 @@ type Sender struct {
 	Chain        RPC // reads: nonces
 	FeeCapMul    uint64
 	ExpiryBlocks uint64
+	// Allow (AUDIT A3-1): asked before a plan is parked AGAIN by Refill / Repark (strategy.Runner.Allowed):
+	// "" = go. Without it the kill switch, the day caps and the cooldown stop only NEW plans, while queued
+	// and expired ones keep going out until their contract deadline. nil = no gate (tests, dry tools).
+	// Set it before the first Send.
+	Allow func(module string, p strategy.Plan) string
 
 	mu    sync.Mutex
 	lanes []lane
@@ -371,6 +376,11 @@ func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool,
 	if r.Included {
 		return false, "included"
 	}
+	if s.Allow != nil {
+		if why := s.Allow(r.Module, r.Tx.Plan); why != "" {
+			return false, why
+		}
+	}
 	if ok, why := s.stillValid(ctx, head, r.Tx); !ok {
 		return false, why
 	}
@@ -448,6 +458,13 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			s.enqueue(c.module, c.tx, c.tx.Cond.(*Cond))
 			s.mu.Unlock()
 			continue
+		}
+		if s.Allow != nil { // before any RPC: a killed module must not even read storage
+			if why := s.Allow(c.module, c.tx.Plan); why != "" {
+				drop(c.key)
+				notes = append(notes, fmt.Sprintf("%s not parked: %s", c.key, why))
+				continue
+			}
 		}
 		if ok, why := s.stillValid(ctx, head, c.tx); !ok {
 			drop(c.key)

@@ -378,3 +378,44 @@ func TestRevertGasValidate(t *testing.T) {
 		t.Fatal("Limits must carry revert_gas")
 	}
 }
+
+// AUDIT A3-1: the validity sender re-parks expired plans and parks queued ones by itself (Refill), long
+// after the Runner's check. Allowed is the Runner's answer at THAT moment: a killed module, a used-up
+// loss budget or a cooling position must stop them too.
+func TestAllowedRechecksAQueuedPlan(t *testing.T) {
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	r := NewRunner(&sender{}, func() time.Time { return now }, nil)
+	l := Limits{Enabled: true, Live: true, MinNetCents: 100, MaxSizeCents: 200_000, MaxGasDayCents: 4_000,
+		MaxLossDayCents: 1_000, MaxRevertsInRow: 2, RevertGas: 200_000, CooldownAfterRevert: 10 * time.Minute}
+	_ = r.Add(&fake{name: "m1"}, l)
+	// hand numbers: gas + tip $22.00 for 600k gas -> a lost race (200k) = $7.34
+	p := Plan{Opp: Opportunity{Key: "mkt:u1", Groups: []string{"mkt:u1"}}, NetCents: 5_000, SizeCents: 100_000,
+		GasCostCents: 2_200, TipCents: 2_100, GasUnits: 600_000, Waiting: true}
+	if why := r.Allowed("m1", p); why != "" {
+		t.Fatalf("fresh day: allowed, got %q", why)
+	}
+	if why := r.Allowed("nope", p); why == "" {
+		t.Fatal("unknown module must not be allowed")
+	}
+	// another position reverts at the END of its tx: the full $13.00 is gone (more than the $10 cap) -> kill
+	_ = r.Record("m1", Outcome{Reverted: true, NetCents: -1_300, GasCostCents: 1_300, Groups: []string{"mkt:u9"}})
+	if why := r.Allowed("m1", p); !strings.HasPrefix(why, "killed") {
+		t.Fatalf("after the kill switch a queued plan must be refused, got %q", why)
+	}
+	_ = r.Reset("m1")
+	now = now.Add(24 * time.Hour) // new day: budgets are back
+	if why := r.Allowed("m1", p); why != "" {
+		t.Fatalf("new day after a reset: %q", why)
+	}
+	// its own position reverted (small loss, no kill): cooling -> refused
+	_ = r.Record("m1", Outcome{Reverted: true, NetCents: -100, GasCostCents: 100, Groups: []string{"mkt:u1"}})
+	if why := r.Allowed("m1", p); !strings.HasPrefix(why, "cooldown") {
+		t.Fatalf("a cooling position must be refused, got %q", why)
+	}
+	// loss budget: $3.00 lost today + $7.34 > $10
+	now = now.Add(time.Hour)
+	_ = r.Record("m1", Outcome{Landed: true, NetCents: -200, GasCostCents: 10, Groups: []string{"mkt:u1"}})
+	if why := r.Allowed("m1", p); !strings.HasPrefix(why, "worst case") {
+		t.Fatalf("no room left under the loss cap, got %q", why)
+	}
+}
