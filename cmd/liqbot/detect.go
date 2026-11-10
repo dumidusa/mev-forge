@@ -496,7 +496,7 @@ func cmdDetect(args []string) int {
 		var snd strategy.Sender
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
-				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, logf: logf,
+				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, txGas: m1.GasLimit(1), logf: logf,
 				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
 			if err != nil {
 				return fail("live", err)
@@ -510,7 +510,7 @@ func cmdDetect(args []string) int {
 		}
 		m1.SetCooling(func(g string) bool { _, c := r.Cooling(liquidation.Name, g); return c }) // O5, before the first event
 		if s, ok := snd.(startOnFirstUse); ok {
-			s.start(r.Record) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
+			s.start(r.Record, r.Allowed) // live: receipts -> Runner.Record (kill switch + day limits on REAL results)
 		}
 		r.StatePath = filepath.Join("data", "modules_state_"+cfg.Chain+".json") // a kill survives a restart (W5.3)
 		if err := r.LoadState(r.StatePath); err != nil {

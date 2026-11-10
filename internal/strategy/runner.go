@@ -378,6 +378,29 @@ func (r *Runner) Record(name string, o Outcome) error {
 	return nil
 }
 
+// Allowed (AUDIT A3-1) is check + cooldown for a plan that is sent again LATER, outside Handle: the validity
+// sender re-parks expired plans and parks queued ones for minutes after the Runner said yes. "" = still ok.
+// A killed / switched-off module, a used-up day budget or a cooling position refuses it.
+func (r *Runner) Allowed(name string, p Plan) string {
+	r.mu.Lock()
+	m, ok := r.mods[name]
+	if ok {
+		m.roll(day(r.now()))
+	}
+	on := ok && m.lim.Enabled && m.lim.Live
+	r.mu.Unlock()
+	switch {
+	case !ok:
+		return "unknown strategy module " + name
+	case !on:
+		return "module is off or not live"
+	}
+	if why := r.check(m, p); why != "" {
+		return why
+	}
+	return r.cooling(name, p.Opp)
+}
+
 func (r *Runner) persist(name string) {
 	if r.StatePath == "" {
 		return
