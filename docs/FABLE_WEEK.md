@@ -63,6 +63,26 @@ Prompt template (H-sessions):
 > "our share" would be (P(win) vs bid, latency), flag concentration, and end with: build / don't build / measure more,
 > per CLAUDE.md §6. Research scripts go to tools/ with a test and a line in tools/research_all.sh.
 
+## Part 3 · BUILD in parallel (any day, never on the live path)
+
+Rule change (Dumidu 2026-11-10): build next to W6 instead of waiting. Safe only because each item is OFF by default,
+runs dry first, and lives in its own files. Each build = its own chat + branch; I review before merge.
+
+| # | Build | Done when | Why now |
+|---|---|---|---|
+| B1 | **Backtest harness**: replay recorded blocks (wave night 2026-11-09, races.csv) through the REAL detector + M1 + runner offline → "would we have won, at what NET?" | one command prints per-race: our plan, our bid, winner's bid, would-win, NET; matches the dry-run DECIDE lines on the same blocks | lets every later change (bid, batch, gas) be measured in minutes instead of waiting for the next crash |
+| B2 | **HyperEVM chain #2 (dry-run)**: config + adapters (Morpho + HyperLend Aave fork), same core | `liqbot detect` on HyperEVM runs dry for 24 h on free RPCs, DECIDE lines appear | ladder rung 4; 0 % SVR there (OBSERVED) |
+| B3 | **H8 census tool** (research) | 1 day x 3 chains table; tests; in research_all.sh | finds strategies from data |
+| B4 | **Batch tuning** (-m1-wait-batch) with B1 | bid/batch rule that beats the single-tx plan on the wave-night races | winners pay ~$4/liq vs our ~$22 (ESTIMATED) |
+| B5 | **Cross-review**: a fresh chat reviews another chat's branch adversarially before I merge | written verdict per finding | two independent reads catch more than one |
+
+## Missing from Part 1 (add to the audit list)
+
+| # | Area | What |
+|---|---|---|
+| A9 | **Restart + state** | after a crash/restart: daily counters, nonces, parked validity txs still pending, cooldowns. Must never double-send or forget a loss |
+| A10 | **Property / fuzz tests on Go math** | random positions: exact uint256 path == Morpho's own formulas (go test -fuzz), float pre-filter never drops a real liquidation |
+
 ## Skipped this week (and why)
 
 | Area | Why not now |
