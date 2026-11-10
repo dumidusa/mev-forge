@@ -68,3 +68,4 @@ Now: **Week 2 code is built** (`liqbot detect`, W2.1–W2.7) → live runs: W1.4
 
 New runs write here automatically (each script has `--out-dir`). Big CSVs are git-ignored; READMEs and reports are kept.
 | 55 | [Backtest harness](55-backtest/) | B1: replay past blocks (wave night) through the real detector + M1 + Runner: would we have won, at what NET? | tool ✅ 2026-11-10 (smoke: 701 wave-night blocks, offline replay 3 s, repeatable); match with the live DECIDE lines not run yet | 🟡 run `make backtest` on the server + `-compare` |
+| 56 | [H1 unexplained](56-h1-unexplained/) | why were 667 wave-night liquidations UNEXPLAINED and 977 without a plan? (every one checked on-chain) | 77 % of GROSS = SVR auction; ≈ $110k = SVR prices that turn public (delayed fallback, same-block leftovers) which we only poll; 1 bug fixed (> 32 hits per market per scan lost their plan) | 🟡 measure the SVR fallback over 30 days |

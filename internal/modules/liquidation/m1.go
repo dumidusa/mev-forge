@@ -245,8 +245,16 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		hits  []liq.MorphoHit
 		gross float64
 	}
-	groups := map[morpho.ID]*group{}
-	var order []morpho.ID // keep the scanner's order: deterministic output
+	// H1 (wave night, OBSERVED: 135 NEW hits of one market in one scan): a full batch starts the NEXT candidate
+	// of that market. The scanner hands a position over only once (when it becomes unhealthy), so a hit left
+	// out here never got a plan.
+	type chunk struct {
+		id morpho.ID
+		g  *group
+		n  int // 1 = the market's first candidate
+	}
+	open := map[morpho.ID]*chunk{}
+	var order []*chunk // keep the scanner's order: deterministic output
 	for i := range b.Hits {
 		h := &b.Hits[i]
 		if h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
@@ -263,22 +271,27 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		if gross < m.cfg.MinGrossUSD {
 			continue
 		}
-		g := groups[h.Key.Market]
-		if g == nil {
-			g = &group{}
-			groups[h.Key.Market] = g
-			order = append(order, h.Key.Market)
+		c := open[h.Key.Market]
+		if c == nil || len(c.g.hits) >= liqtx.MaxBatch {
+			n := 1
+			if c != nil {
+				n = c.n + 1
+			}
+			c = &chunk{id: h.Key.Market, g: &group{}, n: n}
+			open[h.Key.Market] = c
+			order = append(order, c)
 		}
-		if len(g.hits) < liqtx.MaxBatch { // the rest waits for the next block (still unhealthy -> found again)
-			g.hits, g.gross = append(g.hits, *h), g.gross+gross
-		}
+		c.g.hits, c.g.gross = append(c.g.hits, *h), c.g.gross+gross
 	}
 	out := make([]strategy.Opportunity, 0, len(order))
-	for _, id := range order {
-		g := groups[id]
+	for _, c := range order {
+		id, g := c.id, c.g
 		key := id.String() + ":" + g.hits[0].Key.User.String()
 		if len(g.hits) > 1 {
 			key = fmt.Sprintf("%s:batch%d", id.String(), len(g.hits))
+			if c.n > 1 { // a 2nd full batch would repeat the key: the Runner handles a key once per event
+				key += fmt.Sprintf(":c%d", c.n)
+			}
 		}
 		gs := make([]string, len(g.hits))
 		for i := range g.hits {
