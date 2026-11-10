@@ -11,9 +11,12 @@ package sender
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +38,16 @@ type Watcher struct {
 	Timeout    time.Duration // no receipt after this = not included (0 = 2 min)
 	Now        func() time.Time
 
+	// Path (AUDIT A9-1): the journal of txs not booked yet (waiting for a receipt, or parked in the sequencer).
+	// Saved on every change, read back by Restore after a restart. "" = memory only (tests).
+	Path string
+	// Dropped (AUDIT A9-2): called for a tx booked as not-included (the normal sender re-reads its nonce).
+	Dropped func(Pending)
+
 	mu      sync.Mutex
 	pending []Pending
+	parked  []Pending // SetParked: validity txs still waiting; journal only, Poll never reads them
+	saveErr error
 }
 
 // Result is one finished tx (logs / report / the W6.3 PnL ledger).
@@ -65,6 +76,9 @@ func (w *Watcher) now() time.Time {
 func (w *Watcher) Add(ps ...Pending) {
 	w.mu.Lock()
 	w.pending = append(w.pending, ps...)
+	if len(ps) > 0 {
+		w.save()
+	}
 	w.mu.Unlock()
 }
 
@@ -161,11 +175,21 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 				continue
 			}
 			res = Result{Pending: p, Status: "not-included"}
+			if w.Dropped != nil {
+				w.Dropped(p) // A9-2: its nonce may be free again
+			}
 		default:
 			used, price, l1 := hexBig(r.GasUsed), hexBig(r.GasPrice), hexBig(r.L1Fee)
 			wei := new(big.Int).Mul(used, price)
 			wei.Add(wei, l1)
 			native := w.NativeUSD()
+			if native <= 0 { // A7-1: no ETH price = the gas would be booked as $0; wait for the next snapshot
+				if firstErr == nil {
+					firstErr = fmt.Errorf("no native price yet: tx 0x%x stays pending", p.Hash[:6])
+				}
+				keep = append(keep, p)
+				continue
+			}
 			gasUSD := weiUSD(wei, native)
 			res = Result{Pending: p, Block: hexBig(r.Block).Uint64(), GasUsed: used.Uint64(), TipCents: -1,
 				L1Cents: cents(weiUSD(l1, native))}
@@ -217,10 +241,107 @@ func (w *Watcher) Poll(ctx context.Context) ([]Result, error) {
 		}
 		done = append(done, res)
 	}
-	if len(keep) > 0 {
-		w.mu.Lock()
-		w.pending = append(keep, w.pending...)
-		w.mu.Unlock()
+	w.mu.Lock()
+	w.pending = append(keep, w.pending...)
+	if len(todo) > 0 {
+		w.save()
 	}
+	if firstErr == nil {
+		firstErr, w.saveErr = w.saveErr, nil
+	}
+	w.mu.Unlock()
 	return done, firstErr
+}
+
+// journalTx is one tx of the journal: what Poll needs to book it (the plan's payloads are not kept).
+type journalTx struct {
+	Hash   string   `json:"hash"`
+	Nonce  uint64   `json:"nonce"`
+	Module string   `json:"module"`
+	SentNs int64    `json:"sent_ns"`
+	Key    string   `json:"key,omitempty"`
+	Groups []string `json:"groups,omitempty"`
+}
+
+// save writes pending + parked (temp file + rename: never half a file). Call with w.mu held.
+func (w *Watcher) save() {
+	if w.Path == "" {
+		return
+	}
+	out := make([]journalTx, 0, len(w.pending)+len(w.parked))
+	for _, p := range append(append([]Pending(nil), w.pending...), w.parked...) {
+		m := p.Module
+		if m == "" {
+			m = p.Plan.Opp.Module
+		}
+		out = append(out, journalTx{Hash: hex.EncodeToString(p.Hash[:]), Nonce: p.Nonce, Module: m, SentNs: p.SentAt.UnixNano(),
+			Key: p.Plan.Opp.Key, Groups: p.Plan.Opp.Groups})
+	}
+	b, err := json.Marshal(out)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(w.Path), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(w.Path+".tmp", b, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(w.Path+".tmp", w.Path)
+	}
+	if err != nil {
+		w.saveErr = fmt.Errorf("pending journal %s: %w", w.Path, err)
+	}
+}
+
+// SetParked tells the journal which validity txs wait in the sequencer now (call every tick). A parked tx can
+// fire after a restart; the next run then looks for its receipt like any sent tx (none = not included, $0).
+func (w *Watcher) SetParked(ps []Pending) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	same := len(ps) == len(w.parked)
+	for i := 0; same && i < len(ps); i++ {
+		same = ps[i].Hash == w.parked[i].Hash
+	}
+	if same {
+		return
+	}
+	w.parked = append([]Pending(nil), ps...)
+	w.save()
+}
+
+// Restore puts the journal's txs back into the pending list (call once at start, before the first Poll).
+// Missing file = fresh start. A broken file is an error (the live loop logs it: those txs are not booked).
+func (w *Watcher) Restore() (int, error) {
+	if w.Path == "" {
+		return 0, nil
+	}
+	b, err := os.ReadFile(w.Path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var in []journalTx
+	if err := json.Unmarshal(b, &in); err != nil {
+		return 0, fmt.Errorf("pending journal %s: %w", w.Path, err)
+	}
+	seen := map[[32]byte]bool{}
+	var ps []Pending
+	for _, j := range in {
+		h, err := hex.DecodeString(j.Hash)
+		if err != nil || len(h) != 32 {
+			return 0, fmt.Errorf("pending journal %s: bad hash %q", w.Path, j.Hash)
+		}
+		p := Pending{Hash: [32]byte(h), Nonce: j.Nonce, Module: j.Module, SentAt: time.Unix(0, j.SentNs),
+			Plan: strategy.Plan{Opp: strategy.Opportunity{Module: j.Module, Key: j.Key, Groups: j.Groups}}}
+		if !seen[p.Hash] {
+			seen[p.Hash] = true
+			ps = append(ps, p)
+		}
+	}
+	w.mu.Lock()
+	w.pending = append(ps, w.pending...)
+	w.save()
+	w.mu.Unlock()
+	return len(ps), nil
 }
