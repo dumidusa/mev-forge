@@ -94,6 +94,7 @@ func (t *btTap) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error)
 	t.n.Add(1)
 	s := btSend{Seq: t.seq, Block: t.block, Key: p.Opp.Key, Waiting: waiting, Liqs: len(keys), NetCents: p.NetCents, SizeCents: p.SizeCents,
 		GasCents: p.GasCostCents, TipCents: p.TipCents, TipWei: tip, GasUnits: p.GasUnits}
+	s.BaseFee, s.NativeUSD, _ = liquidation.PlanFees(p)
 	for _, k := range keys {
 		pk := raceKey(k)
 		if len(t.sends[pk]) < 4096 { // bounded: a position re-planned for hours
@@ -294,6 +295,7 @@ func cmdBacktest(args []string) int {
 	bidWait := fs.Int64("bid-waiting-bps", -1, "override the file's waiting-plan bid share (bps of NET); -1 = keep")
 	compare := fs.String("compare", "", "decisions.csv of the LIVE dry run on the same blocks: report how well the replay matches its DECIDE lines")
 	compareTol := fs.Uint64("compare-blocks", 50, "a live and a replayed decision of the same key match when their blocks are this close (50 = 10 s)")
+	bidSweep := fs.Bool("bid-sweep", false, "H3: after the replay, re-judge every in-time race under 8 bid rules (flat 15.5 · cap 17/25/40/60 gwei · 3/10/20 % of NET): wins, NET after tip, lane ETH, worst case per tx")
 	show := fs.Int("show", 0, "print at most this many RACE lines (0 = all; the report file always has all)")
 	fs.Parse(args)
 	set := map[string]bool{}
@@ -953,6 +955,18 @@ func cmdBacktest(args []string) int {
 	if s.FeeRaces > 0 {
 		row("fee races (same block)", fmt.Sprintf("%d: our bid above the winner's in %d (%.0f %%) · ours p50 %s gwei · winners p50 %s / p90 %s gwei (OBSERVED winners)",
 			s.FeeRaces, s.Beat, pc(s.Beat, s.FeeRaces), gwei(s.OurTipP50), gwei(s.WinPrioP50), gwei(s.WinPrioP90)))
+	}
+	if *bidSweep {
+		base := waitBid
+		if base.CapWei == 0 {
+			base = normalBid
+		}
+		rows := bidSweepRun(results, sweepRules(base), *delay, mc1.RevertGas)
+		writeBidSweep(both, rows, base, mc1.RevertGas)
+		if cf, err := os.Create(filepath.Join(*outDir, "backtest_"+stamp+"_bidsweep.csv")); err == nil {
+			writeBidSweepCSV(cf, rows)
+			cf.Close()
+		}
 	}
 	if s.GasWinP50 > 0 {
 		row("winners' gas per liquidation", fmt.Sprintf("median %d (OBSERVED) vs our %d + %d per extra (ASSUMED until 5 winners are seen)", s.GasWinP50, *gasUsed, mc1.GasPerExtraLiq))

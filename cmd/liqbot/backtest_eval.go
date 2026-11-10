@@ -38,6 +38,8 @@ type btSend struct {
 	TipCents  int64
 	TipWei    uint64
 	GasUnits  uint64
+	BaseFee   uint64  // of the plan's block (wei per gas); 0 = unknown
+	NativeUSD float64 // gas token price the plan was priced at; 0 = unknown (the plan is left out of a bid sweep)
 }
 
 // btRace is one real Morpho liquidation as the replayed detector classified it (a races.csv row).
