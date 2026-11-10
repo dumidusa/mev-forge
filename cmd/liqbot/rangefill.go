@@ -267,6 +267,16 @@ func isArchive(err error) bool {
 // splitGetter: a range within maxAge blocks of the head goes to `primary` (whole blocks when whole: no address
 // list, for providers with an address cap); an older range (catch-up after loading or a stall), or one that
 // primary refuses as archive, goes to `fallback` with the address list. head() = the newest polled head.
+// rangeThrottled: a rate limit from the range provider, typed (eth.IsThrottle) or as the client's text
+// ("still rate-limited after 0 waits ...: http 429", E5 2026-11-10)
+func rangeThrottled(err error) bool {
+	if eth.IsThrottle(err) {
+		return true
+	}
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "429") || strings.Contains(m, "rate-limited") || strings.Contains(m, "rate limit")
+}
+
 func splitGetter(primary, fallback getLogsRange, whole bool, head func() uint64, maxAge uint64, st *rangeStats) getLogsRange {
 	return func(ctx context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
 		if h := head(); h > from+maxAge {
@@ -278,7 +288,9 @@ func splitGetter(primary, fallback getLogsRange, whole bool, head func() uint64,
 			send = nil
 		}
 		logs, err := primary(ctx, from, to, send)
-		if err != nil && isArchive(err) {
+		// an archive refusal OR a rate limit (2026-11-10 E5: 21 min of 429s on the range provider, 0 blocks
+		// applied, the loop only retried at the next poll): ask the other provider for this range now
+		if err != nil && (isArchive(err) || rangeThrottled(err)) {
 			st.Fallback++
 			return fallback(ctx, from, to, addrs)
 		}

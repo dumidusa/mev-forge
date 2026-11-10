@@ -257,13 +257,15 @@ func TestSplitGetter(t *testing.T) {
 	get(context.Background(), 4_000, 4_019, addrs) // catch-up: 6,000 blocks old -> fallback, with addresses
 	primaryErr = errors.New("rpc error -32000: Archive, Debug and Trace requests are not available on your current plan")
 	get(context.Background(), 9_990, 10_000, addrs) // refused as archive -> fallback
-	primaryErr = errors.New("429 Too Many Requests")
-	if _, err := get(context.Background(), 9_995, 10_000, addrs); err == nil { // other errors are NOT rerouted
-		t.Fatal("a 429 must come back as an error (retry rules in rangeFollow)")
+	primaryErr = errors.New("eth_getLogs: still rate-limited after 0 waits (lower --rps or --workers): eth_getLogs: http 429")
+	get(context.Background(), 9_995, 10_000, addrs) // 2026-11-10 E5: a 429 is rerouted too (was: stuck 21 min)
+	primaryErr = errors.New("HTTP 400 bad request")
+	if _, err := get(context.Background(), 9_998, 10_000, addrs); err == nil { // other errors are NOT rerouted
+		t.Fatal("a 400 must come back as an error (retry rules in rangeFollow)")
 	}
 	want := []call{{"primary", 9_950, true}, {"fallback", 4_000, false}, {"primary", 9_990, true},
-		{"fallback", 9_990, false}, {"primary", 9_995, true}}
-	if fmt.Sprint(calls) != fmt.Sprint(want) || st.Fallback != 2 {
+		{"fallback", 9_990, false}, {"primary", 9_995, true}, {"fallback", 9_995, false}, {"primary", 9_998, true}}
+	if fmt.Sprint(calls) != fmt.Sprint(want) || st.Fallback != 3 {
 		t.Fatalf("calls %v\nwant  %v\nfallback %d", calls, want, st.Fallback)
 	}
 	if !isArchive(errors.New("Archive, Debug and Trace requests are not available")) || isArchive(errors.New("HTTP 400")) {
