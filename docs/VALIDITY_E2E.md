@@ -54,7 +54,8 @@ About 1 minute. Prints PASS / FAIL per step and saves `results/34-validity-e2e/v
 
 ## Option C: no test ETH → the same test on Base MAINNET (~cents)
 
-Use the two TEST wallets (never the bot or owner key), each with a little real ETH **on Base** (e.g. one
+Use the two TEST wallets (never the owner key, never a wallet that holds funds; W6 day 1 uses the fresh BOT + LANE 1
+wallets on purpose, docs/W6_DAY1.md step 5), each with a little real ETH **on Base** (e.g. one
 Binance withdrawal on the "Base" network, then `cast send` a share to the other wallet).
 
 ```bash

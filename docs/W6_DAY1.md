@@ -3,6 +3,13 @@
 Only after the W5.7 week passed (docs/W57_RUNBOOK.md §4). Every step is small, and you see its result before
 the next one. Keys live in `~/mev-keys/` (outside the repo, `chmod 700`); never paste a key or password in a chat.
 
+**Dress rehearsal 2026-11-11** (local anvil fork of Base, throwaway keys, stand-in sequencer; nothing on mainnet):
+steps 1–5 and 7–8 ran end to end; a planted cbETH/USDC borrower was parked by LANE 1, fired one block after the feed
+moved and paid OWNER 96.79 USDC (gas used 473,554 × 15.5 gwei = 0.00734 ETH, OBSERVED on the fork; NET $81.70 in
+`liqbot pnl`). After that one win LANE 1 held 0.0147 ETH < 0.0192: **no more parks until the refill**, and `LOW_GAS`
+reads the balance every 5 min, so the alert can come up to 5 min after the win. What the fork can NOT prove: the real
+sequencer's validity RPC (step 5 on mainnet), real rivals, the L1 data fee, free-RPC limits.
+
 ```text
  1 wallets ──► 2 fund ──► 3 deploy ──► 4 roles + approvals ──► 5 validity e2e ──► 6 alerts ──► 7 go live ──► 8 watch
 ```
@@ -12,7 +19,7 @@ the next one. Keys live in `~/mev-keys/` (outside the repo, `chmod 700`); never 
 | Wallet | Holds | Why |
 |---|---|---|
 | **OWNER** (your Mac only, never on the server) | ~$3 of ETH | deploy (~$1) + setBot + approvals; **all profit arrives here** (as tokens) |
-| **BOT** (server) | **0.005 ETH ≈ $12** | the live gate needs ≥ `-min-gas-eth 0.005`; pays gas + tip of landed txs |
+| **BOT** (server) | **0.006 ETH ≈ $13** | the live gate needs ≥ `-min-gas-eth 0.005` **at start**; step 5 spends a little BOT gas first, so exactly 0.005 is refused (fork rehearsal 2026-11-11, OBSERVED: 0.00499995 left → gate failed); pays gas + tip of landed txs |
 | **LANE 1** (server) | **0.022 ETH ≈ $47** (ETH $2,125 OBSERVED 2026-11-10) | the validity lane. The sequencer only takes a tx if the wallet holds **gas limit × max fee** (EXACT, EIP-1559): 1.125M (750k measured gas × 1.5) × (17 gwei cap + 4 × base fee) ≈ **0.0192 ETH**; the live gate checks it at start (AUDIT A3-3 / A4-4 / R-GAS). A win pays ~0.012 ETH of tip at the floor (750k × 15.5 gwei, ESTIMATED) → **refill after each win** (`LOW_GAS` watches LANE 1). This balance is also the most the bot can ever lose |
 | buffer | ~$20 | refills / a bad day |
 
@@ -39,20 +46,26 @@ ssh <server> 'chmod 600 ~/mev-keys/* && ls -l ~/mev-keys'                 # 2 fi
 
 ## 2. Fund (Base mainnet)
 
-Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.005 ETH to BOT,
+Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.006 ETH to BOT (0.005 gate + room for step 5),
 0.022 ETH to LANE 1 (it pays the winning tips; below ~0.0192 ETH the gate refuses to start). Check: `cast balance <addr> --rpc-url https://mainnet.base.org --ether`
 
 ## 3. Deploy the Liquidator (OWNER pays, ~$1)
 
 ```bash
 cd contracts && forge test                     # all green first (cloud session: tools/forge_cloud.sh)
+#   fresh clone: `forge install foundry-rs/forge-std --no-git` once (contracts/lib is not in git)
 forge create src/Liquidator.sol:Liquidator --rpc-url https://mainnet.base.org --keystore ~/mev-keys/<owner file> \
   --broadcast --constructor-args 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb 0xA238Dd80C259a72e81d7e4664a9801593F98d1c5 \
   <OWNER address> <BOT address>
 # constructor(morpho_blue, aave_v3_pool, owner, bot): addresses from config/base.json. Copy "Deployed to: 0x..."
 ```
 
-Put that address into `config/base.json` → `contracts.liquidator.address` (with the tx hash as `source`).
+Add it to `config/base.json` inside `"contracts"` (the entry does not exist yet; without it the live gate says
+"no contracts.liquidator in the chain config"):
+
+```json
+"liquidator": { "address": "0x<Deployed to>", "source": "deploy tx 0x<Transaction hash>, <date>" }
+```
 
 ## 4. Roles + approvals (OWNER)
 
@@ -73,8 +86,22 @@ the same `approveSpender` line with that token; the bot picks it up within 5 min
 
 ## 5. Validity e2e on mainnet (QA gap G1, ~cents)
 
-docs/VALIDITY_E2E.md **Option C** with BOT as wallet A and LANE 1 as wallet B. It must print PASS (park →
-trigger → promote → expire) before step 7 uses `-validity-live`.
+docs/VALIDITY_E2E.md **Option C** with BOT as wallet A and LANE 1 as wallet B (on purpose: the exact wallets of
+step 7; they hold only gas money. The program's "never the bot key" warning is for wallets with funds). It must
+print `6 PASS, 0 FAIL` (park → trigger → promote → expire) before step 7 uses `-validity-live`.
+
+```bash
+cd contracts && forge create src/e2e/Flag.sol:Flag --rpc-url https://mainnet.base.org --keystore ~/mev-keys/<lane1 file> --broadcast; cd ..
+read -s "E2E_PW_A?BOT password: "; export E2E_PW_A; echo        # this command reads E2E_PW_A / E2E_PW_B, not BOT_KEY_PW
+read -s "E2E_PW_B?LANE1 password: "; export E2E_PW_B; echo
+./bin/liqbot validity-e2e -mainnet i-pay-real-gas --flag 0x<Flag> --key-a ~/mev-keys/<bot file> --key-b ~/mev-keys/<lane1 file>
+unset E2E_PW_A E2E_PW_B
+cast balance <BOT address> --rpc-url https://mainnet.base.org --ether     # must still be >= 0.005, else top up before step 7
+```
+
+Rehearsed 2026-11-11 on a local fork with a stand-in sequencer: 6 PASS (proves the bot's flow and these commands,
+NOT the real sequencer: only this step on mainnet does). A `note  settle: … BlockOutOfRange / header not found`
+line between step 4 and 5 is harmless (it asks for a block that does not exist yet).
 
 ## 6. Alerts to your phone
 
@@ -126,6 +153,7 @@ Without Docker (Mac / a server with Go):
 
 ```bash
 git pull && go build -o bin/liqbot ./cmd/liqbot
+set -a; source .env; set +a                  # BASE_RPC_URL (or ALCHEMY_KEY) + ENVIO_API_TOKEN: detect stops without them
 export RPC2_URL=https://mainnet.base.org
 read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 ./bin/liqbot detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
@@ -138,12 +166,14 @@ read -s "BOT_KEY_PW?bot key password: "; export BOT_KEY_PW; echo
 The last line = the free-RPC setup the Oracle dry run proved (2026-11-08: 0 pauses in 7 h): dRPC free main +
 Chainstack free as `RANGE_RPC_URL` in `.env` (CLAUDE.md LESSONS). Same flags as the dry run, so live = what was tested.
 
-⚠️ **`-m1-wait-batch` needs more ETH in LANE 1** (AUDIT A4-4): each extra borrower adds 225k gas limit = +0.0045 ETH up
-front (2 borrowers 0.0225 ETH, 3 = 0.027). The `live` start line prints how many borrowers the lane can afford; a
+⚠️ **`-m1-wait-batch` needs more ETH in LANE 1** (AUDIT A4-4): each extra borrower adds 225k gas limit = +0.0038 ETH up
+front (EXACT at the 17 gwei cap + 4 × 0.005 gwei base fee: 1 borrower 0.0192, 2 = 0.0230, 3 = 0.0268 ETH; the old
+0.0225 / 0.027 used a 20 gwei cap). **With the 0.022 ETH of step 2 the lane affords batches of 1** (fork rehearsal,
+OBSERVED: "batches up to 1 borrower(s)"): the flag is harmless but does nothing until LANE 1 holds ≥ 0.024 ETH. The `live` start line prints how many borrowers the lane can afford; a
 bigger batch is refused by the sequencer and those positions wait for the next re-price. With 0.019 ETH: drop the flag.
 
-It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity_only`,
-size $2,000, gas $40/day, loss $10/day, 2 reverts, revert_gas 200k (a lost race, 187k measured, priced at the gas a revert burns, contracts/test/LostRace.t.sol), bid floor 15.5 gwei (Dumidu 2026-11-09, was $5 gas). Without `-validity-live` the W6 config sends nothing (validity-only).
+It refuses to start if any gate fails, and lists which one. **Check the printed `modules` line:** `validity-only true`,
+max size $2000, gas/day $40, loss/day $10, 2 reverts, `revert gas 200000`, `floor 15.50 cap 17.00 gwei` (the line prints all of them since 2026-11-11; before it showed neither validity-only nor the bid floor) — revert_gas 200k (a lost race, 187k measured, priced at the gas a revert burns, contracts/test/LostRace.t.sol), bid floor 15.5 gwei (Dumidu 2026-11-09, was $5 gas). Without `-validity-live` the W6 config sends nothing (validity-only).
 
 ## 8. Watch (daily, docs/TUNING.md)
 

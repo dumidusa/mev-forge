@@ -545,13 +545,7 @@ func cmdDetect(args []string) int {
 			fmt.Printf("modules   X2 bid experiment ON: waiting plans bid %v bps of NET, level = FNV-1a(borrower) mod %d (keep this list fixed while it runs)\n",
 				mc1.BidWaitingLevelsBps, len(mc1.BidWaitingLevelsBps))
 		}
-		mode := "DRY-RUN (nothing is ever sent)"
-		if *liveFlag {
-			mode = "⚠ LIVE: real transactions"
-		}
-		fmt.Printf("modules   M1 liquidations %s: min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, cooldown %s after a revert, slip %d bps, +%d gas per extra borrower, bid %d bps of NET (waiting plans %d bps) [limits from %s]\n", mode,
-			mc1.MinNetUSD, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, mc1.MaxReverts, mc1.Limits().CooldownAfterRevert, mc1.SlipBps, mc1.GasPerExtraLiq,
-			normalBid.ShareBps, waitShare, src)
+		fmt.Println(m1ModulesLine(*liveFlag, mc1, normalBid.ShareBps, waitShare, src))
 	}
 
 	d := &detector{book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
@@ -759,6 +753,7 @@ func cmdDetect(args []string) int {
 	statusT := time.NewTicker(time.Minute)
 	defer driftT.Stop()
 	defer statusT.Stop()
+	mo.following(time.Now()) // arms NO_BLOCK for a first block that never comes
 	fmt.Printf("following live for %s (Ctrl-C to stop) · NEW = became liquidatable · GONE = not any more · LIQ = a real liquidation\n\n", *dur)
 	// the header our state is AT: drift checks compare our state with the chain at THIS block, never the newest head
 	// (HyperEVM 2026-11-02: 1 s blocks, applying 0.4-1.9 s -> tracker.Tip() was 1-2 blocks ahead -> false drifts:
@@ -2810,4 +2805,15 @@ func (d *detector) onPoolPending(p chain.PendingLog, tip chain.Header) {
 		d.specN++
 	}
 	d.bq.Pending.Store(d.book.Speculate(d.specLogs))
+}
+
+// m1ModulesLine: the start line with every limit a person checks before going live (docs/W6_DAY1.md step 7).
+func m1ModulesLine(live bool, mc strategy.ModuleConfig, normalShare, waitShare uint64, src string) string {
+	mode := "DRY-RUN (nothing is ever sent)"
+	if live {
+		mode = "⚠ LIVE: real transactions"
+	}
+	return fmt.Sprintf("modules   M1 liquidations %s: validity-only %v, min NET $%.2f, max size $%.0f, gas/day $%.0f, loss/day $%.0f, %d reverts, revert gas %d, cooldown %s after a revert, slip %d bps, +%d gas per extra borrower, bid %d bps of NET (waiting plans %d bps) floor %.2f cap %.2f gwei [limits from %s]",
+		mode, mc.ValidityOnly, mc.MinNetUSD, mc.MaxSizeUSD, mc.MaxGasDayUSD, mc.MaxLossDayUSD, mc.MaxReverts, mc.RevertGas, mc.Limits().CooldownAfterRevert,
+		mc.SlipBps, mc.GasPerExtraLiq, normalShare, waitShare, mc.BidFloorGwei, mc.BidCapGwei, src)
 }

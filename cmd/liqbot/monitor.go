@@ -32,6 +32,7 @@ type mon struct {
 	gasETH  monitor.Value
 	alerts  monitor.Value
 	lastAt  atomic.Int64 // unix nanos of the last applied block (0 = none yet)
+	startAt atomic.Int64 // unix nanos when live following began (0 = still starting up: snapshot, discovery)
 	print   func(string) // set before any goroutine alerts (detect: the run's log once it exists)
 	noBlock time.Duration
 }
@@ -66,6 +67,13 @@ func (m *mon) rpcStats(name string, c *eth.Client) {
 	}{{"requests", &c.Stats.Requests}, {"throttled", &c.Stats.Throttled}, {"retried", &c.Stats.Retried}, {"fallbacks", &c.Stats.Fallbacks}, {"hedged", &c.Stats.Hedged}, {"hedge_wins", &c.Stats.HedgeWins}} {
 		v := x.v
 		m.reg.GaugeFunc(fmt.Sprintf("liqbot_rpc_%s_total{client=%q}", x.n, name), "RPC calls (eth.Client stats)", func() float64 { return float64(v.Load()) })
+	}
+}
+
+// following: live following began at `at`; from now on NO_BLOCK also fires when the FIRST block never comes.
+func (m *mon) following(at time.Time) {
+	if m != nil {
+		m.startAt.Store(at.UnixNano())
 	}
 }
 
@@ -161,7 +169,13 @@ func (m *mon) rules(hot *eth.Client, mod *modRunner, minGasETH float64) []monito
 	rs := []monitor.Rule{{Kind: "NO_BLOCK", Check: func() (bool, string) {
 		t := m.lastAt.Load()
 		if t == 0 {
-			return false, ""
+			// no block yet: silent during start-up, but once following began the clock runs (rehearsal 2026-11-11:
+			// "following live" and then 0 blocks for 5 min, no alert: a live bot blind from the start)
+			if t = m.startAt.Load(); t == 0 {
+				return false, ""
+			}
+			age := time.Since(time.Unix(0, t))
+			return age > m.noBlock, fmt.Sprintf("no block applied since following started %s ago (RPC / range call / websocket?)", age.Round(time.Second))
 		}
 		age := time.Since(time.Unix(0, t))
 		return age > m.noBlock, fmt.Sprintf("no new block applied for %s (RPC / websocket down?)", age.Round(time.Second))

@@ -164,7 +164,8 @@ func checkLive(ctx context.Context, rpc sender.RPC, g liveGate) []string {
 		}
 		eth, _ := new(big.Float).Quo(new(big.Float).SetInt(v), big.NewFloat(1e18)).Float64()
 		if eth < g.minGasETH {
-			bad = append(bad, fmt.Sprintf("%s has %.5f ETH < %.5f gas minimum", s, eth, g.minGasETH))
+			// 8 decimals + the gap: the day-1 rehearsal showed "0.00500 ETH < 0.00500" for a wallet 0.00000005 short
+			bad = append(bad, fmt.Sprintf("%s has %.8f ETH < %.8f gas minimum (%.8f ETH short: top it up)", s, eth, g.minGasETH, g.minGasETH-eth))
 		} else if need := laneNeedWei(g.laneGas, g.baseFee, g.tipCapWei); i > 0 && g.laneGas > 0 && v.Cmp(need) < 0 {
 			bad = append(bad, fmt.Sprintf("lane %s has %.5f ETH but ONE waiting tx needs %.5f ETH up front (gas limit %d x max fee %.2f gwei): the sequencer would refuse every park",
 				s, eth, weiETH(need), g.laneGas, float64(validity.MaxFeeWei(g.baseFee, 0, g.tipCapWei).Uint64())/1e9))
