@@ -28,6 +28,15 @@ cast wallet new ~/mev-keys      # run 3x: owner, bot, lane1 (it asks a password,
 
 Write down the 3 addresses (addresses are public; the files + passwords are secret).
 
+**To the server: only the BOT and LANE 1 files, never the OWNER file** (AUDIT A8: step 7 mounts the whole
+`~/mev-keys` folder into the container, so whatever is in it is on the server):
+
+```bash
+ssh <server> 'mkdir -p ~/mev-keys && chmod 700 ~/mev-keys'
+scp ~/mev-keys/<bot file> ~/mev-keys/<lane1 file> <server>:mev-keys/      # two files, by name (no -r, no *)
+ssh <server> 'chmod 600 ~/mev-keys/* && ls -l ~/mev-keys'                 # 2 files, -rw-------
+```
+
 ## 2. Fund (Base mainnet)
 
 Send ETH on the **Base** network (e.g. a Binance withdrawal, network "Base"): ~$3 to OWNER, 0.005 ETH to BOT,
@@ -69,8 +78,17 @@ trigger → promote → expire) before step 7 uses `-validity-live`.
 
 ## 6. Alerts to your phone
 
-Make a Discord channel → Integrations → Webhook → copy the URL. On the server: `export ALERT_WEBHOOK=<url>`
-(env only). The bot then sends `NO_BLOCK`, `RPC_ERRORS`, `M1_KILLED`, `LOW_GAS` to Discord.
+Make a Discord channel → Integrations → Webhook → copy the URL. On the server put it into **`.env`**
+(`nano .env` → `ALERT_WEBHOOK=<url>`; `chmod 600 .env`). Not `export`: step 7's container only gets `.env` +
+`BOT_KEY_PW`, so an exported URL never reaches it and the bot runs with **no Discord alerts, without saying so**
+(AUDIT A8 N2); `export` also leaves the URL in the shell history. Prove it from inside the same image + env:
+
+```bash
+docker run --rm --env-file .env liqbot:latest alert-test     # "✅ sent to discord.com" + a message in the channel
+```
+
+The bot then sends `NO_BLOCK`, `RPC_ERRORS`, `M1_KILLED`, `LOW_GAS` to Discord. The webhook URL is a secret
+(anyone who has it can post in the channel): never paste it in a chat.
 
 ## 7. Go live (server)
 
@@ -85,6 +103,7 @@ before day 1 (Mac: `cast wallet import` the same key again with the BOT password
 cd ~/mev-forge && git pull && docker compose build
 read -s -p "bot key password: " BOT_KEY_PW; export BOT_KEY_PW; echo
 docker run -d --name w6-live --env-file .env -e BOT_KEY_PW -u $(id -u):$(id -g) \
+  --log-opt max-size=50m --log-opt max-file=5 \
   -v $PWD/results:/app/results -v $PWD/data:/app/data -v $HOME/mev-keys:/keys:ro liqbot:latest \
   detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
   -live -confirm-live base -bot-key /keys/<bot file> -bot-address <BOT address> \
@@ -94,7 +113,14 @@ docker run -d --name w6-live --env-file .env -e BOT_KEY_PW -u $(id -u):$(id -g) 
 unset BOT_KEY_PW
 docker logs -f w6-live     # Ctrl-C stops only the log view
 ```
-No `--restart`: a live bot that crashed is looked at before it runs again. Stop: `docker stop -t 60 w6-live`.
+No `--restart`: a live bot that crashed is looked at before it runs again. Stop: `docker stop -t 60 w6-live`,
+then **`docker rm w6-live`** (needed before the next `docker run` with that name anyway).
+`--log-opt`: the same limits as docker-compose.yml; a plain `docker run` keeps its log without any limit and a full
+disk stops the kill-switch state from being saved.
+
+⚠️ **`docker inspect w6-live` prints every env value in clear text: `BOT_KEY_PW`, the RPC keys, the webhook**
+(AUDIT A8 N1). Docker also keeps them in a root-only file until `docker rm`. Never paste `docker inspect` output
+in a chat. `docker logs` no longer carries RPC keys in error lines (AUDIT A8-1); still skim a log before sharing it.
 
 Without Docker (Mac / a server with Go):
 

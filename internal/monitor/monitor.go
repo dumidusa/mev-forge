@@ -13,10 +13,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -185,6 +187,10 @@ func (n *Notifier) Test(msg string) error {
 	b, _ := json.Marshal(map[string]string{"content": msg, "text": msg})
 	resp, err := c.Post(n.Webhook, "application/json", bytes.NewReader(b))
 	if err != nil {
+		var ue *url.Error // AUDIT A8-2: net/http quotes the full URL, and the webhook URL is the secret
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return fmt.Errorf("post failed (network): %w", err)
 	}
 	defer resp.Body.Close()

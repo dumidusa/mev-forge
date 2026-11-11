@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -66,5 +68,20 @@ func TestCheckChainIDs(t *testing.T) {
 	w, err := checkChainIDs(context.Background(), 8453, map[string]string{"rpc": "https://out-of-credits", "rpc2": "https://base"})
 	if err != nil || len(w) != 1 || !strings.Contains(w[0], "rpc: eth_chainId failed") {
 		t.Fatalf("an unreachable primary only warns (RPC2 carries the bot): %v %v", w, err)
+	}
+}
+
+// AUDIT A8-1, the real caller: detect checks RANGE_RPC_URL (a 2nd free key, not in cfg.Redact) at start and
+// prints the warning. A dead endpoint's warning must not carry the key.
+func TestChainIDWarningHidesTheKey(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	u := dead.URL + "/RANGEKEY444"
+	dead.Close()
+	warn, err := checkChainIDs(context.Background(), 8453, map[string]string{"RANGE_RPC_URL": u})
+	if err != nil || len(warn) != 1 {
+		t.Fatalf("a dead endpoint is one warning: %v %v", warn, err)
+	}
+	if strings.Contains(warn[0], "RANGEKEY444") {
+		t.Fatalf("the key is printed: %s", warn[0])
 	}
 }

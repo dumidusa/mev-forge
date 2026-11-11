@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -303,6 +304,18 @@ func (c *Client) hedged(ctx context.Context, method string, body []byte, urls []
 	}
 }
 
+// hideURL drops the request URL from a net/http error. net/http answers `Post "<full URL>": <cause>`, and a
+// provider URL holds the API key (Alchemy /v2/<key>, dRPC ?dkey=, Chainstack /<key>). These errors are printed
+// to stdout, CSVs and alerts by many callers, so the key is removed HERE, once (AUDIT A8-1). The cause stays
+// wrapped: errors.Is / errors.As on it still work.
+func hideURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", strings.ToLower(ue.Op), ue.Err)
+	}
+	return err
+}
+
 func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls []string, out any) error {
 	var lastErr error
 	transport, throttles := 0, 0
@@ -324,6 +337,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 		req, _ := http.NewRequestWithContext(ctx, "POST", urls[u], bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.HTTP.Do(req)
+		err = hideURL(err) // AUDIT A8-1: the URL holds the API key
 		var raw []byte
 		if err == nil {
 			raw, err = io.ReadAll(resp.Body)

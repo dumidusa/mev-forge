@@ -15,11 +15,11 @@ owner    ◄──every profit, in the same tx── Liquidator ◄──calls�
 ## Make them (on your Mac, when we reach W6 — not now)
 ```bash
 # Foundry's cast makes an encrypted keystore (asks for a password; nothing is printed)
-mkdir -p ~/.mev-forge/keys && chmod 700 ~/.mev-forge/keys
-cast wallet new ~/.mev-forge/keys          # run 3 times: bot, owner, deployer (rename the files)
+mkdir -p ~/mev-keys && chmod 700 ~/mev-keys
+cast wallet new ~/mev-keys                 # run 3 times: bot, owner, deployer (rename the files)
 ```
 The bot reads its key with `internal/signer`: keystore JSON + password from an env variable
-(`BOT_KEY_PASSWORD`), or a raw hex file with mode 600. It refuses a key file inside the repo folder,
+(`BOT_KEY_PW`, flag `-bot-key-pw-env`; the day-1 steps are in docs/W6_DAY1.md), or a raw hex file with mode 600. It refuses a key file inside the repo folder,
 a world-readable raw key, and never prints the key (only the address).
 
 ## Rules

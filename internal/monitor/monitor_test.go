@@ -121,3 +121,18 @@ func TestNotifierTest(t *testing.T) {
 		t.Fatal("no webhook")
 	}
 }
+
+// AUDIT A8-2: a Discord webhook URL IS the secret (…/api/webhooks/<id>/<token>). `liqbot alert-test` prints
+// the error of Test: a network failure must not print the URL.
+func TestNotifierTestErrorHidesTheWebhook(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	u := dead.URL + "/api/webhooks/123/HOOKTOKEN999"
+	dead.Close()
+	err := (&Notifier{Webhook: u}).Test("x")
+	if err == nil {
+		t.Fatal("a dead webhook must fail")
+	}
+	if strings.Contains(err.Error(), "HOOKTOKEN999") || !strings.Contains(err.Error(), "network") {
+		t.Fatalf("the webhook URL is inside the error: %v", err)
+	}
+}
