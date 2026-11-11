@@ -1,0 +1,63 @@
+{
+ "source": "gas profile 2026-11-11",
+ "n": 3,
+ "cases": [
+  {
+   "tx": "0x9c74ea677124bb56c2a60b56596c3bb4b24160c39bb2b73a5e79a5f38bd3ce68",
+   "block": 55160613,
+   "id": "0xd4a903dc6d949519060c7707f9604fdc9772c046e05c2e3a8fce0bd7196e4109",
+   "borrower": "0xfdbbdcfea882dd406b660a7c54bbf8c2d264a2cb",
+   "seized": "59978819618",
+   "repaid": "57360888145",
+   "badDebt": "0",
+   "winnerGas": 4450450,
+   "liqsInTx": 1,
+   "bonusCents": 900,
+   "market": "cbXRP/USDC",
+   "routes": [
+    "0x3733cbb1402c788900a0a152e61c9aa31888fb9500833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xb90fe999be6869af0afc557dccfbe169ea3403d60042000000000000000000000000000000000000063fe04a59ebd38cf06080a6f60a98d124eb59392a00833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xa6da283cf7d06b2279626e787c329d6acf7e2994004200000000000000000000000000000000000006b2cc224c1c9fee385f8ad6a55b4d94e92359dc5900833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "pre": []
+  },
+  {
+   "tx": "0xb6e6e2c93880cbd6043dc0ee76e5ea3c195b5305a3a340d801b3d42336c6927f",
+   "block": 54922955,
+   "id": "0x9103c3b4e834476c9a62ea009ba2c884ee42e94e6e314a26f04d312434191836",
+   "borrower": "0x3255e8ec7234466d1cdfdbd9b15aa2e9b4eb976d",
+   "seized": "490158342",
+   "repaid": "345814147766",
+   "badDebt": "0",
+   "winnerGas": 602111,
+   "liqsInTx": 1,
+   "bonusCents": 200,
+   "market": "cbBTC/USDC",
+   "routes": [
+    "0x7aea2e8a3843516afa07293a10ac8e49906dabd10042000000000000000000000000000000000000066c561b446416e1a00e8e93e221854d6ea417137200833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xfbb6eed8e7aa03b138556eedaf5d271a5e1e43ef00833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xec558e484cc9f2210714e345298fdc53b253c27d00833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "pre": []
+  },
+  {
+   "tx": "0xa9cd5cd22bbcb2b62bc1aadcd967b883dd65012b31edd73bf83eccc22c349603",
+   "block": 54923102,
+   "id": "0x8793cf302b8ffd655ab97bd1c695dbd967807e8367a65cb2f4edaf1380ba1bda",
+   "borrower": "0x4b5aad128e9921114a3d29bce9f3bb1435a6f689",
+   "seized": "151754259347912283444",
+   "repaid": "302543463501",
+   "badDebt": "0",
+   "winnerGas": 298061,
+   "liqsInTx": 1,
+   "bonusCents": 100,
+   "market": "WETH/USDC",
+   "routes": [
+    "0x6c561b446416e1a00e8e93e221854d6ea417137200833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xd0b53d9277642d899df5c87a3966a349a798f22400833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "0xb2cc224c1c9fee385f8ad6a55b4d94e92359dc5900833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "pre": []
+  }
+ ]
+}
