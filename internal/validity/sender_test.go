@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/eth"
@@ -229,6 +230,7 @@ func TestRepark(t *testing.T) {
 	setup := func() (*fake, *Sender, Result) {
 		f := &fake{nonces: map[string]uint64{a0: 7}, store: map[string]string{posSlot.Hex(): word(77)}}
 		s, _ := NewSender(f, f, signers(t, k0))
+		s.now = func() time.Time { return time.Unix(1_000, 0) } // sent at the plan block's time: bound = 100 + 10
 		tx := strategy.Tx{To: [20]byte{0x77}, Data: []byte{0xab}, GasLimit: 900_000, MaxPriorityWei: 1, Deadline: 1_360, Cond: cond()}
 		if err := s.Send(context.Background(), "M1", tx); err != nil {
 			t.Fatal(err)
@@ -431,5 +433,30 @@ func TestRefillAndReparkAskTheGate(t *testing.T) {
 	s.Allow = func(string, strategy.Plan) string { return "" }
 	if ok, why := s.Repark(ctx, head, rs[0]); !ok || len(f.sent) != 2 {
 		t.Fatalf("an allowed plan parks again: %q", why)
+	}
+}
+
+// W6 day 1 (2026-11-11, OBSERVED): the plan was priced at block 56,192,641 but sent 20 s later. The bound was
+// plan block + 100 (20 s of 200 ms blocks) = already passed at send time -> the sequencer refused
+// (-32602 block-number predicate). The bound must count from NOW: plan block + blocks since its timestamp + expiry.
+func TestBoundCountsFromNowNotFromThePlanBlock(t *testing.T) {
+	f := &fake{nonces: map[string]uint64{a0: 7}}
+	s, err := NewSender(f, f, signers(t, k0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BlockMs = 200                                         // expiry = 20 s = 100 blocks
+	s.now = func() time.Time { return time.Unix(1_020, 0) } // 20 s after the plan's block
+	tx := vtx("m:u1", 1_000)
+	tx.Cond.(*Cond).Head.Timestamp = 1_000
+	if err := s.Send(context.Background(), "M1", tx); err != nil {
+		t.Fatal(err)
+	}
+	// 1,000 + 100 blocks elapsed (20 s / 200 ms) + 100 blocks expiry = 1,200 = 0x4b0
+	if got := f.preds[0][1].Params["value"]; got != "0x4b0" {
+		t.Fatalf("bound %s, want 0x4b0 (1,200)", got)
+	}
+	if w := s.Waiting(); len(w) != 1 || w[0].MaxBlock != 1_200 {
+		t.Fatalf("parked MaxBlock %+v", w)
 	}
 }

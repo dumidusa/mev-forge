@@ -103,6 +103,19 @@ func (s *Sender) blockMs() uint64 {
 	return s.BlockMs
 }
 
+// blocksSince: whole blocks between a block's timestamp (unix s) and now; 0 without a timestamp.
+func (s *Sender) blocksSince(ts uint64) uint64 {
+	now := time.Now
+	if s.now != nil {
+		now = s.now
+	}
+	n := now().UnixMilli()
+	if ts == 0 || n <= int64(ts)*1000 {
+		return 0
+	}
+	return uint64(n-int64(ts)*1000) / s.blockMs()
+}
+
 // expiry: how many blocks a parked tx may wait (ExpiryBlocks, or 20 s of blocks), inside Base's window.
 func (s *Sender) expiry() (uint64, error) {
 	exp := s.ExpiryBlocks
@@ -120,7 +133,8 @@ type Sender struct {
 	Sequencer    RPC // base_sendRawTransactionValidity (https://mainnet-sequencer.base.org)
 	Chain        RPC // reads: nonces
 	FeeCapMul    uint64
-	ExpiryBlocks uint64 // block bound = head + this (0 = 20 s of blocks)
+	now          func() time.Time // tests; nil = time.Now
+	ExpiryBlocks uint64           // block bound = head + this (0 = 20 s of blocks)
 	// BlockMs: the chain's block time in ms (0 = 2000). Base = 200 since Denim (OBSERVED 2026-11-07). The
 	// bound is in blocks but Base's limit (60 s) and the contract deadline are in seconds (AUDIT A4-5).
 	BlockMs uint64
@@ -226,7 +240,10 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		release()
 		return err
 	}
-	maxBlock := c.Head.Number + exp
+	// W6 day 1 (2026-11-11, OBSERVED): a plan priced 20 s ago got "plan block + expiry" = a bound already passed,
+	// and the sequencer refused it. Count from NOW: + the blocks since the plan block's timestamp. Base allows
+	// 60 s ahead; expiry is 20 s and the header time is whole seconds (≤ 1 s = 5 blocks early), so this stays inside.
+	maxBlock := c.Head.Number + s.blocksSince(c.Head.Timestamp) + exp
 	preds := append(append(make([]Predicate, 0, len(c.Preds)+1), c.Preds...), BlockNumber("<=", maxBlock))
 	if len(preds) > 64 {
 		release()
