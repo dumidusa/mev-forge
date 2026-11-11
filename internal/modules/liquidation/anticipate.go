@@ -123,3 +123,13 @@ func PlanInfo(p strategy.Plan) (keys []morpho.PosKey, tipWei uint64, waiting boo
 	}
 	return nil, 0, false, false
 }
+
+// PlanFees is what a bid sweep (backtest -bid-sweep) needs to re-price an M1 plan's tip: the base fee of the
+// block it was built on and the gas token price it used. ok=false: not a simulated M1 plan.
+func PlanFees(p strategy.Plan) (baseFeeWei uint64, nativeUSD float64, ok bool) {
+	pl, isPlan := p.Payload.(*plan)
+	if !isPlan || pl.c == nil || pl.c.env == nil {
+		return 0, 0, false
+	}
+	return pl.c.block.BaseFee, pl.c.env.NativeUSD(), true
+}
