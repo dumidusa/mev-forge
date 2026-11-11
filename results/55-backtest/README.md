@@ -35,6 +35,8 @@ Change one knob, read the new answer:
 | our latency | `-delay-blocks` | no |
 | limits file | `-modules-config config/base_modules_w6.json` | yes if the size cap changes (other quote sizes) |
 | batching (B4) | `-m1-wait-batch` | yes |
+| bid rules, single tx (H3) | `-bid-sweep` | no |
+| bid rules, batch tx (B4) | `-bid-sweep-batch` (gas per extra: `-m1-gas-per-extra-liq`) | no, but UPPER bound: the summed sale is not on the tape → exact = `-m1-wait-batch` |
 | gas model | `-gas-used` `-m1-gas-per-extra-liq` | sometimes (best size can change) |
 | how many waiting plans | `-m1-wait-max` `-m1-wait-near` `-m1-wait-every` | yes |
 

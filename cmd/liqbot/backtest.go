@@ -296,6 +296,7 @@ func cmdBacktest(args []string) int {
 	compare := fs.String("compare", "", "decisions.csv of the LIVE dry run on the same blocks: report how well the replay matches its DECIDE lines")
 	compareTol := fs.Uint64("compare-blocks", 50, "a live and a replayed decision of the same key match when their blocks are this close (50 = 10 s)")
 	bidSweep := fs.Bool("bid-sweep", false, "H3: after the replay, re-judge every in-time race under 8 bid rules (flat 15.5 · cap 17/25/40/60 gwei · 3/10/20 % of NET): wins, NET after tip, lane ETH, worst case per tx")
+	bidSweepBatch := fs.Bool("bid-sweep-batch", false, "B4: the bid sweep again with waiting plans of one market whose races landed in the same block in ONE liquidateMorphoBatch tx (gas = -gas-used + -m1-gas-per-extra-liq per extra, ASSUMED): wins, NET, batch size, lane ETH, worst case per tx, vs single")
 	show := fs.Int("show", 0, "print at most this many RACE lines (0 = all; the report file always has all)")
 	fs.Parse(args)
 	set := map[string]bool{}
@@ -956,7 +957,7 @@ func cmdBacktest(args []string) int {
 		row("fee races (same block)", fmt.Sprintf("%d: our bid above the winner's in %d (%.0f %%) · ours p50 %s gwei · winners p50 %s / p90 %s gwei (OBSERVED winners)",
 			s.FeeRaces, s.Beat, pc(s.Beat, s.FeeRaces), gwei(s.OurTipP50), gwei(s.WinPrioP50), gwei(s.WinPrioP90)))
 	}
-	if *bidSweep {
+	if *bidSweep || *bidSweepBatch {
 		base := waitBid
 		if base.CapWei == 0 {
 			base = normalBid
@@ -966,6 +967,14 @@ func cmdBacktest(args []string) int {
 		if cf, err := os.Create(filepath.Join(*outDir, "backtest_"+stamp+"_bidsweep.csv")); err == nil {
 			writeBidSweepCSV(cf, rows)
 			cf.Close()
+		}
+		if *bidSweepBatch {
+			brows := bidSweepBatchRun(results, sweepRules(base), *delay, mc1.RevertGas, mc1.GasPerExtraLiq)
+			writeBidSweepBatch(both, brows, base, mc1.RevertGas, mc1.GasPerExtraLiq)
+			if cf, err := os.Create(filepath.Join(*outDir, "backtest_"+stamp+"_bidsweep_batch.csv")); err == nil {
+				writeBidSweepBatchCSV(cf, brows)
+				cf.Close()
+			}
 		}
 	}
 	if s.GasWinP50 > 0 {
