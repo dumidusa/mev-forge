@@ -10,13 +10,19 @@ package main
 // (10 KB), 1,000 blocks = HTTP 400; whole blocks x 20 = 1.95 MB. publicnode: <= 10 addresses -> not usable here.
 //
 // Blocks with none of OUR logs: a node answers for a contiguous chain, so a block BEFORE the newest block that has
-// a log was there too (empty for us = really empty). Blocks AFTER it may simply not be on that node yet (dRPC
-// balances between nodes): they are left for the next poll. USDC + WETH are added as beacons: they log in
-// 995 of 1,000 Base blocks (OBSERVED), so the newest covered block is almost always the head.
+// a log IN THE SAME ANSWER was there too (empty for us = really empty). Blocks AFTER it may simply not be on that
+// node yet (dRPC balances between nodes): they are left for the next poll. USDC + WETH are added as beacons: they
+// log in 995 of 1,000 Base blocks (OBSERVED), so the newest covered block is almost always the head.
+// AUDIT A5-1 (2026-11-11): that proof holds per ANSWER only. A catch-up of several calls can get an earlier call
+// from a node that is behind and a later one from a node at the head; the later logs prove nothing about the
+// earlier call's blocks. So the blocks after an answer's newest log are asked AGAIN with the next call, and a
+// call that comes back with nothing at all stops the round (the same answer in a later round is believed).
 //
 // Safety: block hashes come from the logs; the link to the polled head is checked (head.Parent); a block without
 // our logs in the middle gets a placeholder (its state does not change), head-1 gets head.Parent (real). A hash
 // that disagrees with the head = a reorg -> the caller retries, then restarts (state rebuilt from scratch).
+// AUDIT A5-2: logs carry no parent hash, so the link from OUR tip to the first new block was never checked
+// (only the top two blocks were). Each round now starts AT the tip block: its logs must still carry our hash.
 
 import (
 	"context"
@@ -43,6 +49,10 @@ type rangeStats struct {
 	// Chunk: the range size that works with this provider, learned (0 = start at the flag). A refused range
 	// halves it; every 20 good calls it tries double again, never above the flag.
 	Chunk, good int
+	// A5-1: Reasked = calls whose newest blocks had no log and were asked again with the next call;
+	// Unproven = calls (not the last of a round) that came back with nothing: their blocks waited for the next poll
+	Reasked, Unproven  int
+	emptyFrom, emptyTo uint64 // blocks one such call already covered: a later round's same answer is believed
 }
 
 // getLogsRange: one ranged eth_getLogs with an address list (a var: tests replace it)
@@ -72,6 +82,17 @@ func tooBig(err error) bool {
 	if strings.Contains(s, "429") || strings.Contains(s, "rate limit") || strings.Contains(s, "too many requests") ||
 		strings.Contains(s, "deadline") || strings.Contains(s, "timeout") {
 		return false
+	}
+	// A5-3: a throttle worded as a JSON-RPC error (mainnet.base.org -32011 "request limit reached"; the eth
+	// client's own "still rate-limited after 0 waits"; Alchemy "exceeded its compute units") has "limit" /
+	// "exceed" in it: the same keys as eth.IsThrottle, never a refused range
+	if eth.IsThrottle(err) {
+		return false
+	}
+	for _, k := range []string{"rate-limited", "request limit reached", "compute units", "capacity", "throughput"} {
+		if strings.Contains(s, k) {
+			return false
+		}
 	}
 	for _, k := range []string{"400", "range", "exceed", "too large", "too big", "more than", "results", "limit"} {
 		if strings.Contains(s, k) {
@@ -112,7 +133,11 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 	from, to := tip.Number+1, head.Number
 	byBlock := map[uint64][]eth.Log{}
 	lag, retried := 0, false
-	for a := from; a <= to; {
+	a := tip.Number // A5-2: the tip block again: a reorg of OUR tip shows as another hash on its logs
+	if chunk == 1 {
+		a = from // a provider that takes 1 block per call: no call to spare for the check
+	}
+	for a <= to {
 		z := min(a+uint64(chunk)-1, to)
 		// run 7 (2026-11-07): some 100-block calls hung until 15 s and held up the loop (22 blocks over 1 s);
 		// a live poll asks for ~5 blocks, so it gets 4 s; a failed call is retried at the next poll anyway
@@ -153,6 +178,7 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			}
 			return nil, err
 		}
+		newest, any := uint64(0), false // newest block THIS answer has a log of = what this node proves it had
 		for _, l := range logs {
 			if l.Removed {
 				st.Reorgs++
@@ -161,11 +187,38 @@ func (b *blockLogs) rangeFollow(ctx context.Context, tip, head chain.Header, chu
 			if l.BlockNumber < a || l.BlockNumber > z {
 				return nil, fmt.Errorf("range: log of block %d in an answer for %d..%d", l.BlockNumber, a, z)
 			}
+			if any = true; l.BlockNumber > newest {
+				newest = l.BlockNumber
+			}
+			if l.BlockNumber == tip.Number { // A5-2: only compared, its logs were applied with the tip
+				if l.BlockHash != tip.Hash {
+					st.Reorgs++
+					return nil, fmt.Errorf("%w: our tip %d is %s, the chain has %s there", errRangeReorg, tip.Number, tip.Hash, l.BlockHash)
+				}
+				continue
+			}
 			byBlock[l.BlockNumber] = append(byBlock[l.BlockNumber], l)
 		}
-		a = z + 1
 		if st.good++; st.good%20 == 0 && chunk < maxChunk {
 			chunk = min(maxChunk, chunk*2)
+		}
+		// A5-1: what does this ONE answer prove? Only the blocks up to its newest log.
+		switch {
+		case z == to || (any && newest == z): // the last call (its newest blocks wait for the next poll), or all proven
+			a = z + 1
+		case any: // newest+1 .. z: this node may not have them yet -> asked again, together with the next blocks
+			a = newest + 1
+			st.Reasked++
+		case st.emptyFrom <= a && z <= st.emptyTo: // nothing, and an earlier round's answer said the same for these
+			a = z + 1 // blocks: believed (else a quiet stretch, or 1 block per call, would never be passed)
+		default: // nothing at all: no proof that the node had a..z. Keep what is proven, the rest at the next poll
+			if st.emptyFrom <= a && a <= st.emptyTo+1 {
+				st.emptyTo = max(st.emptyTo, z)
+			} else {
+				st.emptyFrom, st.emptyTo = a, z
+			}
+			st.Unproven++
+			to = max(a, from) - 1 // (a = the tip itself when even its own logs did not come back)
 		}
 	}
 	last := uint64(0) // newest block this answer proves the node had

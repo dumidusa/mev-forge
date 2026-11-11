@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -169,8 +170,11 @@ func byNumber(line []Header, calls *int, failAt uint64) func(context.Context, ui
 	for _, h := range line {
 		idx[h.Number] = h
 	}
+	var mu sync.Mutex // fillGap calls this from Parallel goroutines (AUDIT A6-2: the bare counter was a data race)
 	return func(_ context.Context, n uint64) (Header, error) {
+		mu.Lock()
 		*calls++
+		mu.Unlock()
 		if n == failAt {
 			return Header{}, errors.New("rate limit")
 		}

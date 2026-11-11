@@ -756,6 +756,7 @@ func cmdBacktest(args []string) int {
 			return btStop(fail("header", err), out, stopWorker, mod, tape)
 		}
 		head.SeenAt = time.Now()
+		unproven := rst.Unproven
 		hs, err := logs.rangeFollow(ctx, tip, head, *rangeBlocks, rangeBeacons[cfg.ChainID], getRange, &rst)
 		if err != nil {
 			if stalls++; stalls > 5 || ctx.Err() != nil {
@@ -766,7 +767,8 @@ func cmdBacktest(args []string) int {
 		}
 		stalls = 0
 		if len(hs) == 0 { // none of our logs up to `reach`: those blocks come with the next step
-			if reach == *to {
+			// A5-1: a round that stopped at a call with no answer proves nothing yet: ask again, never end the replay on it
+			if reach == *to && rst.Unproven == unproven {
 				break
 			}
 			continue

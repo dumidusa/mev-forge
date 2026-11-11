@@ -153,7 +153,7 @@ func TestRangeFollowNoTimestamp(t *testing.T) {
 	b := &blockLogs{WholeBlock: true}
 	var st rangeStats
 	get := func(_ context.Context, from, to uint64, _ []string) ([]eth.Log, error) {
-		return []eth.Log{{BlockNumber: from, BlockHash: hs[from].Hash}}, nil
+		return []eth.Log{{BlockNumber: to, BlockHash: hs[to].Hash}}, nil // a NEW block (A5-2: `from` is our tip, only compared)
 	}
 	if _, err := b.rangeFollow(context.Background(), hs[100], hs[105], 10, nil, get, &st); err == nil || !st.NoTimestamp {
 		t.Fatalf("err %v %+v", err, st)
@@ -198,7 +198,8 @@ func TestRangeTooBig(t *testing.T) {
 	}
 	b2 := &blockLogs{WholeBlock: true}
 	out, err = b2.rangeFollow(context.Background(), hs[100], hs[110], 4, nil, get2, &st2)
-	if err != nil || len(out) != 4 || st2.Retried != 1 || st2.Fails != 1 || st2.Split != 0 {
+	// 3 blocks, not 4 (A5-2): the first call is 100..103, it carries our tip block for the reorg check
+	if err != nil || len(out) != 3 || st2.Retried != 1 || st2.Fails != 1 || st2.Split != 0 {
 		t.Fatalf("two failures: out %d err %v %+v", len(out), err, st2)
 	}
 }
@@ -270,5 +271,135 @@ func TestSplitGetter(t *testing.T) {
 	}
 	if !isArchive(errors.New("Archive, Debug and Trace requests are not available")) || isArchive(errors.New("HTTP 400")) {
 		t.Fatal("isArchive")
+	}
+}
+
+// ---- AUDIT A5 (2026-11-11) ---------------------------------------------------------------------------------
+
+// realOnly: every returned header carries the chain's real hash and both logs of its block (no placeholder
+// for a block that HAS our logs = no lost log).
+func realOnly(t *testing.T, b *blockLogs, hs map[uint64]chain.Header, out []chain.Header) {
+	t.Helper()
+	for _, h := range out {
+		if h.Hash != hs[h.Number].Hash {
+			t.Errorf("block %d has our logs on the chain but was applied as %s (logs lost)", h.Number, h.Hash)
+		} else if len(b.ahead[h.Hash]) != 2 {
+			t.Errorf("block %d: %d logs kept, want 2", h.Number, len(b.ahead[h.Hash]))
+		}
+	}
+}
+
+// A5-1: a catch-up of more than one call. The FIRST call is answered by a node that is behind and cuts the range
+// at its own head without an error (it has blocks up to 102 only); the next calls by a node at the head. The
+// blocks the first node did not have (103, 104) must never be taken as "none of our logs": they are asked again.
+func TestRangeFollowLaggingNodeInAnEarlierCall(t *testing.T) {
+	hs := rangeChain()
+	for _, have := range []uint64{102, 100} { // behind inside the first call's range / behind all of it
+		tr := chain.NewTracker(64, nil)
+		tr.Add(context.Background(), hs[100])
+		b := &blockLogs{WholeBlock: true}
+		var st rangeStats
+		calls, n := 0, 0
+		behind, synced := rangeNode(hs, have, nil, &calls, 0), rangeNode(hs, 110, nil, &calls, 0)
+		get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+			if n++; n == 1 {
+				return behind(c, from, to, a)
+			}
+			return synced(c, from, to, a)
+		}
+		var all []chain.Header
+		for poll := 0; poll < 3 && tr.Tip().Number < 110; poll++ {
+			out, err := follow(t, b, tr, hs[110], get, &st)
+			if err != nil {
+				t.Fatalf("node behind at %d: poll %d: %v", have, poll, err)
+			}
+			realOnly(t, b, hs, out)
+			all = append(all, out...)
+		}
+		if len(all) != 10 || tr.Tip().Number != 110 || st.Empty != 0 {
+			t.Fatalf("node behind at %d: %d blocks followed, tip %d, %d taken as empty (want 10, 110, 0)", have, len(all), tr.Tip().Number, st.Empty)
+		}
+	}
+}
+
+// A5-1: a whole call (not the last one) that comes back with nothing proves nothing: the node may not have those
+// blocks yet. They wait for the next poll; only a second answer that says the same makes them "empty for us"
+// (so a provider that takes 1 block per call still gets past a block without our logs).
+func TestRangeFollowEmptyCallIsNotProof(t *testing.T) {
+	hs := rangeChain()
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), hs[100])
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls, n := 0, 0
+	synced := rangeNode(hs, 110, nil, &calls, 0)
+	get := func(c context.Context, from, to uint64, a []string) ([]eth.Log, error) {
+		if n++; n == 2 { // the 2nd call of the first poll: a node far behind answers [] without an error
+			return nil, nil
+		}
+		return synced(c, from, to, a)
+	}
+	out, err := follow(t, b, tr, hs[110], get, &st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realOnly(t, b, hs, out)
+	if st.Empty != 0 || tr.Tip().Number >= 110 {
+		t.Fatalf("first poll: tip %d, %d blocks taken as empty: the unanswered blocks must wait", tr.Tip().Number, st.Empty)
+	}
+	out, err = follow(t, b, tr, hs[110], get, &st) // next poll: a synced node has them
+	if err != nil || tr.Tip().Number != 110 || st.Empty != 0 {
+		t.Fatalf("second poll: err %v tip %d empty %d", err, tr.Tip().Number, st.Empty)
+	}
+	realOnly(t, b, hs, out)
+
+	// really empty for us (104..107 have no log of ours), 1 block per call: the 2nd answer is believed -> progress
+	empty := map[uint64]bool{104: true, 105: true, 106: true, 107: true}
+	tr2 := chain.NewTracker(64, nil)
+	tr2.Add(context.Background(), hs[100])
+	b2 := &blockLogs{WholeBlock: true}
+	st2 := rangeStats{Chunk: 1}
+	for poll := 0; poll < 12 && tr2.Tip().Number < 110; poll++ {
+		if _, err := follow(t, b2, tr2, hs[110], rangeNode(hs, 110, empty, &calls, 0), &st2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tr2.Tip().Number != 110 || st2.Empty != 4 {
+		t.Fatalf("1 block per call, 4 really empty blocks: tip %d empty %d (want 110, 4): stuck", tr2.Tip().Number, st2.Empty)
+	}
+}
+
+// A5-2: OUR tip block was reorged away while the new chain grew by 2+ blocks between two polls. The logs carry no
+// parent hash, so only the top two blocks were checked against the head: the new fork was appended to the old tip
+// and the dropped block's events stayed in our state. Now the tip block is asked again: its hash must be ours.
+func TestRangeFollowReorgAtOurTip(t *testing.T) {
+	hs := rangeChain()
+	old := hs[100]
+	old.Hash = "0xdropped100" // the block we applied; the chain now has 0xh100 at this height
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), old)
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls := 0
+	out, err := follow(t, b, tr, hs[110], rangeNode(hs, 110, nil, &calls, 0), &st)
+	if !errors.Is(err, errRangeReorg) || tr.Tip().Number != 100 || st.Reorgs != 1 {
+		t.Fatalf("a reorg of our tip must be refused: err %v, %d blocks appended, tip %d, reorgs %d", err, len(out), tr.Tip().Number, st.Reorgs)
+	}
+}
+
+// A5-3: a rate limit that the provider words as a JSON-RPC error (mainnet.base.org: -32011 "request limit
+// reached", OBSERVED 2026-11-11) must not halve the range: the eth client's text has "limit" in it.
+func TestRangeThrottleIsNotTooBig(t *testing.T) {
+	for _, msg := range []string{
+		"eth_getLogs: still rate-limited after 0 waits (lower --rps or --workers): rpc error -32011: request limit reached",
+		"rpc error -32011: request limit reached",
+		"eth_getLogs: still rate-limited after 0 waits (lower --rps or --workers): rpc error -32005: exceeded its compute units per second capacity",
+	} {
+		if tooBig(errors.New(msg)) {
+			t.Errorf("%q: a throttle, not a refused range", msg)
+		}
+	}
+	if !tooBig(errors.New("rpc error -32005: query returned more than 10000 results")) || !tooBig(errors.New("eth_getLogs: decode response: invalid character '<' (http 400)")) {
+		t.Error("a refused range must still halve it")
 	}
 }

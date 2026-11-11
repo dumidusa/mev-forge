@@ -22,8 +22,10 @@ type DriftJob struct {
 	kinds     []string
 	feeds     []*oracle.Feed // event feeds: is aggregator() still the one we follow?
 	aggs      []oracle.Addr
-	aave      []uint256.Int // in AaveAssets order; nil = no Aave
-	stale     bool          // tip's poll failed: skip what is polled
+	aave      []uint256.Int // in assets order; nil = no Aave
+	assets    []oracle.Addr // AUDIT A6-1: the job's OWN copy (the main loop appends to Syncer.AaveAssets meanwhile)
+	aaveAddr  string
+	stale     bool // tip's poll failed: skip what is polled
 }
 
 func (y *Syncer) PrepareDrift(blockHash string) *DriftJob {
@@ -44,7 +46,8 @@ func (y *Syncer) PrepareDrift(blockHash string) *DriftJob {
 		}
 	}
 	if y.AaveOracle != "" && len(y.AaveAssets) > 0 {
-		for _, a := range y.AaveAssets {
+		j.assets, j.aaveAddr = append([]oracle.Addr(nil), y.AaveAssets...), y.AaveOracle
+		for _, a := range j.assets {
 			var p uint256.Int
 			if q := y.S.Aave[a]; q != nil {
 				p = *q
@@ -91,7 +94,7 @@ func (j *DriftJob) Run(ctx context.Context) (DriftResult, error) {
 		calls = append(calls, multicall.Call{Target: f.Proxy.String(), Data: oracle.SelAggregator})
 	}
 	if j.aave != nil {
-		calls = append(calls, multicall.Call{Target: y.AaveOracle, Data: oracle.GetAssetsPricesCall(y.AaveAssets)})
+		calls = append(calls, multicall.Call{Target: j.aaveAddr, Data: oracle.GetAssetsPricesCall(j.assets)})
 	}
 	res, err := y.batchPar(ctx, y.RPC, calls, j.blockHash, 1) // background: one multicall at a time
 	if err != nil {
@@ -136,7 +139,7 @@ func (j *DriftJob) Run(ctx context.Context) (DriftResult, error) {
 		if err != nil {
 			return out, err
 		}
-		for i, a := range y.AaveAssets {
+		for i, a := range j.assets {
 			if ps[i] != j.aave[i] {
 				out.AaveBad = append(out.AaveBad, Mismatch{"aave price " + a.String(), j.aave[i].Dec(), ps[i].Dec()})
 			}
