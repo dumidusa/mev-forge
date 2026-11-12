@@ -57,7 +57,7 @@ func dayUSD(cents int64) string {
 }
 
 // dailyReport formats the message (pure: tested with hand-made numbers).
-func dailyReport(day string, liqs map[string]int, st strategy.Stats, bals []walletBal) string {
+func dailyReport(day string, liqs, races map[string]int, st strategy.Stats, bals []walletBal) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "📊 DAILY %s (UTC)\n", day)
 	total, keys := 0, make([]string, 0, len(liqs))
@@ -71,6 +71,11 @@ func dailyReport(day string, liqs map[string]int, st strategy.Stats, bals []wall
 		parts = append(parts, fmt.Sprintf("%s %d", k, liqs[k]))
 	}
 	fmt.Fprintf(&b, "chain: %d liquidations by all bots (%s)\n", total, strings.Join(parts, " · "))
+	if len(races) > 0 { // our plan vs each real Morpho race: in time = we were in it (won or outbid)
+		in := races["in-time"] + races["in-time-waiting"]
+		fmt.Fprintf(&b, "races: in time %d (waiting %d) · late %d · dropped %d · no plan %d\n",
+			in, races["in-time-waiting"], races["late"], races["dropped"], races["no-plan"])
+	}
 	fmt.Fprintf(&b, "M1 since start: detected %d · simulated %d · sent %d · landed %d · reverted %d · lost %d\n",
 		st.Detected, st.Simulated, st.Sent, st.Landed, st.Reverted, st.Lost)
 	fmt.Fprintf(&b, "NET today %s · gas today %s · NET since start %s", dayUSD(st.NetDayCents), dayUSD(st.GasDayCents), dayUSD(st.NetAllCents))
@@ -142,7 +147,7 @@ func (m *mon) daily(ctx context.Context, rpc *eth.Client, ws []wallet, usdcAddr 
 		case <-t.C:
 		}
 		day := time.Now().UTC().Format("2006-01-02")
-		msg := dailyReport(day, m.liqs.take(), stats(), readBalances(ctx, rpc, ws, usdcAddr))
+		msg := dailyReport(day, m.liqs.take(), m.races.take(), stats(), readBalances(ctx, rpc, ws, usdcAddr))
 		m.print(msg)
 		m.hook.Alert("DAILY", msg)
 	}

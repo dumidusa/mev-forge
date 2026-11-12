@@ -2510,6 +2510,7 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
 		r = "late"
 	}
 	d.raceN[r]++
+	d.mon.raceVerdict(r)
 	if (r == "in-time" || r == "in-time-waiting") && len(d.raceBids) < 200_000 {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
 	}

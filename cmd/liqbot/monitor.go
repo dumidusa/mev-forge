@@ -36,6 +36,7 @@ type mon struct {
 	print   func(string) // set before any goroutine alerts (detect: the run's log once it exists)
 	noBlock time.Duration
 	liqs    liqCount // daily report: liquidations by class since the last one
+	races   liqCount // daily report: our verdict per real Morpho race (in-time / late / dropped / no-plan)
 	// missMinUSD: a MISSED liquidation alerts only when its repaid amount is at least this (USD); smaller ones
 	// could never have paid our gas + tip (2026-11-12: $17 / $36 misses were Discord noise). 0 = every miss.
 	missMinUSD float64
@@ -112,6 +113,13 @@ func (m *mon) forward(kind, what string) {
 	}
 	m.alerts.Inc()
 	m.hook.Alert(kind, what)
+}
+
+// raceVerdict counts what M1 had for a real Morpho liquidation (daily report).
+func (m *mon) raceVerdict(v string) {
+	if m != nil {
+		m.races.add(v)
+	}
 }
 
 func (m *mon) decision(module, action string) {
