@@ -33,6 +33,7 @@ type fake struct {
 	tags   []string          // block tags of the nonce reads
 	hang   bool              // the sequencer takes the tx but the answer never arrives (A4-6)
 	store  map[string]string // eth_getStorageAt: slot -> 32-byte hex value
+	bal    map[string]string // eth_getBalance: address -> hex wei (missing = the read fails)
 }
 
 func (f *fake) Call(_ context.Context, method string, params []any, out any) error {
@@ -46,6 +47,12 @@ func (f *fake) Call(_ context.Context, method string, params []any, out any) err
 		v, ok := f.store[params[1].(string)]
 		if !ok {
 			v = "0x" + strings.Repeat("0", 64)
+		}
+		*(out.(*string)) = v
+	case "eth_getBalance":
+		v, ok := f.bal[params[0].(string)]
+		if !ok || f.fail {
+			return errors.New("429")
 		}
 		*(out.(*string)) = v
 	case "eth_getTransactionCount":
@@ -458,5 +465,52 @@ func TestBoundCountsFromNowNotFromThePlanBlock(t *testing.T) {
 	}
 	if w := s.Waiting(); len(w) != 1 || w[0].MaxBlock != 1_200 {
 		t.Fatalf("parked MaxBlock %+v", w)
+	}
+}
+
+// W6.7 step 3: the sequencer refuses a validity tx unless the lane holds gas limit x max fee (EIP-1559, EXACT). A
+// bid above what the lane affords would silently lose the race, so the sender bids the most it affords instead.
+// Hand numbers: limit 900k, base fee 0.005 gwei x 4 = 0.02 gwei; lane 0.01 ETH -> max fee 1e16 / 900k =
+// 11,111,111,111 wei -> tip = 11,111,111,111 - 20,000,000 = 11,091,111,111 wei (asked: 50 gwei).
+func TestTipClampedToTheLaneBalance(t *testing.T) {
+	send := func(bal string, tip uint64) (*fake, error) {
+		f := &fake{nonces: map[string]uint64{a0: 7}, bal: map[string]string{}}
+		if bal != "" {
+			f.bal[a0] = bal
+		}
+		s, err := NewSender(f, f, signers(t, k0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.ClampToBalance = true
+		tx := vtx("m:u", 100)
+		tx.MaxPriorityWei = tip
+		return f, s.Send(context.Background(), "M1", tx)
+	}
+	f, err := send("0x2386f26fc10000", 50_000_000_000) // 0.01 ETH
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := f.sent[0]
+	if g.GasTipCap().Uint64() != 11_091_111_111 || g.GasFeeCap().Uint64() != 11_111_111_111 {
+		t.Fatalf("tip %s cap %s, want 11091111111 / 11111111111", g.GasTipCap(), g.GasFeeCap())
+	}
+	if need := new(big.Int).Mul(g.GasFeeCap(), big.NewInt(900_000)); need.Cmp(big.NewInt(1e16)) > 0 {
+		t.Fatalf("the clamped tx still needs %s wei > the lane's 1e16", need)
+	}
+	// enough balance: the tip is untouched
+	f, err = send("0x2386f26fc10000", 1_000_000_000)
+	if err != nil || f.sent[0].GasTipCap().Uint64() != 1_000_000_000 {
+		t.Fatalf("affordable tip changed: %v", err)
+	}
+	// the lane cannot even pay the base fee part: not sent at all (the sequencer would refuse it)
+	f, err = send("0x10", 1_000_000_000)
+	if !errors.Is(err, ErrLanePoor) || len(f.sent) != 0 {
+		t.Fatalf("poor lane: %v sent %d", err, len(f.sent))
+	}
+	// balance unknown (RPC error): send as planned, never block a park on a read
+	f, err = send("", 50_000_000_000)
+	if err != nil || f.sent[0].GasTipCap().Uint64() != 50_000_000_000 {
+		t.Fatalf("unknown balance: %v", err)
 	}
 }

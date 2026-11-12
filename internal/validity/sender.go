@@ -91,6 +91,7 @@ var (
 	ErrNoLane   = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
 	ErrParked   = errors.New("validity: this key already has a waiting tx")
 	ErrExpiry   = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
+	ErrLanePoor = errors.New("validity: the lane cannot pay even the base fee part of gas limit x max fee (refill it)")
 	maxExpiryMs = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
 	defaultMul  = uint64(4)      // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
 	defaultExMs = uint64(20_000) // ASSUMED 20 s: short = a dead tx (round moved, price stayed) frees its lane fast
@@ -130,11 +131,15 @@ func (s *Sender) expiry() (uint64, error) {
 
 // Sender parks validity txs on lanes. It implements strategy.Sender (Tx.Cond must be a *Cond).
 type Sender struct {
-	Sequencer    RPC // base_sendRawTransactionValidity (https://mainnet-sequencer.base.org)
-	Chain        RPC // reads: nonces
-	FeeCapMul    uint64
-	now          func() time.Time // tests; nil = time.Now
-	ExpiryBlocks uint64           // block bound = head + this (0 = 20 s of blocks)
+	Sequencer RPC // base_sendRawTransactionValidity (https://mainnet-sequencer.base.org)
+	Chain     RPC // reads: nonces
+	// ClampToBalance (W6.7 step 3): the sequencer only takes a validity tx whose lane holds gas limit x max fee
+	// (EIP-1559, EXACT). On: read the lane's balance before each park and lower the tip to what it affords (a bid
+	// it cannot afford would be refused = a sure loss); a balance read error sends the tip as planned.
+	ClampToBalance bool
+	FeeCapMul      uint64
+	now            func() time.Time // tests; nil = time.Now
+	ExpiryBlocks   uint64           // block bound = head + this (0 = 20 s of blocks)
 	// BlockMs: the chain's block time in ms (0 = 2000). Base = 200 since Denim (OBSERVED 2026-11-07). The
 	// bound is in blocks but Base's limit (60 s) and the contract deadline are in seconds (AUDIT A4-5).
 	BlockMs uint64
@@ -232,8 +237,15 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		release()
 		return err
 	}
-	tip := new(big.Int).SetUint64(tx.MaxPriorityWei)
-	maxFee := MaxFeeWei(c.Head.BaseFee, s.FeeCapMul, tx.MaxPriorityWei)
+	tipWei := tx.MaxPriorityWei
+	if s.ClampToBalance {
+		if tipWei, err = s.affordableTip(ctx, ln.addr, tx.GasLimit, c.Head.BaseFee, tipWei); err != nil {
+			release()
+			return err
+		}
+	}
+	tip := new(big.Int).SetUint64(tipWei)
+	maxFee := MaxFeeWei(c.Head.BaseFee, s.FeeCapMul, tipWei)
 	raw, hash, err := ln.s.Sign(ctx, signer.TxParams{Nonce: nonce, To: tx.To, Data: tx.Data, GasLimit: tx.GasLimit,
 		MaxFeePerGas: maxFee, MaxPriorityFee: tip})
 	if err != nil {
@@ -267,6 +279,29 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	delete(s.queue, c.Key)
 	s.mu.Unlock()
 	return nil
+}
+
+// affordableTip (W6.7 step 3): the highest tip <= want with gas limit x (base fee x mul + tip) <= the lane's balance.
+// ErrLanePoor when even tip 0 does not fit; want unchanged when the balance cannot be read.
+func (s *Sender) affordableTip(ctx context.Context, addr string, gasLimit, baseFee, want uint64) (uint64, error) {
+	var h string
+	if err := s.Chain.Call(ctx, "eth_getBalance", []any{addr, "latest"}, &h); err != nil {
+		return want, nil
+	}
+	bal, ok := new(big.Int).SetString(strings.TrimPrefix(h, "0x"), 16)
+	if !ok || gasLimit == 0 {
+		return want, nil
+	}
+	perGas := new(big.Int).Div(bal, new(big.Int).SetUint64(gasLimit)) // the highest max fee the lane affords (floored)
+	base := MaxFeeWei(baseFee, s.FeeCapMul, 0)
+	if perGas.Cmp(base) <= 0 {
+		return 0, ErrLanePoor
+	}
+	room := new(big.Int).Sub(perGas, base)
+	if room.IsUint64() && room.Uint64() < want {
+		return room.Uint64(), nil
+	}
+	return want, nil
 }
 
 // built is the block a plan was priced at: its quotes and calldata are from then. Not Cond.Head, which a

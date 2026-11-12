@@ -399,6 +399,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 			return liveParts{}, err
 		}
 		vs.BlockMs = ms // A4-5: bounds and deadlines in real seconds (Base: 200 ms blocks)
+		vs.ClampToBalance = true // W6.7 step 3: never bid more than the lane affords (the sequencer would refuse it)
 		rt.validity = vs
 	}
 	px := &livePrices{}
