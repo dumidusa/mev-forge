@@ -13,8 +13,9 @@ take ALL flash-loan txs of a window and let the data show the clusters (docs/FAB
   Uniswap V4 / Bal V3   ─┘                (the bot's own wallet) = GROSS                              p90, flags
   (no event: take X and settle exactly X)  − gas (+ L1 fee) = NET
 
-  kind (first match)   liquidation (a liquidation event) · own position (borrow / repay / collateral events: the
-                       user's OWN money, leverage or refinance) · LP management · vault mint / redeem ·
+  kind (first match)   liquidation (a liquidation event) · own position (borrow / repay / collateral events, or a
+                       position NFT moved to / from C, e.g. a Fluid vault: the user's OWN money, leverage or refinance;
+                       hand check 2026-11-12: a "$51k arb" on Ethereum was a user closing a Fluid reUSD position) · LP management · vault mint / redeem ·
                        DEX arb (>= 2 pools of the 12 DEX kinds we decode) · other (<= 1 known swap: mostly arbitrage
                        through venues we do NOT decode, hand check 2026-11-12)
   unresolved           |GROSS| > 20 % of the loan (ASSUMED): not a profit. Either own funds moving, or the loan came
@@ -27,7 +28,8 @@ Log source: HyperSync (topic only: every lender, forks, every V3 pool) when ENVI
 with the KNOWN lender addresses (publicnode refuses a getLogs without an address, OBSERVED 2026-11-12).
 Labels: txs, gas, flows OBSERVED · USD ESTIMATED (DefiLlama, hourly) · per 30 d = the window scaled (ESTIMATED).
 NOT seen (honest): flash SWAPS (V2 / V3 swap callbacks, no flash event) and Morpho liquidations paid in the callback
-· native ETH flows (builder bribes on Ethereum: NET there = BEFORE the bribe) · reverted attempts (a reverted tx has
+· native ETH flows: a bribe paid by unwrapping WETH IS a cost (the WETH burn is seen); ETH a bot already holds and sends
+  to the builder is NOT (Ethereum NET = an upper bound) · profit sent out as native ETH looks like a cost (NET too low) · reverted attempts (a reverted tx has
 no logs: the losers' gas is missing, NET of all bots is too high) · public RPC mode: Uniswap V3 Flash, lender forks
 not in the list, V4 / Balancer V3 flashes of tokens outside the major-token list.
 Sandwiches: not here by construction (a flash loan is repaid inside ONE tx; a sandwich needs two).
@@ -191,6 +193,8 @@ SHARED_TO = {"0x5ff137d4b0fdcd49dca30c7cf57e578a026d2789": "ERC-4337 EntryPoint 
              "0x0000000071727de22e5e9d8baf0edac6f37da032": "ERC-4337 EntryPoint v0.7",
              "0xca11bde05977b3631167028862be2a173976ca11": "Multicall3"}
 UA = {"Content-Type": "application/json", "User-Agent": "flash-census/1.0"}
+CACHE_VERSION = 3   # bump when parse_receipt changes: old slices are parsed rows, not raw receipts
+#                   (v2: WETH wrap / unwrap · v3: an ERC-721 moved to / from C = a position NFT -> own position)
 LLAMA = os.environ.get("LLAMA_COINS_URL", "https://coins.llama.fi")
 LLAMA_CHAIN = {"hyperevm": "hyperliquid"}   # DefiLlama's chain key when it differs from ours
 
@@ -240,9 +244,11 @@ class Rpc:
                 out = self._post({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout)
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}"
-                if e.code in (400, 403, 413):          # a refusal (range / size / archive): the caller shrinks the ask
+                if e.code in (400, 413):               # a refusal (range / size): the caller shrinks the ask
                     raise RPCError(f"{method}: {last}")
-                time.sleep(min(2 ** attempt, 20))
+                # 403: publicnode answers it for archive refusals AND while it throttles (OBSERVED 2026-11-12: the same
+                # Optimism range passed, then failed minutes later) -> wait and retry; still 403 = a refusal
+                time.sleep(min(3 * 2 ** attempt, 30))
                 continue
             except Exception as e:                     # network hiccup; never str(e): urllib errors can quote the URL
                 last = type(e).__name__
@@ -256,7 +262,7 @@ class Rpc:
                     continue
                 raise RPCError(f"{method}: {msg}")
             return out["result"]
-        raise RPCError(f"{method}: no answer after {retries} tries ({last})")
+        raise RPCError(f"{method}: no answer after {retries} tries ({last})")   # get_logs halves the range on this
 
     def batch(self, method, params_list, retries=5, timeout=120):
         """results in the order of params_list; a missing / failed item is None (the caller decides)"""
@@ -398,8 +404,10 @@ def vault_flashes(out_logs, in_logs, vaults):
 
 
 # ---------------------------------------------------------------- one receipt -> one compact row
-def parse_receipt(rc, loans, infra):
-    """infra = lender + vault addresses (never part of the caller set)."""
+def parse_receipt(rc, loans, infra, wrapped=None):
+    """infra = lender + vault addresses (never part of the caller set). wrapped = the chain's WETH9-style token: its
+    Deposit / Withdrawal (no Transfer log!) count as a mint to / burn from that address. Without this a bot that wraps
+    ETH and pays WETH out looked like a loss, and an unwrap (WETH -> ETH, e.g. to pay the builder) was invisible."""
     frm, to = (rc.get("from") or "").lower(), (rc.get("to") or "").lower()
     C = {a for a in [frm, to] + [w for l in loans for w in l["who"]] if a and a not in infra and a != ZERO}
     net, cand = defaultdict(int), defaultdict(lambda: defaultdict(int))
@@ -411,10 +419,18 @@ def parse_receipt(rc, loans, infra):
             continue
         a, t0 = (lg.get("address") or "").lower(), t[0]
         emitters.add(a)
-        if t0 == T["TRANSFER"]:
-            if len(t) != 3:          # ERC-721 has 4 topics: not money we can price
+        wrap = a == wrapped and len(t) == 2 and t0 in (T["WETH_DEPOSIT"], T["WETH_WITHDRAWAL"])
+        if t0 == T["TRANSFER"] or wrap:
+            if not wrap and len(t) == 4:          # ERC-721 = a position NFT (Fluid vault, LP, ...) of C: own funds
+                if addr_of(t[1]) in C or addr_of(t[2]) in C:
+                    tags["position"] += 1
                 continue
-            f, r = addr_of(t[1]), addr_of(t[2])
+            if len(t) != (2 if wrap else 3):
+                continue
+            if wrap:   # Deposit(dst, wad) = mint to dst · Withdrawal(src, wad) = burn from src
+                f, r = (ZERO, addr_of(t[1])) if t0 == T["WETH_DEPOSIT"] else (addr_of(t[1]), ZERO)
+            else:
+                f, r = addr_of(t[1]), addr_of(t[2])
             v = hx(lg["data"]) if (lg.get("data") or "0x") != "0x" else 0
             senders.add(f)
             if f in C and r not in C:
@@ -625,7 +641,7 @@ def short(a):
 def collect_slice(rpc, chain, cfg, start, end, a, token, say):
     """flash txs of [start, end] -> (rows, source log counts, flash txs found). Cached on disk per slice: a long run
     that stops is resumed from the finished slices."""
-    cache = os.path.join(a.cache_dir, f"{chain}_{start}_{end}{'_s%d' % a.max_txs if a.max_txs else ''}.pkl.gz")
+    cache = os.path.join(a.cache_dir, f"v{CACHE_VERSION}_{chain}_{start}_{end}{'_s%d' % a.max_txs if a.max_txs else ''}.pkl.gz")
     if os.path.exists(cache):
         with gzip.open(cache, "rb") as f:
             rows, src_logs, found = pickle.load(f)
@@ -670,7 +686,7 @@ def collect_slice(rpc, chain, cfg, start, end, a, token, say):
         for part, rcs in ex.map(fetch, parts):
             for h, rc in zip(part, rcs):
                 if rc and hx(rc.get("status")) == 1:
-                    rows.append(parse_receipt(rc, loans[h], infra))
+                    rows.append(parse_receipt(rc, loans[h], infra, cfg["wrapped"]))
             done += len(part)
             if time.time() - last > 15:
                 last = time.time()
@@ -803,14 +819,14 @@ def write_report(out_dir, rows, metas, clusters, bot_rows, say):
           "Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.", "",
           "CLUSTERS (kind x chain)",
           f"{'chain':9s} {'kind':20s} {'txs':>7s} {'bots':>5s} {'NET/30d':>9s} {'leader':>7s} {'median':>8s} {'p90':>8s} "
-          f"{'p10':>8s} {'loans/30d':>10s} {'lender':12s} flag"]
+          f"{'p10':>8s} {'lender':12s} flag"]
     for c in clusters:
         own = c["kind"] in OWN_FUNDS
         lead = "—" if own or c["leader_share"] is None else "%.0f %%" % (100 * c["leader_share"])
         L.append(f"{c['chain']:9s} {c['kind']:20s} {c['txs']:7,d} {c['bots']:5,d} {'—' if own else usd(c['net30']):>9s} "
                  f"{lead:>7s} "
                  f"{'—' if own else usd(c['median']):>8s} {'—' if own else usd(c['p90']):>8s} {'—' if own else usd(c['p10']):>8s} "
-                 f"{usd(c['loan30']):>10s} {c['src'][:12]:12s} {c['flag']}")
+                 f"{c['src'][:12]:12s} {c['flag']}")
     L += ["", "TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)",
           f"{'chain':9s} {'bot (tx.to)':14s} {'txs':>6s} {'EOAs':>5s} {'NET/30d':>9s} {'median':>8s} {'p90':>8s} {'lender':10s} kinds · sample tx · unknown events"]
     for b in bot_rows[:40]:

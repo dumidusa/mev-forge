@@ -136,6 +136,25 @@ def test_arb_flow_gas_and_wallet():
     assert v["gross"] == 0 and v["sink"] == 0 and abs(v["net"] + 0.062) < 1e-9
 
 
+def test_weth_wrap_and_unwrap_count():
+    """WETH9 has no Transfer on wrap / unwrap: Deposit(dst) = mint to dst, Withdrawal(src) = burn from src"""
+    def wlog(topic, who, v):
+        return {"address": WETH, "topics": [topic, fc.pad(who)], "data": "0x" + w(v)}
+
+    # the bot wraps 1 ETH (Deposit) and pays 1 WETH to a pool: no loss (before the fix: -1 WETH)
+    row = fc.parse_receipt(receipt([wlog(fc.T["WETH_DEPOSIT"], BOT, 10 ** 18), transfer(WETH, BOT, POOL1, 10 ** 18)]), LOAN, INFRA, WETH)
+    assert row["net"] == {}, row["net"]
+    # the bot gets 2 WETH and unwraps 0.5 to pay the builder in ETH: the 0.5 is a cost (before the fix: invisible)
+    row = fc.parse_receipt(receipt([transfer(WETH, POOL1, BOT, 2 * 10 ** 18), wlog(fc.T["WETH_WITHDRAWAL"], BOT, 5 * 10 ** 17)]), LOAN, INFRA, WETH)
+    assert row["net"] == {WETH: 15 * 10 ** 17} and row["cand"] == {}
+    # only the chain's wrapped token: another contract's Deposit(address,uint256) is not money
+    row = fc.parse_receipt(receipt([{"address": USDC, "topics": [fc.T["WETH_DEPOSIT"], fc.pad(BOT)], "data": "0x" + w(9)}]), LOAN, INFRA, WETH)
+    assert row["net"] == {}
+    # without `wrapped` (old call) nothing changes
+    row = fc.parse_receipt(receipt([wlog(fc.T["WETH_DEPOSIT"], BOT, 10 ** 18)]), LOAN, INFRA)
+    assert row["net"] == {}
+
+
 def test_unpriced_token_leaves_the_tx_out():
     row = fc.parse_receipt(arb_receipt(), LOAN, INFRA)
     assert fc.value(row, 3600, {(WETH, 3600): 2000 / 1e18}, WETH, {OWNER: True}) == dict(unpriced=True)   # no USDC price
@@ -170,6 +189,10 @@ def test_caller_set():
     nft = {"address": USDC, "topics": [fc.T["TRANSFER"], fc.pad(POOL1), fc.pad(BOT), "0x" + w(7)], "data": "0x"}
     row = fc.parse_receipt(receipt([transfer(USDC, MORPHO, BOT, 5), transfer(USDC, BOT, MORPHO, 5), nft], to=MORPHO), LOAN, INFRA)
     assert row["net"] == {} and row["cand"] == {}
+    # an ERC-721 moved to / from C = a position NFT (a Fluid vault on Ethereum, 2026-11-12) -> own funds, not a profit
+    pos = {"address": POOL2, "topics": [fc.T["TRANSFER"], fc.pad(fc.ZERO), fc.pad(FROM), "0x" + w(42)], "data": "0x"}
+    row = fc.parse_receipt(receipt([pos, transfer(USDC, BOT, FROM, 43_019), ev(POOL1, V3SWAP), ev(POOL2, V3SWAP)]), LOAN, INFRA)
+    assert row["tags"] == {"position": 1} and fc.classify(row["tags"], row["swaps"], row["pools"]) == "own position"
     # burn (to 0x0) = an outflow, never a wallet; a transfer inside C does not count
     row = fc.parse_receipt(receipt([transfer(WETH, BOT, fc.ZERO, 10), transfer(USDC, FROM, BOT, 99)]), LOAN, INFRA)
     assert row["net"] == {WETH: -10} and row["cand"] == {}

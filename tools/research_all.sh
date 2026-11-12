@@ -30,6 +30,9 @@
 #   make research-svrpublic  H1b: SVR prices that turn public (same-block leftovers + fallback), 30 days of Base Morpho,
 #                          winners' priority, our share at 15.5-17 gwei. No keys (publicnode + mainnet.base.org), ~30 min
 #                          (SVRPUB_DAYS=1 for a ~3 min sample first)
+#   make research-flash    H8: flash-loan census, every tx that takes a flash loan -> clusters by kind x chain, NET /30 d,
+#                          leader share, median / p90. No keys (public RPCs + DefiLlama; ENVIO_API_TOKEN = topic-only logs)
+#                          FLASH_CHAINS=base,ethereum,arbitrum,optimism,hyperevm  FLASH_DAYS=7 (sample: FLASH_DAYS=1 FLASH_CHAINS=base)
 #   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
@@ -86,6 +89,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "newmarkets" ] && KEYS=""   # public getLogs (one address) + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
+[ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
@@ -259,6 +263,16 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "svrpublic" ]; then
   run "H1b SVR prices that turn public: groups, winners' priority, our share at 15.5-17 gwei" "$PY" tools/svr_public.py --days "${SVRPUB_DAYS:-30}"
   say ""
   say "Report:  results/57-svr-public/report.txt · groups.csv · liqs.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "flash" ]; then
+  # 2026-11-12 H8: every flash-loan tx -> who profits, how much, doing what (one chain at a time: a dead RPC skips one)
+  for c in $(echo "${FLASH_CHAINS:-base,ethereum,arbitrum,optimism,hyperevm}" | tr ',' ' '); do
+    run "H8 flash-loan census: $c, ${FLASH_DAYS:-7} day(s)" "$PY" tools/flash_census.py --chains "$c" --days "${FLASH_DAYS:-7}"
+  done
+  say ""
+  say "Report:  results/58-flash-census/<chain>_<date>_<N>d/report.txt · clusters.csv · bots.csv · txs.csv"
   ok=0
 fi
 
