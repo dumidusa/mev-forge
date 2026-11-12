@@ -159,7 +159,7 @@ func TestBookQuoterLocalFirst(t *testing.T) {
 	}
 	// route discovery never uses the book (it would load every candidate pool)
 	local := bq.Local.Load()
-	if _, err := x.run(ctx, []q{{direct, amts[0]}}, "0xh5", false); err != nil || bq.Local.Load() != local {
+	if _, _, err := x.run(ctx, []q{{direct, amts[0]}}, "0xh5", false); err != nil || bq.Local.Load() != local {
 		t.Fatal("discovery must stay on the quoter contracts")
 	}
 	// 5e16 pushes the price past the only position: the book refuses (ErrRange), the quoter contract answers

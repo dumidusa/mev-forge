@@ -163,6 +163,8 @@ M4  ─────────────────────────�
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →
   backtest on block 56,493,241 → dry run → live
+  🟡 2026-11-12 step 1 ✅ config (40 % of NET, cap 23, -gas-used 400000) · step 2 ✅ code (-gas-base 175000: quoter
+  gasEstimate per plan, limit x1.5, tests + fork calibration) · next: the lane-affordability cap + backtest on that block
 - [ ] W6.4 raise caps only after 2+ clean weeks
 - [ ] W6.5 **small-budget start + scale from profit** (Dumidu 2026-10-31: upfront money max ~$30–50; server = GitHub
       Student Pack credit). Start: 1 lane wallet with ~$5 ETH, `validity_only: true` (a lost race costs $0), gas

@@ -59,6 +59,8 @@ type Env interface {
 type Sale struct {
 	Out   *uint256.Int
 	Route dexquote.Route
+	// SwapGas (W6.7): the quoter's gas estimate for this sale (Uniswap V3 / Slipstream QuoterV2); 0 = unknown
+	SwapGas uint64
 }
 
 // Quoter sells `amounts` of coll for loan at the block (one batched pass, like dexquote.BestOut).
@@ -77,6 +79,12 @@ type RouteQuoter interface {
 type Gas interface {
 	CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error)
 	Used(liqs int) uint64 // L2 gas used (the bid is paid per gas USED, W5.2)
+}
+
+// GasFor (W6.7) prices a plan's OWN gas (base + its swap): L2 used x base fee + the L1 data fee. A Gas without it
+// keeps every plan on the flat Used() (CostWei).
+type GasFor interface {
+	CostWeiFor(ctx context.Context, blk chain.Header, liqs int, used uint64) (*uint256.Int, error)
 }
 
 // Router turns a quoted route into the Liquidator's hop bytes (pool | flags | tokenOut). nil = not wired yet.
@@ -100,6 +108,11 @@ type Config struct {
 	// the gas USED, and a too-low limit reverts the whole tx (the worst case: gas paid, nothing won)
 	GasFirst    uint64 // one liquidation incl. flash loan + sale (0 = 600k, ASSUMED: R22 winners 278-474k/liq)
 	GasPerExtra uint64 // each extra borrower in a batch (0 = 150k, ASSUMED; config gas_per_extra_liq)
+	// GasBase (W6.7, 0 = off): our gas WITHOUT the swap (Morpho liquidate + oracle + transfers + our checks, the
+	// fork calibration in results/59-race-gas). On: a plan's gas = GasBase + the quoter's swap estimate (+ GasPerExtra
+	// per extra borrower) and its gas limit = that x 1.5, so a small sale is priced and bid at its real ~320k
+	// instead of the flat GasFirst. A sale without an estimate (Aerodrome V2, local quote) keeps the flat model.
+	GasBase uint64
 
 	// a waiting (validity) tx can sit in the sequencer up to its block bound (<= 60 s) and is re-parked with
 	// the same calldata until the plan is re-priced: its contract deadline must outlive that (0 = 360 s).
@@ -222,6 +235,7 @@ type plan struct {
 	minProfit uint256.Int // loan units: the contract reverts below this
 	sizeBps   uint64
 	tipWei    uint64 // priority fee per gas (W5.2)
+	gasLimit  uint64 // W6.7: this plan's own limit (0 = the flat GasLimit(n))
 }
 
 func amount(x *uint256.Int, dec uint8) float64 { return liq.Float(x) / math.Pow10(int(dec)) }
@@ -521,24 +535,46 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 			sales[i].Out = atTrigger(sales[i].Out, c.watch.ChainGap)
 		}
 	}
-	gasWei, err := m.gas.CostWei(ctx, c.block, len(c.hits))
+	n := len(c.hits)
+	flatWei, err := m.gas.CostWei(ctx, c.block, n)
 	if err != nil {
 		return strategy.Plan{}, fmt.Errorf("gas: %w", err)
 	}
-	gasUSD := liq.Float(gasWei) / 1e18 * c.env.NativeUSD()
-	if math.IsNaN(gasUSD) || gasUSD < 0 {
-		return strategy.Plan{}, errors.New("gas token has no USD price")
+	// W6.7: each size is priced at its OWN gas (base + its swap estimate); flat when unknown or off
+	gasOf := func(i int) (units uint64, usd float64, err error) {
+		units, wei := m.gas.Used(n), flatWei
+		if g := m.planGas(n, sales[i].SwapGas); g != units {
+			gf, ok := m.gas.(GasFor)
+			if !ok {
+				return units, liq.Float(wei) / 1e18 * c.env.NativeUSD(), nil
+			}
+			if wei, err = gf.CostWeiFor(ctx, c.block, n, g); err != nil {
+				return 0, 0, fmt.Errorf("gas: %w", err)
+			}
+			units = g
+		}
+		usd = liq.Float(wei) / 1e18 * c.env.NativeUSD()
+		if math.IsNaN(usd) || usd < 0 {
+			return 0, 0, errors.New("gas token has no USD price")
+		}
+		return units, usd, nil
 	}
-	// gas in loan units (rounded up): a landed tx must at least pay for itself
-	gasLoan := loanUnitsUp(gasUSD, loanUSD, loanDec)
 	best, bestNet := -1, int64(math.MinInt64)
 	var bestMin uint256.Int
+	var bestUnits uint64
+	var gasUSD float64
+	var gasLoan *uint256.Int
 	quoted := false
 	for i := range sizes {
 		if i >= len(sales) || sales[i].Out == nil {
 			continue
 		}
 		quoted = true
+		units, gUSD, err := gasOf(i)
+		if err != nil {
+			return strategy.Plan{}, err
+		}
+		gLoan := loanUnitsUp(gUSD, loanUSD, loanDec) // gas in loan units (rounded up): a landed tx must pay for itself
 		out, repaid := sales[i].Out, &sizes[i].repaid
 		if !out.Gt(repaid) {
 			continue
@@ -549,12 +585,13 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 			continue
 		}
 		minP := new(uint256.Int).Sub(profit, slip)
-		if minP.Lt(gasLoan) {
+		if minP.Lt(gLoan) {
 			continue // after the buffer it would not even pay its gas
 		}
-		net := cents(amount(profit, loanDec)*loanUSD - gasUSD)
+		net := cents(amount(profit, loanDec)*loanUSD - gUSD)
 		if net > bestNet {
 			best, bestNet, bestMin = i, net, *minP
+			bestUnits, gasUSD, gasLoan = units, gUSD, gLoan
 		}
 	}
 	if !quoted {
@@ -581,7 +618,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		rule.ShareBps = m.cfg.BidLevels[ArmOf(c.hits[0].Key.User, len(m.cfg.BidLevels))]
 	}
 	if rule != (bid.Rule{}) {
-		t, cost, ok := rule.Tip(bestNet, m.gas.Used(len(c.hits)), c.env.NativeUSD())
+		t, cost, ok := rule.Tip(bestNet, bestUnits, c.env.NativeUSD())
 		if !ok {
 			return strategy.Plan{}, ErrNoMargin
 		}
@@ -596,11 +633,15 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		}
 	}
 	sz := &sizes[best]
+	var limit uint64
+	if bestUnits != m.gas.Used(n) { // W6.7: its own gas -> its own limit (1.5x headroom, like GasLimit)
+		limit = bestUnits + bestUnits/2
+	}
 	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents, TipCents: gasCents - cents(gasUSD), Waiting: c.watch != nil,
-		GasUnits:  m.gas.Used(len(c.hits)),
+		GasUnits:  bestUnits,
 		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
 		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
-			sizeBps: sz.bps, tipWei: tip}}, nil
+			sizeBps: sz.bps, tipWei: tip, gasLimit: limit}}, nil
 }
 
 // args is Morpho's "exactly one of seizedAssets / repaidShares": a full repay-all passes repaidShares
@@ -643,12 +684,25 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 			&pl.minProfit, deadline, route)
 	}
 	data := append([]byte(nil), m.buf...) // the Tx outlives the next Build
-	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: m.GasLimit(len(pl.liqs)), MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
+	limit := pl.gasLimit
+	if limit == 0 {
+		limit = m.GasLimit(len(pl.liqs))
+	}
+	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
 		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
 			Priority: m.lanePriority(p.NetCents, w)}
 	}
 	return tx, nil
+}
+
+// planGas (W6.7): GasBase + the swap's quoter estimate + GasPerExtra per extra borrower; the flat Used(n) when
+// GasBase is off or the swap has no estimate.
+func (m *M1) planGas(n int, swapGas uint64) uint64 {
+	if m.cfg.GasBase == 0 || swapGas == 0 {
+		return m.gas.Used(n)
+	}
+	return m.cfg.GasBase + swapGas + m.cfg.GasPerExtra*uint64(max(n-1, 0))
 }
 
 // GasLimit for a tx with n liquidations (1.5x headroom).

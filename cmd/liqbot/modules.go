@@ -85,7 +85,7 @@ func (x m1Quoter) Sell(ctx context.Context, coll, loan morpho.Addr, amounts []*u
 		return nil, err
 	}
 	for i := range best {
-		out[i] = liquidation.Sale{Out: best[i].Out, Route: best[i].Route}
+		out[i] = liquidation.Sale{Out: best[i].Out, Route: best[i].Route, SwapGas: best[i].Gas}
 	}
 	return out, nil
 }
@@ -171,8 +171,12 @@ func (g m1Gas) Used(liqs int) uint64 {
 }
 
 func (g m1Gas) CostWei(ctx context.Context, blk chain.Header, liqs int) (*uint256.Int, error) {
+	return g.CostWeiFor(ctx, blk, liqs, g.Used(liqs))
+}
+
+// CostWeiFor (W6.7): `used` L2 gas x base fee + the L1 data fee (which depends on the tx bytes, not the gas).
+func (g m1Gas) CostWeiFor(ctx context.Context, blk chain.Header, liqs int, used uint64) (*uint256.Int, error) {
 	extra := uint64(max(liqs-1, 0))
-	used := g.Used(liqs)
 	wei := new(uint256.Int).Mul(uint256.NewInt(used), uint256.NewInt(blk.BaseFee))
 	if g.gasOracle == "" {
 		return wei, nil
@@ -380,3 +384,5 @@ func m1Config(path string, set map[string]bool, fl strategy.ModuleConfig, allowL
 	}
 	return c, src, c.Validate("m1")
 }
+
+var _ liquidation.GasFor = m1Gas{} // W6.7: plans priced at their own gas

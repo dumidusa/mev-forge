@@ -271,6 +271,7 @@ func cmdBacktest(args []string) int {
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
 	gasUsed := fs.Uint64("gas-used", 750_000, "gas of OUR liquidate + swap (fork-replay p50 734k OBSERVED; never the winners' gas: AUDIT R-GAS)")
+	gasBase := fs.Uint64("gas-base", 0, "W6.7: gas without the swap; on = plans priced at gas-base + the quoter's swap estimate (0 = off)")
 	txBytes := fs.Uint64("tx-bytes", 600, "ASSUMED signed tx size, for the L1 data fee")
 	keep := fs.Uint64("match-blocks", 300, "blocks a closed flag is kept to match a later Liquidate event")
 	coldEvery := fs.Int("cold-every", 150, "re-read cold oracles every N blocks (as detect)")
@@ -584,7 +585,7 @@ func cmdBacktest(args []string) int {
 	}
 	pools := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
 	// LoanOK (audit A1-1) reads TODAY's allowance of the deployed Liquidator: not a fact of the replayed night -> off
-	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, SlipBps: mc1.SlipBps,
+	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps,
 		GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 		WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents},
 		nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: venues, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}}, g, pools)

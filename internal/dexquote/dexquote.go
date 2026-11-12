@@ -195,6 +195,22 @@ func (r Route) Decode(b []byte) (*uint256.Int, bool) {
 	return out, out != nil && !out.IsZero()
 }
 
+// maxSwapGas: a quoter gas estimate above this is not trusted (a swap that big would not fit our gas limit anyway).
+const maxSwapGas = 3_000_000
+
+// DecodeGas reads the quoter's gasEstimate (W6.7): head word 3 of a Uniswap V3 / Slipstream QuoterV2 answer, for a
+// single hop and a path alike. 0 = unknown (Aerodrome V2 has none, a short or implausible answer).
+func (r Route) DecodeGas(b []byte) uint64 {
+	if r.Venue.Kind == Solidly || len(b) < 128 {
+		return 0
+	}
+	g := new(uint256.Int).SetBytes32(b[96:128])
+	if !g.IsUint64() || g.Uint64() == 0 || g.Uint64() > maxSwapGas {
+		return 0
+	}
+	return g.Uint64()
+}
+
 // Quoter finds and caches routes per (collateral, loan) pair.
 type Quoter struct {
 	RPC       multicall.Caller
@@ -248,8 +264,9 @@ type q struct {
 // run quotes qs at blockHash; local = ask x.Local first (BestOut: the same few routes again and again).
 // Route discovery (Routes, once per pair, ~70 candidates) always uses the quoter contracts: it would make
 // the book load every candidate pool.
-func (x *Quoter) run(ctx context.Context, qs []q, blockHash string, local bool) ([]*uint256.Int, error) {
+func (x *Quoter) run(ctx context.Context, qs []q, blockHash string, local bool) ([]*uint256.Int, []uint64, error) {
 	out := make([]*uint256.Int, len(qs))
+	gas := make([]uint64, len(qs)) // W6.7: the quoter's swap gas estimate (0 = unknown: local quote, Aerodrome V2)
 	idx := make([]int, 0, len(qs)) // the quotes that still need the quoter contract
 	for i, c := range qs {
 		if local && x.Local != nil {
@@ -275,18 +292,18 @@ func (x *Quoter) run(ctx context.Context, qs []q, blockHash string, local bool) 
 		}
 		res, err := x.doSplit(ctx, calls, map[string]any{"blockHash": blockHash})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for k, r := range res {
 			i := idx[at+k]
 			if r.OK {
 				if v, ok := qs[i].r.Decode(r.Data); ok {
-					out[i] = v
+					out[i], gas[i] = v, qs[i].r.DecodeGas(r.Data)
 				}
 			}
 		}
 	}
-	return out, nil
+	return out, gas, nil
 }
 
 // Routes returns the best routes from coll to loan for selling `amount`
@@ -327,7 +344,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			}
 		}
 	}
-	r1, err := x.run(ctx, qs, blockHash, false)
+	r1, _, err := x.run(ctx, qs, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +382,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			idx2 = append(idx2, li)
 		}
 	}
-	r2, err := x.run(ctx, qs2, blockHash, false)
+	r2, _, err := x.run(ctx, qs2, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +401,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 			qs3 = append(qs3, q{Route{legs[li].v, []Hop{firsts[li].hop, h}}, amount})
 		}
 	}
-	r3, err := x.run(ctx, qs3, blockHash, false)
+	r3, _, err := x.run(ctx, qs3, blockHash, false)
 	if err != nil {
 		return nil, err
 	}
@@ -412,6 +429,7 @@ func (x *Quoter) Routes(ctx context.Context, coll, loan Addr, amount *uint256.In
 type Best struct {
 	Out   *uint256.Int // nil = no route answered
 	Route Route
+	Gas   uint64 // W6.7: the quoter's gas estimate for this swap (0 = unknown)
 }
 
 // BestOut quotes every amount on every route (one batched pass) and returns
@@ -423,7 +441,7 @@ func (x *Quoter) BestOut(ctx context.Context, routes []Route, amounts []*uint256
 			qs = append(qs, q{r, a})
 		}
 	}
-	res, err := x.run(ctx, qs, blockHash, true)
+	res, gas, err := x.run(ctx, qs, blockHash, true)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +449,7 @@ func (x *Quoter) BestOut(ctx context.Context, routes []Route, amounts []*uint256
 	for i := range qs {
 		ai := i / len(routes)
 		if res[i] != nil && (out[ai].Out == nil || res[i].Gt(out[ai].Out)) {
-			out[ai] = Best{res[i], qs[i].r}
+			out[ai] = Best{res[i], qs[i].r, gas[i]}
 		}
 	}
 	return out, nil

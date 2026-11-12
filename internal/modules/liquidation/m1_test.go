@@ -64,6 +64,7 @@ type quoter struct {
 	px, impact uint64
 	none       bool
 	err        error
+	swapGas    uint64 // W6.7: the quoter's gas estimate on every sale (0 = unknown)
 }
 
 func (q quoter) Sell(_ context.Context, _, _ morpho.Addr, amounts []*uint256.Int, _ string) ([]Sale, error) {
@@ -80,7 +81,7 @@ func (q quoter) Sell(_ context.Context, _, _ morpho.Addr, amounts []*uint256.Int
 		v.Div(v, uint256.NewInt(1e12))
 		cut := new(uint256.Int).Mul(v, new(uint256.Int).Mul(a, uint256.NewInt(q.impact)))
 		cut.Div(cut, new(uint256.Int).Mul(uint256.NewInt(1e18), uint256.NewInt(10_000)))
-		out[i] = Sale{Out: v.Sub(v, cut), Route: dexquote.Route{}}
+		out[i] = Sale{Out: v.Sub(v, cut), Route: dexquote.Route{}, SwapGas: q.swapGas}
 	}
 	return out, nil
 }
@@ -92,6 +93,17 @@ func (g gas) Used(liqs int) uint64 { return 600_000 + 150_000*uint64(liqs-1) }
 
 func (g gas) CostWei(_ context.Context, _ chain.Header, liqs int) (*uint256.Int, error) {
 	return uint256.NewInt(g.wei + g.perLiq*uint64(liqs-1)), nil
+}
+
+// gasFor (W6.7) prices gas per unit: used x 1 gwei (no L1 fee), so a plan's own gas shows in its cost.
+type gasFor struct{ gas }
+
+func (g gasFor) CostWeiFor(_ context.Context, _ chain.Header, _ int, used uint64) (*uint256.Int, error) {
+	return uint256.NewInt(used * 1e9), nil
+}
+
+func (g gasFor) CostWei(ctx context.Context, b chain.Header, liqs int) (*uint256.Int, error) {
+	return g.CostWeiFor(ctx, b, liqs, g.Used(liqs))
 }
 
 type router struct{}
@@ -412,5 +424,72 @@ func TestSimulateLoanNotApproved(t *testing.T) {
 	m = New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
 	if _, err := m.Simulate(context.Background(), detectOne(t, m)); err != nil {
 		t.Fatalf("approved loan token: %v", err)
+	}
+}
+
+// W6.7 (results/59-race-gas): a plan's gas = GasBase + the quoter's swap gas estimate, not the flat Used().
+// Hand numbers: GasBase 200k + swap 100k = 300k gas at 1 gwei = 3e14 wei = $0.60 (ETH $2,000); the flat model
+// says 600k = $1.20. Bid 10 % of NET, cap far away: the tip per gas is NET x 10 % / 300k, twice the flat one.
+// Gas limit = 300k x 1.5 = 450k (flat: 900k).
+func TestPlanGasFromTheQuoter(t *testing.T) {
+	h := hit(t)
+	rule := bid.Rule{ShareBps: 1000, FloorWei: 1, CapWei: 1e15}
+	mk := func(base, swap uint64) (*M1, strategy.Plan, strategy.Tx) {
+		m := New(Config{SlipBps: 100, Liquidator: morpho.Addr{0x77}, GasBase: base, Bid: rule},
+			env{}, quoter{px: 1995, swapGas: swap}, gasFor{}, router{})
+		p, err := m.Simulate(context.Background(), detectOne(t, m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := m.Build(context.Background(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m, p, tx
+	}
+	out := new(uint256.Int).Div(new(uint256.Int).Mul(&h.Liq.SeizedAssets, uint256.NewInt(1995)), uint256.NewInt(1e12))
+	profitC := int64((new(uint256.Int).Sub(out, &h.Liq.RepaidAssets).Uint64() + 5_000) / 10_000) // cents
+
+	_, p, tx := mk(200_000, 100_000)
+	if p.GasUnits != 300_000 || tx.GasLimit != 450_000 {
+		t.Fatalf("plan gas %d limit %d, want 300000 / 450000", p.GasUnits, tx.GasLimit)
+	}
+	netBefore := profitC - 60 // $0.60 of gas
+	if p.GasCostCents-p.TipCents != 60 {
+		t.Fatalf("gas without tip %d cents, want 60", p.GasCostCents-p.TipCents)
+	}
+	if d := p.TipCents - netBefore/10; d < -1 || d > 1 {
+		t.Fatalf("tip %d cents, want 10 %% of %d", p.TipCents, netBefore)
+	}
+	// tip per gas = tip $ / ETH $2,000 x 1e18 / 300k gas (wei), within rounding
+	want := float64(netBefore) / 10 / 100 / 2000 * 1e18 / 300_000
+	if got := float64(tx.MaxPriorityWei); got < want*0.98 || got > want*1.02 {
+		t.Fatalf("tip per gas %.0f wei, want ~%.0f", got, want)
+	}
+
+	// unknown swap gas (Aerodrome V2, local quote) -> the flat model, exactly as before W6.7
+	_, pf, txf := mk(200_000, 0)
+	if pf.GasUnits != 600_000 || txf.GasLimit != 900_000 || pf.GasCostCents-pf.TipCents != 120 {
+		t.Fatalf("fallback: gas %d limit %d cost %d", pf.GasUnits, txf.GasLimit, pf.GasCostCents-pf.TipCents)
+	}
+	// GasBase 0 = off: the swap estimate is ignored (today's behaviour)
+	_, po, txo := mk(0, 100_000)
+	if po.GasUnits != 600_000 || txo.GasLimit != 900_000 {
+		t.Fatalf("off: gas %d limit %d", po.GasUnits, txo.GasLimit)
+	}
+	// the same NET share buys a higher bid per gas when the gas is smaller
+	if tx.MaxPriorityWei <= txf.MaxPriorityWei {
+		t.Fatalf("per-plan tip %d must beat the flat one %d", tx.MaxPriorityWei, txf.MaxPriorityWei)
+	}
+}
+
+// W6.7: a batch adds GasPerExtra per extra borrower on top of base + swap (one sale for all).
+func TestPlanGasBatch(t *testing.T) {
+	m := New(Config{GasBase: 200_000, GasPerExtra: 150_000}, env{}, quoter{}, gasFor{}, router{})
+	if g := m.planGas(3, 100_000); g != 200_000+100_000+2*150_000 {
+		t.Fatalf("batch of 3: %d", g)
+	}
+	if g := m.planGas(3, 0); g != m.gas.Used(3) {
+		t.Fatalf("unknown swap gas -> flat %d, got %d", m.gas.Used(3), g)
 	}
 }

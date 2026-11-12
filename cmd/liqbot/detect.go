@@ -67,6 +67,7 @@ func cmdDetect(args []string) int {
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
 	// 2026-11-10: OUR contract, single liquidation, cold, 32 fork replays (ValidityReplay): p10 655k p50 734k p90 794k
 	// max 872k (OBSERVED). Was 600k ASSUMED -> our gas cost, tip and loss gates were ~20 % too low
+	gasBase := fs.Uint64("gas-base", 0, "W6.7: our gas WITHOUT the swap (Morpho + oracle + transfers + checks); on = each plan priced at gas-base + the quoter's swap gas estimate, limit x1.5 (0 = off: flat -gas-used)")
 	gasUsed := fs.Uint64("gas-used", 750_000, "gas of OUR liquidate + swap (750k = fork-replay p50 734k OBSERVED, rounded up)")
 	txBytes := fs.Uint64("tx-bytes", 600, "ASSUMED signed tx size, for the L1 data fee")
 	keep := fs.Uint64("match-blocks", 300, "blocks a closed flag is kept to match a later Liquidate event (W2.6)")
@@ -538,7 +539,7 @@ func cmdDetect(args []string) int {
 			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
 			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, SlipBps: mc1.SlipBps, LoanOK: loanOK,
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},

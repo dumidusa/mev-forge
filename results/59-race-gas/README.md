@@ -23,3 +23,18 @@ Findings:
 
 Next (ROADMAP W6.7): per-plan gas from the sale size · bid = share of NET capped by what the lane affords ·
 gas limit = plan gas × 1.5 → backtest on this block → dry run → live.
+
+## W6.7 step 2 calibration (2026-11-12): the quoter's swap gas estimate at the race block's parent state
+
+dexquote now decodes QuoterV2 / Slipstream `gasEstimate` (head word 3). Best route per sale, OBSERVED:
+
+| sale | route | quoter swap gas | our real total (fork above) | total − quoter |
+|---|---|---|---|---|
+| $667 | univ3 cbETH -100-> WETH -500-> USDC | 146,413 | 319,815 | 173,402 |
+| $3,346 | univ3 cbETH -100-> WETH -500-> USDC | 232,545 | 351,929 | 119,384 |
+| $14,564 | slip cbETH -1-> WETH -100-> USDC | 1,201,749 | 942,182 | (quoter over-estimates) |
+| $43,999 | slip cbETH -1-> WETH -100-> USDC | 1,329,017 | 1,009,500 | (quoter over-estimates) |
+
+`-gas-base 175000`: plan gas = 175k + quoter swap gas ≥ our real gas in all 4 cases (321k / 408k / 1.38M / 1.50M
+vs 320k / 352k / 942k / 1.01M): never under-priced; within 0–16 % on the sizes we bid on (≤ $2k cap). Gas limit =
+plan gas × 1.5. Aerodrome V2 / local quotes (no estimate) keep the flat -gas-used.

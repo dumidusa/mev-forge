@@ -68,3 +68,30 @@ func TestDecode(t *testing.T) {
 		t.Error("empty answer")
 	}
 }
+
+// W6.7: QuoterV2 (Uniswap V3) and Slipstream's QuoterV2 return (amountOut, sqrtPriceX96After, initializedTicksCrossed,
+// gasEstimate) for a single hop and (amountOut, uint160[] offset, uint32[] offset, gasEstimate) for a path: the
+// gas estimate is head word 3 in both. Aerodrome V2's getAmountsOut has none (0 = unknown).
+func TestDecodeGas(t *testing.T) {
+	w := func(n uint64) []byte { x := uint256.NewInt(n).Bytes32(); return x[:] }
+	single := Route{&Venue{Kind: CL}, []Hop{{}}}
+	if g := single.DecodeGas(append(append(append(w(777), w(1<<60)...), w(3)...), w(98_765)...)); g != 98_765 {
+		t.Fatalf("single hop gas %d, want 98765", g)
+	}
+	path := Route{&Venue{Kind: V3}, []Hop{{}, {}}}
+	b := append(append(append(append(w(777), w(0x80)...), w(0xe0)...), w(151_000)...), w(2)...) // head + array tails
+	b = append(append(append(append(b, w(1)...), w(2)...), w(2)...), w(1)...)
+	if g := path.DecodeGas(append(b, w(4)...)); g != 151_000 {
+		t.Fatalf("path gas %d, want 151000", g)
+	}
+	sol := Route{&Venue{Kind: Solidly}, []Hop{{}}}
+	if g := sol.DecodeGas(append(append(append(w(0x20), w(2)...), w(1000)...), w(500)...)); g != 0 {
+		t.Fatalf("solidly has no gas estimate, got %d", g)
+	}
+	if g := single.DecodeGas(w(777)); g != 0 {
+		t.Fatal("short answer: unknown")
+	}
+	if g := single.DecodeGas(append(append(append(w(777), w(1)...), w(3)...), w(9_000_000)...)); g != 0 {
+		t.Fatal("an estimate above any block's swap gas is not trusted")
+	}
+}
