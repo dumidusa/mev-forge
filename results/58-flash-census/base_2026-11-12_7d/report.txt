@@ -1,0 +1,63 @@
+H8 flash-loan census (tools/flash_census.py)
+
+base      blocks 53,542,682..56,445,676 · 7.00 d to 2026-11-12 10:31 UTC · 264,857 flash txs, 264,857 read · 2,253 left out (unpriced token) · logs: public RPC (known lender addresses)
+
+Labels: txs / gas / flows OBSERVED · USD ESTIMATED (DefiLlama hourly) · per 30 d = window scaled (ESTIMATED)
+NET = GROSS (net token flow to sender + tx.to + flash recipient + their passive EOA wallet) − gas − L1 fee, ALL bots.
+Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.
+
+CLUSTERS (kind x chain)
+chain     kind                     txs  bots   NET/30d  leader   median      p90      p10 best day lender       flag
+base      liquidation              526    67   $189.3k    55 %    $0.01   $21.31  -$63.46    105 % morpho       ✅ candidate ⚠ top tx > 50 % ⚠ one day > 50 %
+base      DEX arb               78,855 2,182    $88.3k    44 %    $0.01    $0.34   -$0.10    101 % v4           ✅ candidate ⚠ one day > 50 %
+base      other (<= 1 known swap) 147,033   346    $51.9k    13 %    $0.01    $0.12    $0.00     22 % morpho       ✅ candidate
+base      vault mint / redeem    1,141    70   -$75.25    40 %   -$0.00    $0.37   -$0.03        — morpho       check: own funds or arb?
+base      own position          28,322   154         —       —        —        —        —        — morpho       own funds (no profit number)
+base      LP management          3,323   149         —       —        —        —        —        — bal2         own funds (no profit number)
+base      unresolved             3,404   380         —       —        —        —        —        — v4           not a profit (own funds / flow not followed)
+
+TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)
+chain     bot (tx.to)       txs  EOAs   NET/30d   median      p90 lender     kinds · sample tx · unknown events
+base      0x0f7fa4…736d       1     1   $122.4k   $28.6k   $28.6k morpho     liquidation 1 · 0x40d5056406340c60be8215812a6158722c56f798cbb94143af0fa367c15195f8 · 0x09c223cf 0x84da177c 0x77abbb8b
+base      0xda1154…a558   2,610    20    $75.2k    $0.54   $19.85 v4         DEX arb 2610 · 0xbedd71775de5b2c85defc4f9b29553712a1948ed9b5a3ec2978a7014b68da0ee · 0x2fc48750 0xd14a5bd0 0x5c73ddc3
+base      0x0268e8…f828       7     5    $53.2k     $375   $3,095 morpho     liquidation 7 · 0xed7a6f72e21f6e6abeee6aa3f9ec88640d1800ad757006c9ccd03977c3ade2ad · 0x4708d121 0x2fc48750 0xd14a5bd0
+base      0xe74a67…cac9      61    54    $22.9k   $51.25     $203 morpho     other (<= 1 known swap) 36, DEX arb 25 · 0xad0cb8360e03db6a65a6112f53464a70d119f3fd47db17f48725ba93c3a771fa · 0x7199b4a4 0xadd7095b 0x58073e86
+base      0x5ac9bc…95bd      42     7    $17.5k    $1.46   $35.54 bal3       liquidation 31, other (<= 1 known swap) 11 · 0x877d6cd97d541acca8cff142186d0a0549f8c1382c45e62cf784a817e122cb94 · 0x79af45fe 0x51761e1f 0x4dec04e7
+base      0x53afef…e37f     477   279    $8,855    $0.09    $1.16 v4         DEX arb 477 · 0xbf7b3a8f5749fdd8d02f33d2bdd9bca5844b5ede74bc5cde5a84a4cbe7ed8416 · 0x4e45da44 0x1b3d7edb 0x94828ef2
+base      0xf99445…79e5   1,203   513    $7,197    $0.31    $4.03 v4         other (<= 1 known swap) 1203 · 0x3d95771602c6a0d08a7fbad26e56806e5275a3f2319bbdd910c990ac74768718 · 0x51ab1232 0x1047930a 0x46a85bb0
+base      0x85a367…417a  11,184    17    $5,565    $0.05    $0.25 v4         other (<= 1 known swap) 11134, DEX arb 50 · 0x0f797489469d03f501cd29ac26127ac29ba33b2aa3dc4176f1bb6da5873ae72a · 0x51ab1232 0x09625cab 0xc36b5179
+base      0x71d03a…fbdc   3,244   689    $4,877   -$0.04   $12.52 v4         DEX arb 3228, other (<= 1 known swap) 16 · 0x4cd99d181146c04c47c8f6ac80dcf798f1a595eaf12d05a6a6ccd0d04ebcef16 · 0x5c73ddc3 0x2fc48750 0xd14a5bd0
+base      0x5aa8f0…6cf5   4,964     3    $4,603    $0.13    $0.48 v4         other (<= 1 known swap) 4964 · 0xbaa9adf6460993778672771a7186a84b7c0a0912f9f48b6b3062ac5f88fd0c2d · 0x51ab1232 0x1047930a 0x46a85bb0
+base      0x03adb8…f1d2      16    15    $3,868    $0.61   $84.01 morpho     DEX arb 16 · 0xea94e03f533b20b25c32a09488f115b4a01e2e0f64e08fb60768a15ebb2c1e6a · 0xf4e1a74e 0x5c73ddc3
+base      0xe06c69…0be1       1     1    $3,765     $878     $878 morpho     other (<= 1 known swap) 1 · 0xbaca051355e799d8b6ca00f2a577ed16254c1c210ae4d751c1bb1914c5c0b610 · 0x977ae7c7
+base      0x2668e8…d27a       4     1    $3,327    $5.78     $765 morpho     liquidation 4 · 0x2fdbd9e0fc66fd99111fb6f5787fe84a7de438a91c399b2ca6f1c5703c304d4f · 0xd1ef587d 0xbac9694a 0x7120161a
+base      0xdc44a2…6532   4,510   437    $3,082    $0.03    $0.16 v4         DEX arb 4510 · 0xcc6b3c9e7c996bb0740c74c68dd4c5b3df86dfa33e8a534e8ec09f72cbb8790e · 0xb2f23ebd 0x5c73ddc3 0x06b541dd
+base      0x4ce67f…0cc5       1     1    $2,798     $653     $653 morpho     liquidation 1 · 0xe56349a0a733487a22ff2c1874b54cc9cf40eae47e842db1bad077887b0189a1 · 0x4708d121
+base      0x80dc44…0fa8       2     1    $2,763     $322     $472 aave3      other (<= 1 known swap) 2 · 0xf59bcca4f60d5c30dffaaa3a8e8041098d2543a6664bebf94d196926790926f6 · 
+base      0x773f68…d630       1     1    $2,698     $629     $629 morpho     liquidation 1 · 0x48ddcbcb35d919c8922286caacbf81b92257893f9ae5716edb7f67aa8b6e8e86 · 0x7ce543d1
+base      0xea73aa…14fe     114     1    $2,590    $5.34    $5.56 morpho     DEX arb 114 · 0x1a88b7a2e2249e1ac7e61a197c56560fb863bfb423dbc69ed4acda213b9b8fe2 · 
+base      0xb0e7ca…1263       9     1    $2,348    $3.14   $22.38 morpho     liquidation 9 · 0xd0dde17968fe83ae7c6cba8545ae6891c1df4751df568ac57042ed239322ab12 · 0x7120161a
+base      0x2a7470…3e36       1     1    $2,248     $524     $524 morpho     liquidation 1 · 0x2a318bdc12016cea8c377b82e26e0e11e8a471786b4d86327bd71b22bc59e6ce · 0xac4b2400 0x7120161a 0x8a2b460c
+base      0xb94a2a…4e44       2     1    $2,148     $251     $497 morpho     liquidation 2 · 0x006e8fbdb6a372d2e4d0d5654109cf0c7a788ab2c3a956058951527f27876e16 · 0xe87a7318 0x2fc48750 0xd14a5bd0
+base      0x5451c4…0917      16     3    $2,138   $12.41   $87.76 morpho     liquidation 16 · 0x521d346fe225c33f820da354a354c9ae86ccde13013b48ec6fb55a36e7871027 · 0x7120161a
+base      0xfef35b…7e02  22,003    12    $2,039    $0.01    $0.04 morpho     other (<= 1 known swap) 19467, DEX arb 2536 · 0x6e985ce2b430de0de1896e7af7947d7f458a23dd2fd49818a4297e3353ff5bda · 0xc36b5179 0x49435801 0x09625cab
+base      0x2d7024…973e     710   659    $1,892    $0.25    $1.45 v4         other (<= 1 known swap) 710 · 0x478fcae0ae3fa315c03d57781a96666a33d92d01749ca37e41aff36e0dfce428 · 0x51ab1232 0x1047930a 0x46a85bb0
+base      0x840769…17c3   1,226     3    $1,866    $0.03    $0.25 morpho     DEX arb 1113, other (<= 1 known swap) 90, vault mint / redeem 20 · 0xda946270ba5bf091a5e2ea6c07a65b94058647686deebb89975191fd27f087bf · 0xc528cda9 0x79af45fe 0x51761e1f
+base      0xab3496…b686       1     1    $1,791     $418     $418 aave3      liquidation 1 · 0x6358ba715100e6f0d9bd28ba9a9b5054aa7f3cfb55a104c236ec5e376ce89943 · 
+base      0x066047…1d81  15,873     1    $1,788    $0.00    $0.13 v4         DEX arb 9692, other (<= 1 known swap) 6181 · 0xf2de149d0a1bcf2ad35f691c885fa61703a25e14ef4a2ade5e2882cbe6f4ac8d · 0xca5f7361 0xfcfa6125 0x41d81c23
+base      0x97cc31…3e04   4,593    20    $1,597    $0.04    $0.21 v4         DEX arb 4593 · 0xa3d88265560a27693fe2a2e475ca09ce1b57855ee612e2d29089a7e017235720 · 0x75234e16 0x2cb23a30 0x121cb44e
+base      0xb1cc2b…f709   2,395    15    $1,583    $0.01    $0.10 morpho     other (<= 1 known swap) 1762, DEX arb 633 · 0xf74b814397930449e84e1c505d5b9434e4b72a9d427514f7b09e07f08ab06343 · 0x56441808 0xca5f7361 0xfcfa6125
+base      0xda482d…2932     140     1    $1,536    $2.80    $3.48 morpho     DEX arb 140 · 0x32bb745a318d465fed428237f99c95587c908f60fb7ea81aed491f8b20ebd9d6 · 
+base      0x27c5fa…0652      10     1    $1,506   $23.97   $67.98 morpho     liquidation 10 · 0x5acec6ad1cf492b0a2bfdaefc36ff1dc2ce4591222a541213fd399377fbd49ed · 0xe87a7318 0x2fc48750 0xd14a5bd0
+base      0xcda88b…9e43      49     1    $1,360    $1.76   $18.86 morpho     DEX arb 47, other (<= 1 known swap) 2 · 0xce33bb1930f8e43039e87878e39b5e4dbab2309a38173fcc3007dd704a4b545f · 0xa6fee243 0xc035da29 0xd6d4f568
+base      0xd66dcc…b504       5     1    $1,348    $2.00     $265 morpho     liquidation 5 · 0xa704ee5d97fe4462b90e6112f446b8b0441b39fe78ee99a7d5d8dd509f213a91 · 0xbfc27e1b 0x2fc48750 0xd14a5bd0
+base      0xec1a9a…2e78   2,477     1    $1,220    $0.08    $0.23 bal3       other (<= 1 known swap) 2477 · 0x8a2550183fc7752e3b23d52680f7f6717f21f471def8fa9c9deabea51228bec9 · 0x51ab1232 0x1047930a 0x46a85bb0
+base      0xaa7a8e…d954   4,142     8    $1,187    $0.03    $0.16 morpho     other (<= 1 known swap) 4142 · 0x32975cdbbe71a02d0916c91f823912f82268c4d11bf9e99044f8767cc5c28986 · 0x09625cab 0x858ca532 0xa842f620
+base      0xa624f6…0336       1     1    $1,169     $273     $273 morpho     liquidation 1 · 0xa161df1c464ea6e272be30c3e9e9ddcec27fa8786d0cf8b898dc58df457b9366 · 0xe0e9ba8d
+base      0xc1c09e…997c   2,506     5    $1,161    $0.01    $0.05 v4         other (<= 1 known swap) 2026, DEX arb 480 · 0x98e112dc8d3a52a8a0e75adad53549c92a3bead31133f8d77972bd765163e2f8 · 0xca5f7361 0xfcfa6125 0x41d81c23
+base      0xa5fa8c…5a35      12     1    $1,148   $17.10   $67.73 morpho     vault mint / redeem 12 · 0x322015a1ffee4fb9a85e95e3efdc9704b2ba50d5b05460b7f011483b3ec6482f · 0x4dec04e7 0x278b0962 0x2bc7948a
+base      0xdda544…2b75   4,669    15    $1,112    $0.01    $0.08 morpho     other (<= 1 known swap) 3786, DEX arb 883 · 0xfa54115b2b7dcad6ce7ce9571716e4fd1fa395aa790e27a56d45b78b18341360 · 0xca5f7361 0xfcfa6125 0x41d81c23
+base      0x5e13ab…e32b   3,991 1,410    $1,107    $0.03    $0.14 morpho     other (<= 1 known swap) 3136, DEX arb 855 · 0x1db60fcd4f3ed00ef070f112add589440058de56a2a9d09e3d996d5395e815c9 · 0x55094bba 0xca5f7361 0xfcfa6125
+
+OUTLIERS: one tx with NET > $100,000 (ASSUMED threshold). Check each by hand: a protocol exploit is NOT ours.
+(none)
