@@ -61,7 +61,7 @@ func TestModulesLineShowsWhatDay1Checks(t *testing.T) {
 	}
 	line := m1ModulesLine(true, c, c.BidShareBps, c.BidWaitingShareBps, src)
 	for _, want := range []string{"LIVE", "validity-only true", "max size $2000", "gas/day $40", "loss/day $10", "2 reverts",
-		"revert gas 200000", "floor 15.50", "cap 17.00 gwei"} {
+		"revert gas 200000", "floor 15.50", "cap 23.00 gwei", "waiting plans 4000 bps"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("modules line lacks %q:\n%s", want, line)
 		}

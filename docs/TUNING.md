@@ -62,3 +62,5 @@ write it in the log below, compare the next day. Never two knobs at once: you wo
 | Date | Knob | From → to | Why (numbers) | Next day result | Keep? |
 |---|---|---|---|---|---|
 | | | | | | |
+
+| 2026-11-12 | bid_waiting_share_bps 1000 → 4000 · bid_cap_gwei 17 → 23 · detect -gas-used 750000 → 400000 (limit 600k) | results/59-race-gas: our real gas 320–352k on ≤ $3k sales (fork, OBSERVED; plans are capped at $2k); winners of the $600–1.5k races bid 17–106 gwei. Cap 23 keeps a lost race (200k) at $9.78 < $10/day. Next step after +$25 NET: cap 50, loss/day $25, max_tx $45 (scale from profit) |
