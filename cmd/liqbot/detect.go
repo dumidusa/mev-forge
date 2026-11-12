@@ -451,6 +451,7 @@ func cmdDetect(args []string) int {
 	}
 
 	var mod *modRunner
+	var dailyWallets []wallet
 	var m1Client *eth.Client // M1's own client (nil = no module): counted in the RPC usage report
 	var livePx *livePrices   // live only: prices for the receipt watcher
 	if *liveFlag && !strings.Contains(*modules, "m1") {
@@ -515,6 +516,7 @@ func cmdDetect(args []string) int {
 				return fail("live", err)
 			}
 			snd, livePx = lp.router, lp.prices
+			dailyWallets = lp.wallets
 			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
@@ -534,6 +536,9 @@ func cmdDetect(args []string) int {
 		}
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag}
 		go mod.run(wctx)
+		if *liveFlag { // daily Discord report (read-only)
+			go mo.daily(ctx, rpc, dailyWallets, cfg.Contracts["usdc"].Address, func() strategy.Stats { return r.Stats()[liquidation.Name] })
+		}
 		waitShare := normalBid.ShareBps
 		if waitBid.ShareBps > 0 {
 			waitShare = waitBid.ShareBps

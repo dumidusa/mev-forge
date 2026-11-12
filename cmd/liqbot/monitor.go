@@ -35,6 +35,7 @@ type mon struct {
 	startAt atomic.Int64 // unix nanos when live following began (0 = still starting up: snapshot, discovery)
 	print   func(string) // set before any goroutine alerts (detect: the run's log once it exists)
 	noBlock time.Duration
+	liqs    liqCount // daily report: liquidations by class since the last one
 }
 
 func newMon(webhook string, print func(string)) *mon {
@@ -94,6 +95,7 @@ func (m *mon) liq(protocol, class string, live bool, what string) {
 		return
 	}
 	m.reg.Counter(fmt.Sprintf("liqbot_liquidations_total{protocol=%q,class=%q}", protocol, class), "real liquidations by class (W2.6)").Inc()
+	m.liqs.add(class)
 	if class == ClsMissed && live {
 		m.n.Alert("MISSED", what)
 	}

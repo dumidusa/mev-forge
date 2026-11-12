@@ -322,6 +322,7 @@ type liveParts struct {
 	// waiting tx) and what one park needs; else the bot wallet and -min-gas-eth.
 	watchAddr string
 	watchETH  float64
+	wallets   []wallet // daily report: BOT, lanes, OWNER
 }
 
 // setupLive loads the keys, checks every gate against the chain and starts the live loop. Any failed gate
@@ -403,6 +404,11 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	px := &livePrices{}
 	w := &sender.Watcher{RPC: s.rpc, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD}
 	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH}
+	parts.wallets = append(parts.wallets, wallet{"BOT", parts.botAddr})
+	for i, l := range lanes {
+		parts.wallets = append(parts.wallets, wallet{fmt.Sprintf("LANE%d", i+1), hexAddr(l.Address())})
+	}
+	parts.wallets = append(parts.wallets, wallet{"OWNER", "0x" + hex.EncodeToString(owner[12:])})
 	laneNote := ""
 	if vs != nil && s.laneGas > 0 {
 		need := laneNeedWei(s.laneGas, head.BaseFee, s.tipCapWei)
