@@ -1,0 +1,63 @@
+H8 flash-loan census (tools/flash_census.py)
+
+ethereum  blocks 26,391,981..26,398,561 · 0.92 d to 2026-11-12 11:28 UTC · 9,228 flash txs, 9,228 read · 594 left out (unpriced token) · logs: public RPC (known lender addresses)
+
+Labels: txs / gas / flows OBSERVED · USD ESTIMATED (DefiLlama hourly) · per 30 d = window scaled (ESTIMATED)
+NET = GROSS (net token flow to sender + tx.to + flash recipient + their passive EOA wallet) − gas − L1 fee, ALL bots.
+Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.
+
+CLUSTERS (kind x chain)
+chain     kind                     txs  bots   NET/30d  leader   median      p90      p10 best day lender       flag
+ethereum  liquidation               22     8     -$280    99 %   -$0.59    $0.02   -$0.75        — aave3        ❌ < $500 / 30 d
+ethereum  DEX arb                4,352   559  -$725.0k    36 %   -$0.10    $0.42   -$0.91        — v4           ❌ < $500 / 30 d
+ethereum  other (<= 1 known swap)   2,790   232  -$111.4k    20 %   -$0.05    $0.73   -$2.36        — morpho       ❌ < $500 / 30 d
+ethereum  vault mint / redeem      475    75   $339.9k    98 %   -$0.15    $0.52   -$0.70        — morpho       check: own funds or arb?
+ethereum  own position             348    75         —       —        —        —        —        — morpho       own funds (no profit number)
+ethereum  LP management             58    30         —       —        —        —        —        — v4           own funds (no profit number)
+ethereum  unresolved               589   130         —       —        —        —        —        — v4           not a profit (own funds / flow not followed)
+
+TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)
+chain     bot (tx.to)       txs  EOAs   NET/30d   median      p90 lender     kinds · sample tx · unknown events
+ethereum  0xd1c6ac…c7eb     145     5   $358.6k   -$0.19    $0.22 morpho     DEX arb 83, vault mint / redeem 46, other (<= 1 known swap) 16 · 0x5916a7b3dcb3dc620113cfd3817eb62b363ca01ac6550a30b18ec3c8da807b77 · 0x49435801 0xbb35783b 0xad1e8a53
+ethereum  0x87cefc…4a45      16     1    $43.7k   -$0.13   $1,458 morpho     DEX arb 15, other (<= 1 known swap) 1 · 0x18f6dc1af2911b51daf9279cafe609009778a6649e685a0e3fb1fb3f97a2010e · 0x4d93b232 0xfef64760 0x2fc48750
+ethereum  0x6131b5…37b5      12    10    $36.6k   -$0.56     $378 v4         DEX arb 12 · 0xe20228cbf12d2cc493dcae5c464e5513438a8197994895c8eb612e353f93331a · 0xa6fee243 0xd6d4f568 0xddac4093
+ethereum  0x1837fb…1ad8      47     1    $21.7k    $1.47   $19.73 morpho     DEX arb 36, other (<= 1 known swap) 11 · 0xd1fac894c21fa9c11d6ecf5c422c838a2953bc6d7581748ec8b6139477f9be4a · 0xf4931822 0x9907ddff 0x56d0661e
+ethereum  0x8feab8…b4f6      15    10    $9,397   $33.73   $50.81 v4         DEX arb 15 · 0xd5b580e4a4d5a723a972d9d568f51f0ff5109c531049d702dbb3804d29bc8713 · 0x77243948 0x7970b074 0x1bb43f2d
+ethereum  0x17701e…d2b9      85     1    $9,100    $0.20   $44.49 v4         other (<= 1 known swap) 51, DEX arb 34 · 0x82acae8763706ec4eaaa0bc3cb3686d6311022c7d49235fe58173b92701c64dc · 0x1eeaa4ac 0x49435801 0xcad09799
+ethereum  0x3f81c8…98bb       1     1    $7,332     $224     $224 bal2       other (<= 1 known swap) 1 · 0x78ea7bbc25a46bc6869f51312472acf7886b5e861aca8b82a7675bcdea328b46 · 0xf1751a36 0xb5806f86 0x4d1c39fd
+ethereum  0xe212c0…6299     221     7    $7,294    $0.14    $1.28 morpho     other (<= 1 known swap) 174, DEX arb 32, vault mint / redeem 15 · 0xf0c270d73d316a82f8a02bce05be6bcee9e5367ae9fcd4fffc177e59f7465879 · 0x1eeaa4ac 0x49435801 0xdee7f7f3
+ethereum  0xfec5a9…8e54       1     1    $6,116     $187     $187 morpho     DEX arb 1 · 0xdd4394c1c42b34b129617068926c2903d5642bf946415e660dd8ebb6c4430126 · 0xf4931822
+ethereum  0x000000…5bfd       2     2    $5,950   $90.90     $151 v4         DEX arb 2 · 0xcaf6af395019e45a9b001d0180e2b3283eae6475516441b3d0c5df816dde3b66 · 0xda9fa7c1 0xbb35783b 0xfec33135
+ethereum  0x2e69c4…fde8       1     1    $5,574     $170     $170 morpho     DEX arb 1 · 0x22e32529eb78e2547aec10c04e34d02bc9d344870521d1fcf319672c2696bb0c · 0xf4931822
+ethereum  0xc034d1…0cc5       6     5    $5,154   -$1.38    $0.15 v4         DEX arb 4, other (<= 1 known swap) 2 · 0x7706f6032c602094b315bc2a61c0f870e070dab64cb700271d6ce86d23cf8ae4 · 0x1eeaa4ac
+ethereum  0xf2f352…c383      22     1    $5,102   -$0.12   -$0.04 bal2       DEX arb 11, other (<= 1 known swap) 9, vault mint / redeem 2 · 0xdcff8d706956f23652534e238ffb203b81cc3d3fba9d78d2b7a4cfcf1bd224ef · 0x49435801 0xcad09799 0x97348197
+ethereum  0x581244…dbde       1     1    $5,100     $156     $156 morpho     DEX arb 1 · 0x0ec4e9e059db70d2a06747ead9849f40c7dcd26cf1f056b3d457f88490fcba5f · 0xf4931822
+ethereum  0xa53246…1879       1     1    $4,835     $148     $148 morpho     DEX arb 1 · 0xaf7094945817f7142d4504f70caf90c32db4ff31d15998d6342e2f009b66bce1 · 0xf4931822
+ethereum  0x59a1dd…5410       1     1    $4,804     $147     $147 morpho     DEX arb 1 · 0xe51188095d9f6ab7e1de73502113efa381dba881bd099a628d60a4df0c676577 · 0xf4931822 0x9f78baa7
+ethereum  0xfb4f29…f314      74     1    $4,089    $0.41    $5.14 morpho     other (<= 1 known swap) 61, vault mint / redeem 7, DEX arb 6 · 0x16275b66185d9a0a62a295394f8d469d53b5fb2d1a245c1caf44e33f7d017bdd · 0x49435801 0xcad09799 0x1eeaa4ac
+ethereum  0xf68607…edde      38    11    $3,930    $0.06    $1.45 morpho     DEX arb 36, other (<= 1 known swap) 2 · 0x7a9d35b1747474191d584b88a90f96a120bb9198d9cc5ac07c2eb62bb3466999 · 0x49435801 0xcad09799 0x97348197
+ethereum  0x2297a4…d1d5       1     1    $3,297     $101     $101 morpho     DEX arb 1 · 0xcda43d957ea03135e2eaae9cb6e3381f8df302f4c3014ade2132a749638d70ee · 0xf4931822
+ethereum  0x0aa6f2…358c       3     2    $3,022    $1.22   $90.88 morpho     DEX arb 3 · 0x0903255f2f6bf06d40d5b1c33474f955de9163b3126e46c91f2beaed9ddd0cc0 · 0x9875cb71 0x1eeaa4ac 0xfc01a2d4
+ethereum  0xd8555a…becc      54     1    $2,975    $0.46    $4.71 morpho     other (<= 1 known swap) 46, vault mint / redeem 5, DEX arb 3 · 0x0ddf22d6ba78be678842bdeed70aa44825a754f647ee062ca1133b1950195330 · 0x49435801 0xcad09799 0x1eeaa4ac
+ethereum  0x2f8b68…2083       1     1    $2,799   $85.53   $85.53 morpho     other (<= 1 known swap) 1 · 0x8c7b2a5e28fad580156dd2263366f219e6847ac683e3d0c980ed3dcaad4f7951 · 0x99b554b7 0x6ccf4b3c 0x8c4affea
+ethereum  0x7d5f28…8515       3     1    $2,281   $24.34   $44.88 v4         DEX arb 3 · 0x4506bb8c0f4d1c8eaa454690c76edc4f041b828a99a55691aa232c16a7f73a17 · 
+ethereum  0x34d7d3…b793       2     1    $2,190   $33.45   $66.05 morpho     other (<= 1 known swap) 2 · 0xba5eba55e9307bed31049f8ec8c06afa8de8fac89764390826d05f984307623b · 0x49435801 0x1eeaa4ac 0xfc01a2d4
+ethereum  0xe5ef5a…82bb       1     1    $2,165   $66.15   $66.15 v4         DEX arb 1 · 0xb04433fe5c2d77c0ad61d1b8f95239e478274aa40e57b6089ccafc69d9e95a75 · 0x6150bb53 0xdb249cf7 0xbb35783b
+ethereum  0x565347…83b2       5     4    $2,054    $5.47   $65.66 v4         DEX arb 3, other (<= 1 known swap) 2 · 0xdf0643a568fa28fb195492b94d5588e57f8c5e8b62d66aeec05a92c9942062a1 · 0x49435801 0x1eeaa4ac 0xcad09799
+ethereum  0x953c1b…b618       1     1    $1,936   $59.16   $59.16 bal2       other (<= 1 known swap) 1 · 0x83003642bbeb87e9f3e9aa8082195e27c6e58c2ba25068d59438a81ccd66023b · 0xa3ac9b53 0x6e2e05fb 0x2cb77763
+ethereum  0xffc4bd…70b1       2     1    $1,895   $28.95   $53.72 v4         DEX arb 2 · 0x62b37a54c8d664f5d838dd0c6a6c7dd52c2baed23f832f22266d344454870c76 · 0x1eeaa4ac
+ethereum  0x8a3212…5575      30     1    $1,544    $0.16    $4.37 v4         other (<= 1 known swap) 19, DEX arb 10, vault mint / redeem 1 · 0x21a5d4a27832bc65d39e0f35fd274f162809797f903c498cadcbe92fd0737198 · 0x1eeaa4ac 0x9443903d 0xc29315d3
+ethereum  0x0c8c58…288b      22    16    $1,529    $0.04    $3.13 v4         DEX arb 21, other (<= 1 known swap) 1 · 0xffd37ae4d1ebf57548c0e098a108691d221711c18479633467b4d74eda69f734 · 0xeb5580a0 0x12d64245 0x77f29993
+ethereum  0xbc1d97…c973       2     2    $1,506   $23.01   $50.53 v4         DEX arb 2 · 0xbb24fb1758175733770e3238402dbfd33700cbfc6b50ed0bd8b9ee12f791c77e · 0x89a885b6 0xadd7095b 0xe9825ae8
+ethereum  0x681878…22c0      28     1    $1,353   -$0.05   -$0.05 morpho     DEX arb 25, other (<= 1 known swap) 2, vault mint / redeem 1 · 0x702a4c60e97a2c665fa1bf211ff0aee01fcd9a7dcb001f2e15309a6f14d275fd · 0x483f8aec 0x064fb193 0x7f4091b4
+ethereum  0x804ce6…9b99       1     1    $1,217   $37.18   $37.18 v4         other (<= 1 known swap) 1 · 0xcd65611114fdb480ca9eb3c84ca5391c02da03d776b88c502ae8107a72d8674f · 0x1eeaa4ac
+ethereum  0x9008d1…ab41      34     9    $1,029    $0.13    $6.23 v4         DEX arb 33, other (<= 1 known swap) 1 · 0x2c153f6d3f7978e3b2ca8c2c20754231d519d95dc2a290c4a67714866641db84 · 0xed99827e 0xa07a543a 0x40338ce1
+ethereum  0x14e9ae…d780       2     1      $863   $13.18   $15.69 v4         DEX arb 2 · 0x9a00dd492563a79eb566cab90d421575ce46e47c0d5080ae4600d01a69a9e60f · 0x1eeaa4ac
+ethereum  0x93f5dd…1284       3     2      $860    $1.22   $25.60 v4         DEX arb 3 · 0xc22d16faa54266081a3cdc01c06459ff99316ea6a9916ae0c47d4d61d787d46e · 0x1b3d7edb 0x532b3201 0x868763af
+ethereum  0x042568…b66c       6     5      $821    $0.91    $1.63 morpho     DEX arb 3, other (<= 1 known swap) 3 · 0x05cf1f16ad8db9c450fde5cecbb6fd5dd240ad88e40836fdde02931ac6386ef4 · 0xda67fd5e 0xf228de52 0xff4e9a26
+ethereum  0xfe0255…9ae2       1     1      $807   $24.66   $24.66 v4         vault mint / redeem 1 · 0x4033857a781be19f5c4e0e8f7293900fdfb8d8a1db8ea0bc8e0489c15cba716f · 0xe4a1ae65 0xf279e6a1 0x3c3606ed
+ethereum  0x86d549…4df8       4     1      $806    $4.83   $14.91 v4         DEX arb 4 · 0x88478f63d63aca67cd82a9e48d3698b650748d818597c6891fbbb34bed0faf72 · 0x1eeaa4ac
+ethereum  0xa6eafd…769e      51     6      $762    $0.09    $0.86 morpho     other (<= 1 known swap) 40, DEX arb 11 · 0xaaf8270c558481d377402d59467ffe92d66ace7e55cbe0f230f4c76353c4e5d4 · 0x1eeaa4ac 0x49435801 0xcad09799
+
+OUTLIERS: one tx with NET > $100,000 (ASSUMED threshold). Check each by hand: a protocol exploit is NOT ours.
+(none)

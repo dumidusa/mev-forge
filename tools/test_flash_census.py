@@ -246,6 +246,23 @@ def test_receipts_by_block_fallback():
     assert rpc.calls == [("eth_getBlockReceipts", ["0xa", "0xb"])]    # one call per block, batched
 
 
+def test_batch_splits_on_a_node_limit():
+    class Node(fc.Rpc):
+        sizes = []
+
+        def _post(self, payload, timeout):
+            self.sizes.append(len(payload))
+            if len(payload) > 20:   # HyperEVM's answer (OBSERVED 2026-11-12)
+                return {"jsonrpc": "2.0", "id": None, "error": {"code": -32010, "message": "The batch request was too large"}}
+            return [{"id": x["id"], "result": x["params"][0]} for x in payload]
+
+    n = Node("http://x", rps=1e9)
+    assert n.batch("m", [[i] for i in range(50)]) == list(range(50))
+    assert n.max_batch <= 20                                      # learned the limit (it tried 50, then 25, then fits)
+    n.sizes.clear()
+    assert n.batch("m", [[i] for i in range(45)]) == list(range(45)) and max(n.sizes) <= 20
+
+
 def test_block_time_and_percentiles():
     anchors = [(100, 1000), (200, 1200), (300, 2200)]
     assert fc.block_time(anchors, 100) == 1000 and fc.block_time(anchors, 150) == 1100       # 2 s blocks

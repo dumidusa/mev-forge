@@ -224,8 +224,9 @@ class RPCError(Exception):
 class Rpc:
     """JSON-RPC over HTTP with a shared rate limit and JSON batches. Errors never carry the URL (it may hold a key)."""
 
-    def __init__(self, url, rps=8.0):
+    def __init__(self, url, rps=8.0, max_batch=200):
         self.url, self.gap, self.lock, self.last, self.calls = url, 1.0 / rps, threading.Lock(), 0.0, 0
+        self.max_batch = max_batch   # shrinks itself: HyperEVM answers "batch too large ... max limit of 20" (OBSERVED)
 
     def _post(self, payload, timeout):
         with self.lock:
@@ -269,6 +270,11 @@ class Rpc:
 
     def batch(self, method, params_list, retries=5, timeout=120):
         """results in the order of params_list; a missing / failed item is None (the caller decides)"""
+        if len(params_list) > self.max_batch:
+            out, step = [], self.max_batch            # fixed step: max_batch may shrink inside the loop
+            for i in range(0, len(params_list), step):
+                out += self.batch(method, params_list[i:i + step], retries, timeout)
+            return out
         want = {i: p for i, p in enumerate(params_list)}
         got = {}
         for attempt in range(retries):
@@ -279,8 +285,16 @@ class Rpc:
             except Exception:
                 time.sleep(min(2 ** attempt, 20))
                 continue
-            if not isinstance(out, list):              # the whole batch was refused (rate limit): wait, try again
-                time.sleep(min(2 ** attempt, 20))
+            if not isinstance(out, list):              # the whole batch was refused
+                if "too large" in str(out).lower() and len(want) > 1:     # a node batch limit: split and go on
+                    self.max_batch = max(1, len(want) // 2)
+                    rest = sorted(want)
+                    for i, r in zip(rest, self.batch(method, [want[i] for i in rest], retries, timeout)):
+                        if r is not None:
+                            got[i] = r
+                    want = {}
+                    break
+                time.sleep(min(2 ** attempt, 20))      # rate limit: wait, try again
                 continue
             for x in out:
                 if isinstance(x, dict) and x.get("result") is not None and x.get("id") in want:

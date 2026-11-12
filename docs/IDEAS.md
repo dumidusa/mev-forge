@@ -76,6 +76,8 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I9b | ⭐ **trigger JIT**: flash-loan JIT around a public swap we call (harvest / compound) — Dumidu: should try | 7 | 2 scored | after W6 live: stage 1 scan (extend `door_scan.py`, multi-chain, $0) during W6.4 wait · build only if ≥ $500/month, after M3 |
 | I10 | protocol fee auctions (Uniswap TokenJar/Firepit, Euler FeeFlow, Sky clipper `take`) | 7 | 2 scored | found by I12 · pairs with R16 · Base ❌ (results/48) · Ethereum + Arbitrum: `make research-unmeasured` |
 | I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | 🟡 tool ✅ 2026-11-03 (`tools/oev_bids.py`, results/51: bid / GROSS per chain, like R20) · run `make research-unmeasured` |
+| H8-C1 | Base flash arb through DEX venues we do not decode (H8 "other" cluster) | 7 | 2 scored | measure inside M3: name the venues (results/58) |
+| H8-C2 | Ethereum vault mint/redeem flash arb (Yield Basis, ERC-4626) — data for F1 | 5 | 2 scored | queue with F1; one bot 98 % in 22 h, NET needs traces |
 | I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | ✅ tested 2026-11-01 | ❌ Base, 3 windows: no open door ≥ $500/month (results/48); `make research-doors` monthly |
 
 ## Cards: flash-loan ideas (2026-10-21)
@@ -311,6 +313,36 @@ Cheapest test:   extend tools/door_scan.py: public call (≥ 3 callers) → Swap
 Order:           W6 live first (M1, 2026-11-11) → stage 1 scan during the W6.4 "14 clean days" wait (research
                  only, $0, next to M3 work) → build ONLY if ≥ $500/month AND after M3 is live (one new live
                  strategy at a time, RULE 2b)
+```
+
+## Cards: H8 flash-loan census (2026-11-12, results/58-flash-census)
+
+```text
+H8-C1 Base undecoded-venue flash arb                        score 1·1·1·2·2 = 7
+What:            the biggest STEADY flash-loan cluster on Base: flash USDC/WETH → sell on venue X → buy back on
+                 venue Y → keep the gap. ≤ 1 swap event we decode per tx (the other legs are venues we do not know)
+Data (7 d):      147,033 txs (21k/day) · 346 bots · leader 13 % · NET all bots $52k/30d · median $0.01, win p90
+                 $0.13 · best day 22 %, top 10 txs 19 % (spread, not one crash) — OBSERVED counts, $ ESTIMATED
+Why others miss: they don't: 346 bots. The edge would be covering venues a typical M3 route search skips
+Money source:    DEX arb gap · flash loan yes (Morpho / Uni V4, 0 fee) · capital $0
+Our share:       5 % ≈ $2.6k/30d (ESTIMATED) — a SUBSET of R9's $309k/30d Base arb pie, not new money
+Cheapest test:   from txs.csv: group the "unknown events" (0xca5f7361/0xfcfa6125/0x41d81c23, 0x51ab1232/
+                 0x1047930a/0x46a85bb0, 0x09625cab/0x858ca532) by emitter, name the venues (explorer by hand),
+                 then: is each venue quotable in-process (state on chain, no RFQ / signature)? → add to M3 route search
+Gate:            only inside M3 (no separate module). ≥ $500/month of M3 NET from these venues → build the adapters
+```
+
+```text
+H8-C2 Ethereum vault mint/redeem flash arb (data for F1)    score 1·0·1·1·2 = 5
+What:            flash WBTC / stables → mint or redeem a vault / LP token at its exact rate (Yield Basis, ERC-4626)
+                 → swap back on a DEX → keep the gap (e.g. 0x22960cb0…: flash WBTC → Yield Basis → +5,475 crvUSD)
+Data (22 h):     475 txs · 75 bots · "NET" $340k/30d but ONE bot 98 % (0xd1c6aca7…) and the top tx $7.4k →
+                 leader > 80 % = no extra work (CLAUDE.md §6). Ethereum NET from logs is NOT reliable (native ETH
+                 bribes / payouts are invisible)
+Why it may still matter: F1 (vault ↔ DEX arb) scored 7 without data; this is the first data: real, concentrated
+Cheapest test:   7 days with HyperSync (Mac: make research-flash FLASH_CHAINS=ethereum) + builder payment per tx
+                 (trace or coinbase balance diff) → leader share over a week, NET after the bribe
+Gate:            leader < 80 % over 7 days AND NET after bribe ≥ $2k/month (needs builder access = new infra) → else park
 ```
 
 ## Card: I8 Sui (talk 2026-10-25)

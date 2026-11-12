@@ -1,0 +1,39 @@
+H8 flash-loan census (tools/flash_census.py)
+
+optimism  blocks 159,437,205..159,442,605 · 0.12 d to 2026-11-12 11:46 UTC · 2,031 flash txs, 2,031 read · 28 left out (unpriced token) · logs: public RPC (known lender addresses)
+
+Labels: txs / gas / flows OBSERVED · USD ESTIMATED (DefiLlama hourly) · per 30 d = window scaled (ESTIMATED)
+NET = GROSS (net token flow to sender + tx.to + flash recipient + their passive EOA wallet) − gas − L1 fee, ALL bots.
+Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.
+
+CLUSTERS (kind x chain)
+chain     kind                     txs  bots   NET/30d  leader   median      p90      p10 best day lender       flag
+optimism  liquidation                2     2    $11.66    78 %    $0.02    $0.04    $0.01        — morpho       ❌ < $500 / 30 d
+optimism  DEX arb                1,805    14      $284    53 %    $0.00    $0.00   -$0.00        — v4           ❌ < $500 / 30 d
+optimism  other (<= 1 known swap)     190     4    -$3.42    91 %    $0.00    $0.00   -$0.00        — v4           ❌ < $500 / 30 d
+optimism  vault mint / redeem        1     1     $0.36   100 %    $0.00    $0.00    $0.00        — bal2         check: own funds or arb?
+optimism  own position               2     2         —       —        —        —        —        — morpho       own funds (no profit number)
+optimism  LP management              1     1         —       —        —        —        —        — morpho       own funds (no profit number)
+optimism  unresolved                 2     2         —       —        —        —        —        — bal2         not a profit (own funds / flow not followed)
+
+TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)
+chain     bot (tx.to)       txs  EOAs   NET/30d   median      p90 lender     kinds · sample tx · unknown events
+optimism  0xa24b73…edc8   1,396     6      $274    $0.00    $0.00 v4         DEX arb 1350, other (<= 1 known swap) 45, vault mint / redeem 1 · 0xb4f8c7063d449411fe604acf5cc94653eb28fa2e969439a4a953dfa85f9cbf57 · 0x0e8e403c 0x5c73ddc3 0x4e1d56f7
+optimism  0xe0a118…68b5     259     4      $248    $0.00    $0.00 v4         DEX arb 186, other (<= 1 known swap) 73 · 0x1934a887f6631d28efca70415f2bb238a29cbb2d98702f3335c7d914444ef8d8 · 0x0e8e403c 0x5c73ddc3 0x4e1d56f7
+optimism  0x8b3ada…362c       1     1     $9.11    $0.04    $0.04 aave3      liquidation 1 · 0x96949083f7a99354038b5acf993d9c21bdd866c4d6035d70058c71e3eeedea22 · 0x4cf25bc1 0x4beccb90
+optimism  0x5ac9bc…95bd       1     1     $2.55    $0.01    $0.01 morpho     liquidation 1 · 0x7a91e258e7cf2b03cadb4bad6c8b7dbecf753a970df37862ee60fa72b3567e71 · 0x79af45fe 0x51761e1f 0x4dec04e7
+optimism  0xe3f033…355a       6     1     $2.24    $0.00    $0.00 v4         DEX arb 6 · 0x323d7788303fd5eb431d959b1402afde9452a98a5fe8b799c78b436e982529ed · 0x0e8e403c
+optimism  0xb7f7dd…6adf     251     1     $2.16    $0.00    $0.00 bal2       DEX arb 182, other (<= 1 known swap) 69 · 0xf3ecb36dd00b786e9428d9558444e8024038cff2b6f3b48f6d87d9360ce604c3 · 0xd36b00f1 0x0e8e403c 0xda9fa7c1
+optimism  0xd559a1…839e       7     4     $0.46    $0.00    $0.00 v4         DEX arb 4, other (<= 1 known swap) 3 · 0x6b73d75610c4ea4abff2c409a904e1a70d9ec3df803656285d09a9ce950a9921 · 0x0e8e403c 0x5c73ddc3
+optimism  0x000000…685d      17     9     $0.26    $0.00    $0.00 bal2       DEX arb 17 · 0xc866d83642d75b7cbe0e13e878020534de4dc7f3e60547b44d86ba22dd98077a · 0xd013ca23 0xdec2bacd 0x5c73ddc3
+optimism  0xc43fd4…4db0      29    25     $0.05    $0.00    $0.00 v4         DEX arb 29 · 0x296a07e4a95f9aa7e28c5120e76d497f7ad22f768a8e131b1aa54f4dc6600e5e · 
+optimism  0xb518a0…cc12       1     1     $0.05    $0.00    $0.00 v4         DEX arb 1 · 0xaa0a5e4464aa745f6416efc002a5780f13b2d41e96d93163b93f79900d96d1eb · 
+optimism  0xd6f229…49db       2     1    -$0.00   -$0.00   -$0.00 v4         DEX arb 2 · 0xf612024155c94c8cf3a6dc66dff6560925ef6c29dc1ddf22c420f7bdda350c21 · 0xda9fa7c1 0x3d0ce9bf 0x618d7fb0
+optimism  0xf0700b…b896       1     1    -$0.00   -$0.00   -$0.00 v4         DEX arb 1 · 0x539b4cb562ef7e315642598f633e7ac4a739ab5e087e295438063767ce95f1b8 · 0x1b3d7edb
+optimism  0x69f184…db7b       1     1    -$0.45   -$0.00   -$0.00 bal2       DEX arb 1 · 0x7153a017bf83cd5a7e490c0822f3e77631c9dcfb52de3b51825cbb4aff67f237 · 0x1425c832 0xe664153e 0x9a696fe6
+optimism  0x98cbf6…ca90       4     1    -$1.32   -$0.00    $0.01 v4         DEX arb 4 · 0xb1f042025c6a1a8c0d1639125d84a06e9fd7715206d3b589d62c0b2486fe7fbe · 0x5c73ddc3
+optimism  0xac6bca…e55e       8     1   -$74.28   -$0.03   -$0.02 v4         DEX arb 8 · 0x4a488ea9e6f8c34ecbb41bc735d5d1e54b366ca0536af690dec88e88c6cc1b14 · 0xfdf84602 0xa1facf11 0xa6fee243
+optimism  0x656111…c871      14    12     -$170   -$0.04   -$0.02 v4         DEX arb 14 · 0xe3cec45c7e6c0b739112e255ae811fd1f56ae55515f3f444cdffc3a88165b421 · 
+
+OUTLIERS: one tx with NET > $100,000 (ASSUMED threshold). Check each by hand: a protocol exploit is NOT ours.
+(none)
