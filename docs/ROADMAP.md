@@ -159,6 +159,8 @@ M4  ─────────────────────────�
   bits 80..111; prove it on all 9 SVR feeds first) so a waiting plan also fires right after an SVR update by another tx in the same
   block. OFF by default, 1 week dry run, then on. ≈ $1.4–1.5k/month est. you (results/57-svr-public, ESTIMATED; 59 % one day,
   one rival 40 %). Part (b) fallback: ❌ not built
+  🟡 2026-11-12 step 1 ✅ slot proof: 10 / 12 SVR aggregators PASS, 0 FAIL (results/60-svr-slot); design = park on
+  `slot13[80..111] == r` (round r's price is in storage before the auction). Next: step 2 build (own session)
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →

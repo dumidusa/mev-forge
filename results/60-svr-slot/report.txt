@@ -1,6 +1,12 @@
-SVR slot check: 4 aggregators with a secondary update in blocks 56461335..56621335 (25 SecondaryRoundIdUpdated logs, OBSERVED)
+SVR slot check: 10 aggregators with a secondary update in blocks 56023520..56623520 (50 SecondaryRoundIdUpdated logs, OBSERVED)
   0x05c84a58fe042275b37db038baacd15f410c7bb0  block 56550995  round 13443  PASS 13394 -> 13443
+  0x137233996b6586a110bb7a753248e26cc0307b1b  block 56527254  round 102702  PASS 102695 -> 102702
+  0x243d5582c12c905c939f97e66f8ee0cdec80ce02  block 56526761  round 2674  PASS 2672 -> 2674
+  0x43151d66d653ad888bf909f006a01792d5f33243  block 56515401  round 5923  PASS 5922 -> 5923
   0x540e67a10128a32bd7dee10067fd6e9c528201d3  block 56493287  round 3935  PASS 3934 -> 3935
+  0x57b823541ab83ecdcd0b25a23d8fd572764d4ad9  block 56493304  round 2242  PASS 2191 -> 2242
+  0xb00e68fb3754ee8cc7b5f61348a2f09d53fb2e0e  block 56586417  round 6434  PASS 6431 -> 6434
   0xd175aa4ed3aeccd03266c2bbbb16b0b419d005aa  block 56463494  round 2603  PASS 2481 -> 2603
   0xe5ec87a39445b8d5b751b116802a53c5ae7e9df1  block 56528249  round 15620  PASS 15618 -> 15620
-result: 4 PASS, 0 FAIL
+  0xfa9ebd1fc381c5babb495bb53664ae9b6665e4e4  block 56532462  round 2529  PASS 2526 -> 2529
+result: 10 PASS, 0 FAIL
