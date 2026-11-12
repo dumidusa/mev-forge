@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic backtest
 
 test:
 	go test ./... -count=1
@@ -121,6 +121,10 @@ research-longtail:
 # are the long-tail profit tokens of study 06 / R9 real? (DefiLlama vs GeckoTerminal + liquidity; no keys)
 research-arbtokens:
 	./tools/research_all.sh arbtokens
+
+# H1b: SVR prices that turn public (same-block leftovers + fallback) over 30 days, no keys; SVRPUB_DAYS=1 = small sample
+research-svrpublic:
+	./tools/research_all.sh svrpublic
 
 # who won the newest dry run's races (priority, gas per liquidation, batching); PUBLIC=1 recommended
 research-winners:

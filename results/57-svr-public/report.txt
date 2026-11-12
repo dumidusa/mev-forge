@@ -1,0 +1,83 @@
+H1b · SVR prices that turn PUBLIC · Base Morpho · blocks 52,523,947..56,194,322 (2026-10-12 → 2026-11-11, 30.0 d) · public RPCs only
+liquidations 7,527 · on SVR-fed markets 5,863 · GROSS all $2,573,921 (repaid × (LIF−1) EXACT in loan token × DefiLlama day price ESTIMATED; 6 unpriced / mismatched excluded)
+SVR feeds: 10 aggregators · cutoffTime ETH / USD 30s, DOGE / USD 30s, XRP / USD 30s, ADA / USD 30s, SOL / USD 30s, HYPE / USD 30s, ZEC / USD 30s, LTC / USD 30s, BTC / USD 30s, XRP / USD 30s (storage slot 18, OBSERVED)
+
+HOW EACH SVR-MARKET LIQUIDATION GOT ITS PRICE (event model, OBSERVED logs)
+class                                            liqs     GROSS $  share
+AUCTION (update inside the winner's tx)         2,859   2,140,389  83.2%
+(a) update by ANOTHER tx, same block            1,709     192,484   7.5%
+(b) FALLBACK, at the block it turned visible      312      92,091   3.6%
+(b-late) FALLBACK, winner later                   128       2,126   0.1%
+other (public earlier / borrower / push)          855      46,186   1.8%
+not an SVR market                               1,664     100,645   3.9%
+
+── (a) SVR UPDATE BY ANOTHER TX, SAME BLOCK ──
+count 1,709 · GROSS $192,484 · per liquidation p10 $0.22 p50 $3.51 p90 $83.05 · top 10 = 54 % of GROSS
+checked on archive state: 1,709 · HEALTHY before the block: 1,709 ($192,484) · already open: 0 ($0.00) · no answer: 0
+txs between the update and the liquidation: p50 11 p90 132 · right behind it (gap 1): 77
+who wrote the price (134 update txs): 0x583dcfef0d… 134 txs (134 with their own Morpho liquidations = auction wins)
+biggest days: 2026-11-08 $70,811 (37 %) · 2026-10-29 $54,729 (28 %) · 2026-10-30 $28,750 (15 %) · days with any: 17
+markets: cbBTC/USDC 697 / $121,740 · cbXRP/USDC 672 / $69,692 · WETH/USDC 276 / $576 · cbDOGE/USDC 15 / $365 · cbADA/USDC 10 / $53.33 · SOL/USDC 23 / $45.81
+winner contract                               liqs   GROSS $  share EOAs prio p10     p50     p90  gas/liq batch
+0x7372825fd055d2ed613283419af846a53cdcbfb6      19    64,733    34%   14    11.32  126.62  251.05   431283     1
+0x3e9a355fa4305370cc64c14a8f03cb27a11c3c86       8    46,495    24%    7    32.63   61.43   96.91   570342     1
+0xa047b32fe69e0533ec4a19479e72863302e910fe      14     8,574     4%   13     2.73   39.46   97.00   992606     1
+0x0268e896b6b1b06f58b4828551e895856914f828      71     7,364     4%    3     6.86    6.86   60.00    58826    40
+0x659b3edf26571b75ad807da12622c2a86db07a08     129     6,972     4%   34     0.03    0.09    0.29   409086     7
+0xcb8d367fbfcef1a652bd9322523d03be1169f800       4     6,488     3%    4    15.90   20.70   35.63  1644697     1
+winners' priority fee (per liquidation): p10 0.09 p50 1.76 p90 40.00 gwei · weighted by GROSS p50 96.91
+winners' tip (priority × their gas per liquidation) = 8 % of the group's GROSS (ESTIMATED: ETH day price)
+OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
+  bid gwei  out-bid  of GROSS pays for us NET upper $     /30 d est. you /30 d
+      15.5      81%       13%         128      12,287    12,287          1,352
+      16.0      81%       14%         128      13,632    13,632          1,499
+      17.0      81%       14%         124      13,465    13,465          1,481
+  ⚠ at 15.5 gwei the NET upper sits in 64 rival txs · one rival contract = 40 % · one day = 59 %
+
+── (b) SVR FALLBACK, liquidated in the block it turned visible ──
+count 311 · GROSS $92,091 · per liquidation p10 $0.21 p50 $12.42 p90 $536 · top 10 = 60 % of GROSS
+checked on archive state: 311 · HEALTHY before the block: 311 ($92,091) · already open: 0 ($0.00) · no answer: 0 · price changed in the block with no feed event: 311 of 311
+winner's tx index in the fallback block: p50 11 p90 34 · seconds from the primary update to the liquidation (= how early everybody knows): p10 12 p50 12 p90 31
+biggest days: 2026-11-04 $44,714 (49 %) · 2026-11-08 $39,255 (43 %) · 2026-10-30 $7,898 (9 %) · days with any: 11
+markets: cbBTC/USDC 156 / $52,616 · WETH/USDC 84 / $37,503 · SOL/USDC 11 / $900 · cbDOGE/USDC 16 / $475 · WETH/EURC 1 / $327 · cbADA/USDC 12 / $104
+winner contract                               liqs   GROSS $  share EOAs prio p10     p50     p90  gas/liq batch
+0xecd48b7dc7862f5d529121f6e5d6ed4b0774f2ca       8    28,123    31%    4     1.00 1563.31 2092.11   404004     2
+0x5d79b56c70c5b30134cc84d5bc999e2e7fe31848       4    19,508    21%    1    79.97 2221.98 2221.98   436616     1
+0x0f7fa49f82a92beb5866f56ecac10b98c2f7736d     102    15,606    17%    1     4.52    4.52    8.21    70072    53
+0x759915f8e7b07a5c0a3a3a7ee52ee3643feea0d3       9    15,360    17%    8     8.17  190.79  607.84   347475     1
+0x7372825fd055d2ed613283419af846a53cdcbfb6       6     5,181     6%    6    44.78  242.07  347.08   308528     1
+0x69db5c15a64c51d534900b4bb1663a4743cc1d86       7     3,911     4%    1   124.62  124.62  132.00   324034     4
+winners' priority fee (per liquidation): p10 0.18 p50 4.52 p90 45.27 gwei · weighted by GROSS p50 1302.76
+winners' tip (priority × their gas per liquidation) = 22 % of the group's GROSS (ESTIMATED: ETH day price)
+OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
+  bid gwei  out-bid  of GROSS pays for us NET upper $     /30 d est. you /30 d
+      15.5      88%       21%          75      12,665    12,665          1,393
+      16.0      88%       21%          73      12,601    12,601          1,386
+      17.0      88%       21%          71      12,479    12,479          1,373
+  ⚠ at 15.5 gwei the NET upper sits in 17 rival txs · one rival contract = 89 % · one day = 98 %
+
+── (b-late) SVR FALLBACK, liquidated 1+ blocks after it turned visible ──
+count 128 · GROSS $2,126 · per liquidation p10 $0.03 p50 $0.53 p90 $15.90 · top 10 = 86 % of GROSS
+checked on archive state: 128 · HEALTHY before the block: 5 ($0.81) · already open: 123 ($2,126) · no answer: 0 · healthy before the fallback block V: 104 of 128
+blocks after the fallback block: p10 2 p50 8 p90 75
+biggest days: 2026-11-08 $2,125 (100 %) · 2026-10-31 $0.51 (0 %) · 2026-11-10 $0.48 (0 %) · days with any: 9
+markets: cbXRP/USDC 17 / $1,522 · cbDOGE/USDC 13 / $465 · WETH/USDC 85 / $138 · SOL/USDC 3 / $0.75 · cbZEC/USDC 1 / $0.48 · cbETH/USDC 1 / $0.46
+winner contract                               liqs   GROSS $  share EOAs prio p10     p50     p90  gas/liq batch
+0x7e6aa1d7f79ed83db660bb9be30dceb280470720       1       907    43%    1     0.00    0.00    0.00  1568208     1
+0x87a67c8054b7a867e1d89ce3e189f171c8b1f658      21       586    28%   10     0.05    0.05    0.12   465301     1
+0x7ea012de84bed9299ef44a68b39849fbdcd23541       1       198     9%    1     0.82    0.82    0.82   374600     1
+0x5ac9bc14376bf2727c6211960cf3cec1e2f295bd      16        88     4%    3     0.06    0.15    1.00   283870     1
+0xbe3b7e4e4a69b4c8b66fd28eddc9a5776b597ed8       1        87     4%    1     0.08    0.08    0.08   692528     1
+0x2d5d93534cada68d3fd299ebc36d21ac19c67845      22        86     4%    1     2.65   34.98   34.98   117548    11
+winners' priority fee (per liquidation): p10 0.03 p50 0.06 p90 2.65 gwei · weighted by GROSS p50 0.05
+winners' tip (priority × their gas per liquidation) = 6 % of the group's GROSS (ESTIMATED: ETH day price)
+OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
+  bid gwei  out-bid  of GROSS pays for us NET upper $     /30 d est. you /30 d
+      15.5      91%       96%          10       1,248     1,248            137
+      16.0      91%       96%          10       1,239     1,239            136
+      17.0      91%       96%           9       1,222     1,222            134
+  ⚠ at 15.5 gwei the NET upper sits in 10 rival txs · one rival contract = 58 % · one day = 100 %
+
+READ: out-bid = our bid > the winner's priority (UPPER bound). est. you = NET upper × 0.11 (share of wave-night liquidations our waiting plans were in time for, OBSERVED on push feeds, ASSUMED to carry over). Month 1–2: expect $0.
+LIMITS: health check ignores interest accrued since the market's last update (H1: 0 interest-only cases) · (b-late) is cut at --late-max blocks · USD = DefiLlama day price · winners can raise their bid once we show up.
+NOT COUNTED (oracle price > 20 % off DefiLlama or no price): ezETH/USDC

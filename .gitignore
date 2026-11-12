@@ -56,3 +56,4 @@ contracts/test/fixtures/progress*.txt
 /results/47-arb-anatomy/**/_cache/
 /results/48-doors/**/_cache/
 docs/private/
+/results/57-svr-public/cache/
