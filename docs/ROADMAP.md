@@ -154,6 +154,11 @@ M4  ─────────────────────────�
 - [ ] W6.3 PnL per market after gas, bid, swap cost (NET, daily) — 🟡 code ✅ 2026-10-31: receipt watcher splits each tx (profit to OWNER, gas, tip = gasUsed × (price − base fee), L1 fee) → append-only `data/pnl_<chain>.csv` → `liqbot pnl [--days N]` = NET per UTC day × market + W6.4 clean-day streak (`internal/pnl`, hand-number tests). ⏳ real rows come with W6
 - [ ] W6.1c **lanes go to the best waiting plans** — 🟡 code ✅ 2026-10-31: before, lanes were first-come and an expired plan was re-parked on the same lane, so with 1–2 W6 lanes the first plan (maybe $2, far from its trigger) could hold the lane for 6 min while a $300 plan next to its trigger waited. Now: `Cond.Priority` = NET × closeness (`LanePriority`: 0.5 % away counts half, 2 % a fifth, ASSUMED until O2), plans refused for lack of a lane are queued (≤ 64, lowest out), `Refill` gives each free lane to the best candidate (expired re-parks compete with the queue) after the same storage checks; a plan leaves the queue at its contract deadline
 - [ ] W6.1b **per-position revert cooldown** (O5, docs/OSS_SCAN.md) — 🟡 code ✅ 2026-10-31: a reverted position is skipped 10 min (doubles, max 6 h, `cooldown_after_revert_sec`), landed clears it, a lost validity tx does not cool; M1 leaves only that borrower out of a batch; checked before Simulate (no quotes spent)
+- [ ] W6.6 **SVR same-block leftovers (H1b part a)** — decided 2026-11-12 (Dumidu): live since 2026-11-11 → watch a few days
+  → if clean (no bugs, no surprise losses) **build ~2026-11-16**: +1 predicate on the SVR secondary-round slot (aggregator slot 13,
+  bits 80..111; prove it on all 9 SVR feeds first) so a waiting plan also fires right after an SVR update by another tx in the same
+  block. OFF by default, 1 week dry run, then on. ≈ $1.4–1.5k/month est. you (results/57-svr-public, ESTIMATED; 59 % one day,
+  one rival 40 %). Part (b) fallback: ❌ not built
 - [ ] W6.4 raise caps only after 2+ clean weeks
 - [ ] W6.5 **small-budget start + scale from profit** (Dumidu 2026-10-31: upfront money max ~$30–50; server = GitHub
       Student Pack credit). Start: 1 lane wallet with ~$5 ETH, `validity_only: true` (a lost race costs $0), gas
