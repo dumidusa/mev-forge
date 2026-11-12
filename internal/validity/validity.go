@@ -181,6 +181,9 @@ func PriceAt(o *oracle.Oracle, feed int, a *uint256.Int) (uint256.Int, bool) {
 type Predicate struct {
 	Type   string            `json:"type"`
 	Params map[string]string `json:"params"`
+	// Await (W6.6, never sent): this "=" is the event the tx WAITS for (an SVR round written), not a fact that
+	// must hold now. The Sender's re-park check reads it: below the value = still waiting, at or above = over.
+	Await bool `json:"-"`
 }
 
 func hexOf(x *uint256.Int) string { return x.Hex() } // 0x-prefixed, no leading zeros (docs examples: "0x8")
@@ -229,6 +232,66 @@ func (l *LiquidationPlan) Watch() []Predicate {
 		Storage(l.Aggregator, &ts, &AnswerMask, op, &l.Trigger.Answer),
 		Storage(l.Morpho, &ps, nil, "=", &pw),
 	}
+}
+
+// ---- W6.6: SVR same-block leftovers (results/57-svr-public part a, results/60-svr-slot) ----
+//
+// An SVR DualAggregator stores the primary round r (the new price) with its public transmit; Morpho's oracle
+// reads the SECONDARY proxy, which keeps answering the old round until the OEV auction winner's tx sets
+// latestSecondaryRoundId = r (and liquidates inside that tx). A leftover plan waits for exactly that write:
+//
+//	1  aggregator slot 13 (s_hotVars) bits 80..111 == r     (latestSecondaryRoundId; PASS on 10 aggregators, OBSERVED)
+//	2  Morpho position word == its value now               (the auction winner did not take this one)
+//	3  block_number <= bound                                (the Sender adds it)
+//
+// The price is round r's answer, already known when we park: an exact round id, no price-crossing math.
+
+const (
+	SVRHotVarsSlot    = 13 // s_hotVars of the DualAggregator (results/60-svr-slot)
+	SVRSecondaryShift = 80 // latestSecondaryRoundId = bits 80..111 (uint32)
+)
+
+// SecondaryRoundMask selects latestSecondaryRoundId in the s_hotVars word.
+var SecondaryRoundMask = func() uint256.Int {
+	var m uint256.Int
+	m.Lsh(uint256.NewInt(0xffffffff), SVRSecondaryShift)
+	return m
+}()
+
+// SecondaryRoundValue is the masked s_hotVars value once latestSecondaryRoundId = r.
+func SecondaryRoundValue(r uint32) uint256.Int {
+	var v uint256.Int
+	v.Lsh(uint256.NewInt(uint64(r)), SVRSecondaryShift)
+	return v
+}
+
+// SecondaryRoundOf reads latestSecondaryRoundId from an s_hotVars word.
+func SecondaryRoundOf(word *uint256.Int) uint32 {
+	var v uint256.Int
+	v.And(word, &SecondaryRoundMask)
+	v.Rsh(&v, SVRSecondaryShift)
+	return uint32(v.Uint64())
+}
+
+// SVRLeftoverPlan is the predicate set of one SVR leftover liquidation (block bound: the Sender).
+type SVRLeftoverPlan struct {
+	Aggregator string // the DualAggregator (allowlist: proven by tools/svr_slot_check.py)
+	Round      uint32 // the primary round whose secondary write the tx waits for
+	Morpho     string
+	Market     morpho.ID
+	User       morpho.Addr
+	Position   morpho.Position // as it is now
+}
+
+// Watch is predicates 1-2 of the block comment above.
+func (l *SVRLeftoverPlan) Watch() []Predicate {
+	slot := uint256.NewInt(SVRHotVarsSlot)
+	v := SecondaryRoundValue(l.Round)
+	round := Storage(l.Aggregator, slot, &SecondaryRoundMask, "=", &v)
+	round.Await = true
+	ps := MorphoPositionSlot(l.Market, l.User)
+	pw := MorphoPositionWord(&l.Position)
+	return []Predicate{round, Storage(l.Morpho, &ps, nil, "=", &pw)}
 }
 
 // Request is the JSON-RPC body of base_sendRawTransactionValidity
