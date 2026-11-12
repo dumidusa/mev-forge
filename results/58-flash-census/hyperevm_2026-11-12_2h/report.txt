@@ -1,0 +1,26 @@
+H8 flash-loan census (tools/flash_census.py)
+
+hyperevm  blocks 51,056,942..51,064,204 · 0.08 d to 2026-11-12 11:46 UTC · 69 flash txs, 69 read · 11 left out (unpriced token) · logs: public RPC (known lender addresses)
+
+Labels: txs / gas / flows OBSERVED · USD ESTIMATED (DefiLlama hourly) · per 30 d = window scaled (ESTIMATED)
+NET = GROSS (net token flow to sender + tx.to + flash recipient + their passive EOA wallet) − gas − L1 fee, ALL bots.
+Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.
+
+CLUSTERS (kind x chain)
+chain     kind                     txs  bots   NET/30d  leader   median      p90      p10 best day lender       flag
+hyperevm  DEX arb                    4     3    $26.93    54 %    $0.01    $0.04    $0.01        — morpho       ❌ < $500 / 30 d
+hyperevm  other (<= 1 known swap)      30     3    $2,128   100 %    $0.08    $0.46    $0.00        — morpho       ❌ leader 100 %
+hyperevm  vault mint / redeem       13     1      $137   100 %    $0.02    $0.09    $0.01        — morpho       check: own funds or arb?
+hyperevm  LP management             11     2         —       —        —        —        —        — morpho       own funds (no profit number)
+
+TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)
+chain     bot (tx.to)       txs  EOAs   NET/30d   median      p90 lender     kinds · sample tx · unknown events
+hyperevm  0xc657be…a7d1      28     3    $2,143    $0.09    $0.46 morpho     other (<= 1 known swap) 26, DEX arb 2 · 0x42c39d9a00e2676a21a15c6aef69dc4c3521e967458e11accc01954e2634a27b · 0x0e8e403c 0xeb5580a0 0x12d64245
+hyperevm  0x1b8e86…1f49      13     1      $137    $0.02    $0.09 morpho     vault mint / redeem 13 · 0xd3b2e4e929393f77ea7033df9d88d4eb6b5db755b08819eb279d3e82fceb8373 · 0x59692ed1 0x8bab6aed 0xb6fd41e3
+hyperevm  0x3d5815…eedc       1     1    $14.63    $0.04    $0.04 morpho     DEX arb 1 · 0xb0621d32779f511c8ae5f8cc30f2d859e2d192b20a8432f9f426d96c03de5ae0 · 0x7dd684d9
+hyperevm  0x4dddce…bef4       1     1     $3.55    $0.01    $0.01 morpho     DEX arb 1 · 0xfe189d0b0675b16e60327490e3b33b65c6700dcc571df7208da657f864de4d23 · 0xb24b7412
+hyperevm  0x18743a…3b90       1     1     $1.08    $0.00    $0.00 morpho     other (<= 1 known swap) 1 · 0x22810c8aeb7a46c6e6763a091faea5016042231ae972cf002703654a2f072507 · 0x0e8e403c
+hyperevm  0xd759d1…a986       3     1    -$7.02   -$0.01   -$0.00 morpho     other (<= 1 known swap) 3 · 0x2106a0c96df7f20aa1752bec71b81b4d75e053c18b4ea8c3784e51ef7b518c15 · 0x736a4a58 0x3eb07265 0x1621cb24
+
+OUTLIERS: one tx with NET > $100,000 (ASSUMED threshold). Check each by hand: a protocol exploit is NOT ours.
+(none)

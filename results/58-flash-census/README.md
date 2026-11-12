@@ -20,12 +20,17 @@ Uni V4 / Balancer V3 = take X and settle exactly X back)  ──►  flash recip
 |---|---|---|---|
 | Base | 7 d | **7 d** (2026-11-05 → 11-12, 264,857 flash txs, 2,253 unpriced left out) | — |
 | Ethereum | 7 d | **22 h** (9,228 flash txs, 594 unpriced) | publicnode serves logs ~1 day back only (403 older, OBSERVED) |
-| Optimism | 7 d | see below | publicnode: only recent blocks, throttles to 403 |
-| Arbitrum | 7 d | see below | same |
-| HyperEVM | 7 d | see below | rpc.hyperliquid.xyz: 1,000 blocks per call and 5 s timeouts on old blocks → ~21 h for 7 days |
+| Optimism | 7 d | **3 h** (2,031 flash txs, 28 unpriced) | publicnode: only recent blocks; 403 while throttling; `eth_getTransactionReceipt` refused → read via `eth_getBlockReceipts` |
+| Arbitrum | 7 d | **not measured** (403 on every getLogs, 3 tries over ~1 h) | publicnode refused `eth_getLogs` (403) for every range tried this session |
+| HyperEVM | 7 d | **2 h** (69 flash txs, 11 unpriced) | rpc.hyperliquid.xyz: 1,000 blocks per call, max 20 per JSON batch, 5 s timeouts on old blocks → ~21 h for 7 days |
 
-**The full 7 days on every chain needs HyperSync** (`ENVIO_API_TOKEN`, on the Mac): `make research-flash`
-(topic-only logs, no archive limit, also catches lender forks and Uniswap V3 flash pools).
+**The full 7 days on every chain needs HyperSync** (`ENVIO_API_TOKEN`, on the Mac):
+
+```bash
+make research-flash
+```
+
+(topic-only logs: no archive limit, also catches lender forks and Uniswap V3 flash pools; Arbitrum gets measured there.)
 
 ## Base, 7 days (NET = after gas, ALL bots, ESTIMATED; counts OBSERVED)
 
@@ -58,6 +63,18 @@ Uni V4 / Balancer V3 = take X and settle exactly X back)  ──►  flash recip
 - Vault cluster: Yield Basis / ERC-4626 mint-redeem arbs (e.g. flash WBTC → Yield Basis → +5,475 crvUSD). Real, but
   one bot takes 98 % in this window.
 
+## Optimism (3 h) and HyperEVM (2 h): small samples
+
+| Chain | Cluster | txs | bots | NET / 30 d (scaled from the sample) | leader | Read |
+|---|---|---|---|---|---|---|
+| Optimism | DEX arb | 1,805 | 14 | $284 | 53 % | ❌ ~$0: 15k flash arbs/day that earn nothing (spam-like) |
+| Optimism | other | 190 | 4 | −$3 | 91 % | ❌ |
+| HyperEVM | other | 30 | 3 | $2.1k | **100 %** | ❌ one bot |
+| HyperEVM | DEX arb, vault | 17 | 3 | $164 | 54–100 % | ❌ |
+
+HyperEVM has few flash-loan txs (~830/day vs Base ~38k/day, OBSERVED): its liquidation money (results/49, R15) is
+not flash-funded in this sample. A 2–3 h sample can miss a crash day: treat both rows as "nothing steady", not as "$0 always".
+
 ## Measurement fixes found by hand checks (all with tests)
 
 | Bug | Effect before the fix | Fix |
@@ -66,6 +83,7 @@ Uni V4 / Balancer V3 = take X and settle exactly X back)  ──►  flash recip
 | position NFT (Fluid vault) | a user closing a Fluid reUSD position looked like a $51k arb | ERC-721 moved to / from C → own position |
 | "profit" > 20 % of the loan | −$71M "1 swap" cluster (30 min sample) | → unresolved, no profit number |
 | publicnode 403 while throttling, HyperEVM 5 s timeouts | chains skipped | retried with backoff |
+| receipts refused (Optimism), batch limit 20 (HyperEVM) | 0 receipts read, all txs "unpriced" (no block times) | `eth_getBlockReceipts` fallback · batches split themselves |
 
 ## Not seen (honest)
 
@@ -81,6 +99,9 @@ lender forks + Uni V3 Flash in public-RPC mode · sandwiches (need two txs: not 
 | Base flash-funded liquidations | — (= M1) | 55 % | already built (M1); crash days only |
 | Ethereum vault mint / redeem | ? (one bot 98 %) | 98 % | ❌ for now, re-check with traces (IDEAS H8-C3) |
 | Base / Ethereum decoded DEX arb | ~$0 steady | 36–44 % | ❌ crowded (matches studies 01 + 06) |
+| Optimism / HyperEVM (samples) | ~$0 | 53–100 % | ❌ nothing steady in the sample |
+| Arbitrum | not measured | — | run on the Mac with HyperSync (below) |
 
-**No new no-capital strategy above the $2k/month line was found in the flash-loan txs of Base and Ethereum.**
+**No new no-capital strategy above the $2k/month line was found in the flash-loan txs of Base, Ethereum, Optimism and
+HyperEVM.**
 The flash-funded money on Base is the two things already on the roadmap: liquidations (M1) and DEX backruns (M3).

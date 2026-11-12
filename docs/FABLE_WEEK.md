@@ -50,6 +50,10 @@ Prompt template (A-sessions):
 | H8 | **Flash-loan census, all EVM chains** (NEW, the way to find UNSEEN strategies) | every tx that takes a flash loan (Aave V3 / Balancer / Morpho / Uniswap V3 flash events) on ~10 chains for 7 days → who profits, how much (token flows of the sender + tx.to), what contracts it touches → cluster by pattern → table: strategy x chain, $/30d all bots, leader share, median, p90 | it shows strategies we never thought of, measured, not guessed. Flash loans need no capital, so any cluster with leader < 80 % is a candidate |
 | H7 | **Unseen strategies** (open) | from the data in results/: anything that repeats, has no leader > 80 %, needs no capital | the edge pipeline (docs/LONG_TERM.md) |
 
+H8 ✅ 2026-11-12 (results/58-flash-census): no new no-capital strategy ≥ $2k/month on Base (7 d), Ethereum (22 h),
+Optimism (3 h), HyperEVM (2 h); Arbitrum not measured (publicnode 403). Steady Base part = arb via undecoded venues →
+card H8-C1 inside M3. Full week on every chain: `make research-flash` on the Mac (HyperSync).
+
 H8 notes: free data only (HyperSync for logs + public RPCs for receipts/prices; DefiLlama prices, unpriced = excluded).
 Topics from keccak (verify each, CLAUDE.md §10). Profit = net token flow to the tx sender and its contract, priced at
 the block (GROSS), minus gas (NET). Clusters by the set of protocols touched (liquidation, DEX arb, redemption, vault
