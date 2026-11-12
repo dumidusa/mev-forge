@@ -256,7 +256,9 @@ class Rpc:
                 continue
             if isinstance(out, dict) and "error" in out:
                 msg = str(out["error"].get("message") if isinstance(out["error"], dict) else out["error"])[:200]
-                if any(k in msg.lower() for k in ("rate", "429", "capacity", "too many")):
+                # throttling, or a node that timed out on a busy range (HyperEVM: "execution aborted (timeout = 5s)",
+                # OBSERVED 2026-11-12): wait and retry; still failing -> get_logs halves the range
+                if any(k in msg.lower() for k in ("rate", "429", "capacity", "too many", "timeout", "execution aborted")):
                     last = msg
                     time.sleep(min(2 ** attempt, 20))
                     continue
