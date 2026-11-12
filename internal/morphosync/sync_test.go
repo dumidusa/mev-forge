@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -24,6 +25,8 @@ type truth struct {
 type fakeRPC struct {
 	params morpho.MarketParams
 	state  map[string]truth // block hash -> chain state after that block
+
+	subcalls atomic.Int64 // view calls answered (inside the multicalls)
 }
 
 func w32(n uint64) []byte        { b := make([]byte, 32); binary.BigEndian.PutUint64(b[24:], n); return b }
@@ -39,6 +42,7 @@ func (f *fakeRPC) Call(_ context.Context, method string, params []any, out any) 
 	b := data[4:] // aggregate3 calldata, layout as in multicall.Encode
 	arr := at(b, 0)
 	n := at(b, arr)
+	f.subcalls.Add(int64(n))
 	heads := arr + 32
 	var results [][]byte
 	for i := 0; i < n; i++ {
