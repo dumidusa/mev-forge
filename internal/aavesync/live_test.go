@@ -17,9 +17,9 @@ import (
 
 // Live smoke test of the position cache against Base (no key needed):
 //
-//	LIVE_RPC_URL=https://mainnet.base.org go test -run TestLiveResume -v ./internal/aavesync/
+//	LIVE_RPC_URL=https://base-rpc.publicnode.com go test -run TestLiveResume -v ./internal/aavesync/
 //
-// candidates = everyone with a Borrow in ~40 min before S · snapshot at S · resume to T = S + 1,500 blocks
+// candidates = every account in a Pool user event in the 100 min before S · snapshot at S · resume to T = S + 1,500 blocks
 // (5 min) from the checkpoint with eth_getLogs · the result must equal a full snapshot at T, account by account.
 func TestLiveResumeEqualsFullSnapshot(t *testing.T) {
 	url := os.Getenv("LIVE_RPC_URL")
@@ -33,8 +33,8 @@ func TestLiveResumeEqualsFullSnapshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	rpc := eth.NewClient(url)
-	rpc.MaxRetries = 5
-	rpc.SetRPS(4)
+	rpc.MaxRetries, rpc.MaxThrottleRetries = 3, 3 // a public endpoint that says 429 fails the test fast (mainnet.base.org does)
+	rpc.SetRPS(3)
 	head, err := rpc.BlockNumber(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -50,29 +50,44 @@ func TestLiveResumeEqualsFullSnapshot(t *testing.T) {
 	hS := hdr(hT.Number - 1500)
 	pool := cfg.Addr("aave_v3_pool")
 	logsOf := func(from, to uint64, addrs, topics []string, each func(eth.Log)) error {
-		const step = 500
+		const step, perCall = 500, 8 // publicnode: at most 10 addresses per eth_getLogs (OBSERVED 2026-11-07)
 		for lo := from; lo <= to; lo += step {
-			ls, err := rpc.GetLogs(ctx, eth.LogFilter{FromBlock: lo, ToBlock: min(lo+step-1, to), Addresses: addrs, Topics: [][]string{topics}})
-			if err != nil {
-				return err
-			}
-			for _, l := range ls {
-				each(l)
+			for i := 0; i < len(addrs); i += perCall {
+				ls, err := rpc.GetLogs(ctx, eth.LogFilter{FromBlock: lo, ToBlock: min(lo+step-1, to),
+					Addresses: addrs[i:min(i+perCall, len(addrs))], Topics: [][]string{topics}})
+				if err != nil {
+					return err
+				}
+				for _, l := range ls {
+					each(l)
+				}
 			}
 		}
 		return nil
 	}
-	d := &Discovery{}
-	if err := logsOf(hS.Number-12_000, hS.Number, []string{pool}, DiscoverTopics, func(l eth.Log) { d.Add([]eth.Log{l}) }); err != nil {
+	// candidates: every account a Pool user event names in the window (suppliers too: more accounts to compare
+	// than the ~10 borrowers an hour Base has on a quiet day), in first-seen order like the discovery list
+	var cands []aave.Addr
+	seen := map[aave.Addr]bool{}
+	add := func(l eth.Log) {
+		for _, a := range aave.PoolLogUsers(l) {
+			if !seen[a] {
+				seen[a] = true
+				cands = append(cands, a)
+			}
+		}
+	}
+	userTopics := aave.UserLogTopics()
+	if err := logsOf(hS.Number-30_000, hS.Number, []string{pool}, userTopics, add); err != nil {
 		t.Fatal(err)
 	}
-	candS, _ := d.Addrs()
-	if err := logsOf(hS.Number+1, hT.Number, []string{pool}, DiscoverTopics, func(l eth.Log) { d.Add([]eth.Log{l}) }); err != nil {
+	candS := append([]aave.Addr(nil), cands...)
+	if err := logsOf(hS.Number+1, hT.Number, []string{pool}, userTopics, add); err != nil {
 		t.Fatal(err)
 	}
-	candT, _ := d.Addrs()
+	candT := cands
 	if len(candS) < 20 {
-		t.Skipf("only %d borrowers in the window", len(candS))
+		t.Skipf("only %d accounts in the window", len(candS))
 	}
 	mk := func() *Syncer {
 		return &Syncer{S: aave.NewState(), RPC: rpc, Hot: rpc, Pool: pool, Provider: cfg.Addr("aave_v3_pool_addresses_provider"),
@@ -131,6 +146,6 @@ func TestLiveResumeEqualsFullSnapshot(t *testing.T) {
 	if len(res.Bad) > 0 {
 		t.Errorf("%d of %d extra accounts differ from the chain: %+v", len(res.Bad), len(extra), res.Bad[0])
 	}
-	t.Logf("compared %d accounts with the full snapshot: %d differ · %d extra (touched, not borrowers in the window) == chain",
+	t.Logf("compared %d accounts with the full snapshot: %d differ · %d extra (touched, not in the candidate list) == chain",
 		len(y3.S.Users), diff, len(extra))
 }

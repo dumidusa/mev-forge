@@ -55,6 +55,7 @@ docker compose logs -f              # live output (NEW / GONE / LIQ / DECIDE / A
 | update to the newest main | `git pull && docker compose up -d --build` |
 | stop (report is written) | `docker compose down` (SIGTERM, 30 s grace) |
 | reports | `results/10-detect-live/` on the server |
+| restart is slow / you want a clean start | the bot resumes from `data/*_positions.json` (line `pos-cache ...` in the log says "resumed" or why not); delete those two files or add `-pos-cache=false` for the full snapshot (docs/SYSTEM.md §2) |
 | reset a killed module | look at `data/modules_state_base.json` FIRST (why was it killed?), then remove its entry |
 
 ## 4. Safety on the server

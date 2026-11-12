@@ -252,16 +252,33 @@ func cmdDetect(args []string) int {
 	var disc *morphosync.Discovery
 	var pairs []morpho.PosKey
 	var aaveUsers []aave.Addr
+	// pos-cache: positions saved by the last run + only what changed since (poscache.go); the full snapshot
+	// when there is no file or it cannot be proven
+	mPosPath := filepath.Join("data", "morpho_"+cfg.Chain+"_positions.json")
+	aPosPath := filepath.Join("data", "aave_"+cfg.Chain+"_positions.json")
+	var cachedAt uint64 // the newest block a position cache is at (0 = none): the snapshot block must not be before it
+	if *posCache {
+		cachedAt = posCacheBlock(mPosPath)
+		if *useAave {
+			cachedAt = max(cachedAt, posCacheBlock(aPosPath))
+		}
+	}
+	heights := func(c context.Context) (uint64, uint64, error) {
+		head, err := chain.HeaderBy(c, rpc, "eth_getBlockByNumber", "latest")
+		if err != nil {
+			return 0, 0, fmt.Errorf("rpc head: %w", err)
+		}
+		hsH, _, err := hsHeight(c, cfg.HyperSync.URL, token)
+		if err != nil {
+			return 0, 0, fmt.Errorf("hypersync height: %w", err)
+		}
+		return head.Number, hsH, nil
+	}
 	for pass := 1; ; pass++ {
-		head, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", "latest")
+		snapN, err := snapBlock(ctx, heights, cachedAt, time.Minute, 2*time.Second, logf)
 		if err != nil {
-			return fail("rpc head", err)
+			return fail("snapshot block", err)
 		}
-		hsH, _, err := hsHeight(ctx, cfg.HyperSync.URL, token)
-		if err != nil {
-			return fail("hypersync height", err)
-		}
-		snapN := min(head.Number, hsH) - 2
 		if snap, err = chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(snapN)); err != nil {
 			return fail("snapshot header", err)
 		}
@@ -284,10 +301,6 @@ func cmdDetect(args []string) int {
 	msy := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: mc, Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, morphoAddr) }}
 	logs.addrs = append(logs.addrs, func() []string { return []string{morphoAddr} })
-	// pos-cache: positions saved by the last run + only what changed since (poscache.go); the full snapshot
-	// when there is no file or it cannot be proven
-	mPosPath := filepath.Join("data", "morpho_"+cfg.Chain+"_positions.json")
-	aPosPath := filepath.Join("data", "aave_"+cfg.Chain+"_positions.json")
 	posSrc := posCacheSource(rpc, hs, func() uint64 { return hs.ScannedTo }, posCacheChunk, logf)
 	t0 := time.Now()
 	if *posCache {
@@ -1064,7 +1077,7 @@ loop:
 				tracker.Tip().Number, len(d.mTr.Live), d.mTr.Opened, len(d.aTr.Live), d.aTr.Opened, d.classLine(), d.netDone())
 		}
 	}
-	if *posCache { // first thing after the loop (docker stop gives 10 s): the next start catches up from HERE
+	if *posCache { // first thing after the loop (docker compose stop: 30 s grace): the next start catches up from HERE
 		savePosCachesAtExit(cfg.ChainID, msy, pairs, mPosPath, as, aaveUsers, aPosPath, logf)
 	}
 	// drain the W2.6 Aave checks still in flight (up to 5 s)

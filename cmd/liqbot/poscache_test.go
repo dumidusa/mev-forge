@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/eth"
@@ -107,5 +108,38 @@ func TestRestoreText(t *testing.T) {
 	}
 	if got = restoreText(false, 0, 0, 0, 0, 0, 26, "pairs", "", "no cache file yet", 2, nil, "p"); !strings.Contains(got, "NOT saved: 2 sums") {
 		t.Fatal(got)
+	}
+}
+
+// A quick restart: the cache is at the old tip, HyperSync still a few blocks behind -> wait for it, do not
+// throw the cache away (that would be the full 27 min snapshot for a 5 s restart).
+func TestSnapBlockWaitsForTheCachedBlock(t *testing.T) {
+	seq := [][2]uint64{{101, 99}, {104, 100}, {108, 105}, {120, 118}}
+	calls := 0
+	heights := func(context.Context) (uint64, uint64, error) {
+		h := seq[min(calls, len(seq)-1)]
+		calls++
+		return h[0], h[1], nil
+	}
+	quiet := func(string, ...any) {}
+	n, err := snapBlock(context.Background(), heights, 100, time.Minute, time.Millisecond, quiet)
+	if err != nil || n != 103 || calls != 3 { // 97, 98 are before the cache; 105 - 2 = 103 is past it
+		t.Fatalf("snap block %d after %d polls (%v), want 103 after 3", n, calls, err)
+	}
+	// no cache: the first answer, no waiting
+	calls = 0
+	if n, err = snapBlock(context.Background(), heights, 0, time.Minute, time.Hour, quiet); err != nil || n != 97 || calls != 1 {
+		t.Fatalf("no cache: %d after %d polls (%v)", n, calls, err)
+	}
+	// a cache the chain never reaches: give up after maxWait and go on (the resume is then refused -> full snapshot)
+	calls = 0
+	if n, err = snapBlock(context.Background(), heights, 1_000_000, 20*time.Millisecond, time.Millisecond, quiet); err != nil || n != 116 {
+		t.Fatalf("unreachable cache: %d (%v), want 116", n, err)
+	}
+	// a file that is not a cache counts as no cache
+	bad := filepath.Join(t.TempDir(), "x.json")
+	os.WriteFile(bad, []byte("{broken"), 0o644)
+	if posCacheBlock(bad) != 0 || posCacheBlock(filepath.Join(t.TempDir(), "none.json")) != 0 {
+		t.Fatal("a broken or missing file must read as block 0")
 	}
 }

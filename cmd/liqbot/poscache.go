@@ -66,6 +66,49 @@ func posCacheSource(rpc *eth.Client, hs hsRangeLogs, scannedTo func() uint64, ch
 		}}
 }
 
+// posCacheBlock is the block a cache file is at (0 = no usable file).
+func posCacheBlock(path string) uint64 {
+	var h struct {
+		Block uint64 `json:"block"`
+	}
+	if found, err := snapcache.Load(path, &h); err != nil || !found {
+		return 0
+	}
+	return h.Block
+}
+
+// snapBlock picks the block to be exact at: 2 behind the slower of the RPC head and HyperSync (discovery and
+// the catch-up need HyperSync to have it). A quick restart finds the cache at the OLD TIP while HyperSync still
+// trails the head by a few blocks: the snapshot block would be BEFORE the cache, the cache would be refused
+// and the full snapshot would run. So it waits (at most maxWait) until the chain is past the cached block.
+func snapBlock(ctx context.Context, heights func(context.Context) (head, hs uint64, err error), cachedAt uint64,
+	maxWait, every time.Duration, logf func(string, ...any)) (uint64, error) {
+	t0 := time.Now()
+	for said := false; ; {
+		head, hs, err := heights(ctx)
+		if err != nil {
+			return 0, err
+		}
+		n := min(head, hs)
+		if n < 2 {
+			return 0, fmt.Errorf("chain too short (head %d, hypersync %d)", head, hs)
+		}
+		n -= 2
+		if n >= cachedAt || time.Since(t0) >= maxWait {
+			return n, nil
+		}
+		if !said {
+			said = true
+			logf("      pos-cache is at block %d, head %d / hypersync %d: waiting up to %s for 2 blocks past it", cachedAt, head, hs, maxWait)
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
 // restoreText: one line for the start log (what was skipped and what proves it, or why not).
 func restoreText(resumed bool, from, blocks uint64, logs, reread, sampled, total int, unit, proof, why string, sumsBad int, saveErr error, path string) string {
 	var s string

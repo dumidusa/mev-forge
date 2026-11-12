@@ -57,7 +57,38 @@ STATE  Week 5 code done (dry-run); W5.7 server week next; W6 = live with ~$30
 | `tools/` | Python research scanners + their offline tests; `research_all.sh` = one command, one log |
 | `results/NN-*/` | every study's output + README (start: `results/README.md`) |
 | `docs/` | plan (`ROADMAP.md`), decisions (`STRATEGY.md`), guidelines, this file |
-| `data/` (not in git) | caches (discovery), module kill state, SVR feed list |
+| `data/` (not in git) | caches (discovery, **positions**), module kill state, SVR feed list |
+
+### Restart: position cache (`data/*_positions.json`, 2026-11-11)
+
+A full start reads every account from the chain: 27 min on the Oracle E5 at `-rps 2` (morpho 5m45s + aave 19m32s
+for 62k borrowers, OBSERVED). A restart only re-reads what changed since the last run.
+
+```text
+data/aave_base_positions.json  (state @ block S + its hash)        written at start AND at exit
+        │
+        ▼
+ S still on the chain? ── no ──┐
+        │ yes                  │
+ HyperSync logs (S, T]         │   T = the new snapshot block
+        │                      │
+ accounts with a log ──► re-read @ T (the others keep the cached value)
+        │                      │
+ PROOF @ T                     │
+  1 sums over ALL accounts     │   Aave: Σ scaled debt == scaledTotalSupply, every reserve
+  2 sample of untouched (200)  │   Morpho: Σ borrowShares == totalBorrowShares, every market
+        │ all equal            │ any doubt
+        ▼                      ▼
+   EXACT @ T            full snapshot (as before) ──► EXACT @ T
+```
+
+| question | answer |
+|---|---|
+| why is an account with no log unchanged? | scaled balances, collateral flags, eMode (Aave) and shares / collateral (Morpho) only change in calls that emit a user event or a token `Transfer`. Same rule the live follower uses per block |
+| what forces the full snapshot? | cache block reorged · discovery list rebuilt · Aave reserve list changed · HyperSync behind the restart block · more than half the accounts changed · a sum or a sampled account differs · broken file |
+| when is the file written? | after the snapshot / resume (block T) and at exit (the last fully applied block, only if it has a real hash and no Aave account waits for a re-read) |
+| switch it off | `-pos-cache=false`, or delete `data/*_positions.json` (next start = full snapshot) |
+| code | `internal/snapcache`, `internal/aavesync/cache.go`, `internal/morphosync/cache.go`, `cmd/liqbot/poscache.go` |
 
 ---
 
