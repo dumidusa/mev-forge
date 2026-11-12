@@ -1,0 +1,6 @@
+SVR slot check: 4 aggregators with a secondary update in blocks 56461335..56621335 (25 SecondaryRoundIdUpdated logs, OBSERVED)
+  0x05c84a58fe042275b37db038baacd15f410c7bb0  block 56550995  round 13443  PASS 13394 -> 13443
+  0x540e67a10128a32bd7dee10067fd6e9c528201d3  block 56493287  round 3935  PASS 3934 -> 3935
+  0xd175aa4ed3aeccd03266c2bbbb16b0b419d005aa  block 56463494  round 2603  PASS 2481 -> 2603
+  0xe5ec87a39445b8d5b751b116802a53c5ae7e9df1  block 56528249  round 15620  PASS 15618 -> 15620
+result: 4 PASS, 0 FAIL

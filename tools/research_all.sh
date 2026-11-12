@@ -261,6 +261,7 @@ fi
 if [ "$ok" -eq 1 ] && [ "$MODE" = "svrpublic" ]; then
   # 2026-11-11 H1b: liquidations after an SVR update by another tx (same block) and after the SVR fallback (no event)
   run "H1b SVR prices that turn public: groups, winners' priority, our share at 15.5-17 gwei" "$PY" tools/svr_public.py --days "${SVRPUB_DAYS:-30}"
+  run "W6.6 step 1: SVR latestSecondaryRoundId = slot 13 bits 80..111 on every SVR feed" "$PY" tools/svr_slot_check.py --blocks "${SVRSLOT_BLOCKS:-160000}"
   say ""
   say "Report:  results/57-svr-public/report.txt · groups.csv · liqs.csv"
   ok=0
