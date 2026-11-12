@@ -11,8 +11,12 @@ package main
 //	   ├─ waiting plan, winner NOT in the update's block (class SEEN)
 //	   │                                             ──► WIN first   (ours is promoted right after the update)
 //	   ├─ waiting plan, winner is an SVR auction tx  ──► svr         (the price is written inside the winner's tx: lost)
-//	   └─ waiting plan, same block as the update     ──► fee per gas decides: ours > winner's = WIN bid,
-//	                                                     equal = tie (order unknown, not counted), lower = outbid
+//	   ├─ waiting plan, same block as the update     ──► fee per gas decides: ours > winner's = WIN bid,
+//	   │                                                 equal = tie (order unknown, not counted), lower = outbid
+//	   └─ SVR leftover plan (W6.6): it fires only in block F of its round's secondary write (replayed logs)
+//	        no write, write after the race or after our deadline  ──► svr no fire (lost)
+//	        F <= our arrival (already written when parked)          ──► WIN first (it lands at once, like a normal tx)
+//	        race in F: the auction winner itself = svr · another tx = fee per gas · race after F = WIN first
 //
 // Labels: winner's fee / gas / batch = OBSERVED (its receipt) · our plan, bid, NET = EXACT at the plan's block
 // (the real M1 on the replayed state) · delay = ASSUMED · "would win" = ESTIMATED and an UPPER bound: a winner
@@ -38,6 +42,8 @@ type btSend struct {
 	TipCents  int64
 	TipWei    uint64
 	GasUnits  uint64
+	SVRKey    string // W6.6: "aggregator:round" an SVR leftover plan waits for ("" = not one)
+	Deadline  uint64 // the tx's contract deadline (unix s)
 }
 
 // btRace is one real Morpho liquidation as the replayed detector classified it (a races.csv row).
@@ -64,15 +70,16 @@ type btWinner struct {
 }
 
 const (
-	vWinFirst = "WIN first"
-	vWinBid   = "WIN bid"
-	vTie      = "tie"
-	vOutbid   = "outbid"
-	vSVR      = "svr"
-	vUnknown  = "fee unknown"
-	vLate     = "late"
-	vDropped  = "dropped"
-	vNoPlan   = "no-plan"
+	vWinFirst  = "WIN first"
+	vWinBid    = "WIN bid"
+	vTie       = "tie"
+	vOutbid    = "outbid"
+	vSVR       = "svr"
+	vUnknown   = "fee unknown"
+	vLate      = "late"
+	vDropped   = "dropped"
+	vNoPlan    = "no-plan"
+	vSVRNoFire = "svr no fire" // W6.6: the awaited secondary write never came in time (fallback / later round)
 )
 
 // btResult is the answer for one race.
@@ -96,8 +103,9 @@ func pickPlan(sends []btSend, raceBlock, delay uint64) *btSend {
 	return best
 }
 
-// judge is the decision tree in the header comment. Pure.
-func judge(r btRace, sends []btSend, w btWinner, delay uint64) btResult {
+// judge is the decision tree in the header comment. fires: the replay's secondary writes ("agg:round" -> block),
+// only SVR leftover plans read it. Pure.
+func judge(r btRace, sends []btSend, w btWinner, delay uint64, fires map[string]svrFire) btResult {
 	out := btResult{Race: r, Win: w}
 	p := pickPlan(sends, r.Block, delay)
 	if p == nil {
@@ -112,12 +120,26 @@ func judge(r btRace, sends []btSend, w btWinner, delay uint64) btResult {
 		return out
 	}
 	out.Plan = p
+	if p.SVRKey != "" {
+		f, ok := fires[p.SVRKey]
+		switch {
+		case !ok || f.Block > r.Block || (p.Deadline > 0 && f.Ts > p.Deadline):
+			out.Verdict = vSVRNoFire
+			return out
+		case f.Block <= p.Block+delay || f.Block < r.Block: // promoted at F (or at once when parked), before the race
+			out.Verdict, out.Won = vWinFirst, true
+			return out
+		}
+		// race in block F: our tx sits right behind the auction tx; a public price before F (class SEEN) does
+		// not put it earlier, so the fee decides even then
+	}
+	svrInF := p.SVRKey != ""
 	switch {
 	case !p.Waiting:
 		out.Verdict, out.Won = vWinFirst, true
 	case w.Known && w.SVR:
 		out.Verdict = vSVR
-	case r.Class == ClsSeen:
+	case r.Class == ClsSeen && !svrInF:
 		out.Verdict, out.Won = vWinFirst, true
 	case !w.Known || !w.PrioOK:
 		out.Verdict = vUnknown

@@ -102,6 +102,8 @@ func cmdDetect(args []string) int {
 	m1WaitEvery := fs.Uint64("m1-wait-every", 1500, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; 1500 = 5 min of 200 ms Base blocks)")
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
+	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
+	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	missMin := fs.Float64("alert-missed-min-usd", 500, "MISSED alerts only for liquidations with at least this repaid (USD); smaller ones could not pay our gas + tip (0 = all)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
@@ -144,7 +146,7 @@ func cmdDetect(args []string) int {
 		if *m1Wait {
 			fmt.Printf("chain     %s: no validity txs -> no waiting plans (normal txs only)\n", cfg.Chain)
 		}
-		*m1Wait = false
+		*m1Wait, *m1SVR = false, false
 	}
 	if !cfg.Flashblocks() && *flashblocks {
 		fmt.Printf("chain     %s: no Flashblocks -> block-level detection only\n", cfg.Chain)
@@ -381,6 +383,19 @@ func cmdDetect(args []string) int {
 	fmt.Printf("svr feeds %d known Chainlink SVR aggregators -> %d of our feeds polled from the start (%s + %s)\n",
 		len(svrFeeds), nSVR, filepath.Join("config", cfg.Chain+"_svr_feeds.json"), svrPath)
 	logs.addrs = append(logs.addrs, osy.S.Aggregators)
+	var svrLeft *svrLeftState
+	if *m1SVR && *m1Wait {
+		if *svrProvenPath == "" {
+			*svrProvenPath = filepath.Join("config", cfg.Chain+"_svr_slot_proven.json")
+		}
+		allow, src, err := loadSVRProven(*svrProvenPath)
+		if err != nil {
+			return fail("-m1-svr-leftovers allowlist", err)
+		}
+		svrLeft = newSVRLeftState(allow, *m1WaitMax)
+		logs.addrs = append(logs.addrs, svrLeft.addrs) // their primary rounds + secondary writes
+		fmt.Printf("svr left  W6.6 ON: %d proven SVR aggregators (%s, %s)\n", len(allow), *svrProvenPath, src)
+	}
 	osy.Logs = func(c context.Context, hash string) ([]eth.Log, error) {
 		aggs := osy.S.Aggregators()
 		if len(aggs) == 0 {
@@ -731,6 +746,10 @@ func cmdDetect(args []string) int {
 		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
 	}
 	if mod != nil && *m1Wait {
+		d.svr = svrLeft
+		if svrLeft != nil {
+			fmt.Println("svr left  leftover plans park on slot13[80..111] == the primary round + the position word (same bid rule, caps, lane clamp)")
+		}
 		d.wait = newWaitState(*m1Near, *m1WaitMax, *m1WaitEvery) // per scan (ASSUMED: each plan costs ~3 RPC calls)
 		aggs := eventAggs(osy.Markets)
 		go d.wait.findSlots(ctx, rpc, aggs)
@@ -1130,6 +1149,9 @@ loop:
 	if d.wait != nil {
 		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
 	}
+	if d.svr != nil {
+		fmt.Fprintf(w, "%-34s %s\n", "SVR leftovers (W6.6)", d.svr.summary())
+	}
 	if d.spec != nil {
 		fmt.Fprintf(w, "%-34s %d pending pool logs · %d sale quotes at the pending block (OBSERVED)\n", "spec dex (X9)", d.specN, d.bq.Spec.Load())
 	}
@@ -1342,10 +1364,11 @@ type detector struct {
 	// W5.0c: strategy modules (dry-run); the block's NEW verified hits are handed off after the scan
 	mod    *modRunner
 	m1Hits []liq.MorphoHit
-	fb     *earlyState // W5.1c Flashblocks (nil = off)
-	wait   *waitState  // W5.1b(b) waiting (validity) plans for near positions (nil = off)
-	mon    *mon        // W5.5 metrics + alerts (nil = off: tests)
-	livePx *livePrices // W6 live: token prices for the receipt watcher (nil = dry-run)
+	fb     *earlyState   // W5.1c Flashblocks (nil = off)
+	wait   *waitState    // W5.1b(b) waiting (validity) plans for near positions (nil = off)
+	svr    *svrLeftState // W6.6 SVR leftover plans (-m1-svr-leftovers; nil = off)
+	mon    *mon          // W5.5 metrics + alerts (nil = off: tests)
+	livePx *livePrices   // W6 live: token prices for the receipt watcher (nil = dry-run)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1590,6 +1613,9 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 	d.followIRM(all)
 	d.rules(ctx, all, b)
 	d.checkUpdateKinds(ctx, all)
+	if d.svr != nil {
+		d.svr.collect(all, b) // W6.6: primary rounds + secondary writes of the proven SVR aggregators
+	}
 
 	if err := d.ms.ApplyBlock(ctx, b); err != nil {
 		return err
@@ -2034,6 +2060,9 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 	d.buildTxs(&s)
 	if d.wait != nil && d.mod != nil && live {
 		d.anticipate(tip) // after the stamps: not on the decision path of real hits
+	}
+	if d.svr != nil && d.mod != nil && live {
+		d.anticipateSVR(tip) // W6.6: leftover plans for the primary rounds of this scan
 	}
 	return s
 }
