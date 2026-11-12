@@ -37,6 +37,10 @@ type Client struct {
 	Progress   func(page []eth.Log, next, to uint64) // after each page (optional): its logs, next block
 	Requests   int
 	Throttled  int // http 429 answers
+	// ScannedTo: the last block the newest GetLogs / GetLogsFields really covered. Below the filter's ToBlock
+	// when HyperSync is behind the chain: discovery tolerates that (it rescans), a caller that needs EVERY log
+	// (restart from the position cache) must check it.
+	ScannedTo uint64
 
 	// Pacing: the token is rate-limited, so instead of hammering and
 	// backing off, keep a gap between requests. It doubles on each 429 and
@@ -120,6 +124,10 @@ func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []st
 		sel.Topics = append(sel.Topics, t)
 	}
 	var out []eth.Log
+	c.ScannedTo = 0
+	if f.FromBlock > 0 {
+		c.ScannedTo = f.FromBlock - 1
+	}
 	for frm := f.FromBlock; frm <= f.ToBlock; {
 		q := query{FromBlock: frm, ToBlock: f.ToBlock + 1, Logs: []logSel{sel},
 			FieldSelection: map[string][]string{"log": fields}}
@@ -157,6 +165,7 @@ func (c *Client) GetLogsFields(ctx context.Context, f eth.LogFilter, fields []st
 			break
 		}
 		frm = *res.NextBlock
+		c.ScannedTo = min(frm-1, f.ToBlock)
 		if c.Progress != nil {
 			c.Progress(page, frm, f.ToBlock)
 		}

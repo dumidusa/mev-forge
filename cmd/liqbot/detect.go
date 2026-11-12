@@ -74,6 +74,8 @@ func cmdDetect(args []string) int {
 	batch := fs.Int("batch", 300, "view calls per multicall")
 	cachePath := fs.String("cache", "", "Morpho discovery cache (default data/morpho_<chain>_discovery.json)")
 	aaveCache := fs.String("aave-cache", "", "Aave discovery cache (default data/aave_<chain>_discovery.json)")
+	posCache := fs.Bool("pos-cache", true, "restart from the position snapshots saved in data/ (re-read only accounts with a log since, proven by debt / share sums + a sample; any doubt = the full snapshot). false = always the full snapshot")
+	posSample := fs.Int("pos-cache-sample", 200, "pos-cache: accounts NOT re-read that are compared with the chain at each start (per protocol; a difference = the full snapshot)")
 	quiet := fs.Bool("quiet", false, "do not print PRICE lines (feed updates)")
 	coldEvery := fs.Int("cold-every", 150, "re-read oracles of markets with no position near liquidation every N blocks only (C4; 1 = every block). 150 = 30 s on Base (200 ms blocks; was 15 = 30 s at 2 s blocks)")
 	minGross := fs.Float64("min-gross-usd", 1, "NEW hits below this GROSS bonus (USD) are dust: counted, not shown, no NET (ASSUMED)")
@@ -250,16 +252,33 @@ func cmdDetect(args []string) int {
 	var disc *morphosync.Discovery
 	var pairs []morpho.PosKey
 	var aaveUsers []aave.Addr
+	// pos-cache: positions saved by the last run + only what changed since (poscache.go); the full snapshot
+	// when there is no file or it cannot be proven
+	mPosPath := filepath.Join("data", "morpho_"+cfg.Chain+"_positions.json")
+	aPosPath := filepath.Join("data", "aave_"+cfg.Chain+"_positions.json")
+	var cachedAt uint64 // the newest block a position cache is at (0 = none): the snapshot block must not be before it
+	if *posCache {
+		cachedAt = posCacheBlock(mPosPath)
+		if *useAave {
+			cachedAt = max(cachedAt, posCacheBlock(aPosPath))
+		}
+	}
+	heights := func(c context.Context) (uint64, uint64, error) {
+		head, err := chain.HeaderBy(c, rpc, "eth_getBlockByNumber", "latest")
+		if err != nil {
+			return 0, 0, fmt.Errorf("rpc head: %w", err)
+		}
+		hsH, _, err := hsHeight(c, cfg.HyperSync.URL, token)
+		if err != nil {
+			return 0, 0, fmt.Errorf("hypersync height: %w", err)
+		}
+		return head.Number, hsH, nil
+	}
 	for pass := 1; ; pass++ {
-		head, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", "latest")
+		snapN, err := snapBlock(ctx, heights, cachedAt, time.Minute, 2*time.Second, logf)
 		if err != nil {
-			return fail("rpc head", err)
+			return fail("snapshot block", err)
 		}
-		hsH, _, err := hsHeight(ctx, cfg.HyperSync.URL, token)
-		if err != nil {
-			return fail("hypersync height", err)
-		}
-		snapN := min(head.Number, hsH) - 2
 		if snap, err = chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(snapN)); err != nil {
 			return fail("snapshot header", err)
 		}
@@ -282,8 +301,16 @@ func cmdDetect(args []string) int {
 	msy := &morphosync.Syncer{S: morpho.NewState(), RPC: rpc, Morpho: morphoAddr, Multicall: mc, Batch: *batch, Parallel: 4,
 		Logs: func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, morphoAddr) }}
 	logs.addrs = append(logs.addrs, func() []string { return []string{morphoAddr} })
+	posSrc := posCacheSource(rpc, hs, func() uint64 { return hs.ScannedTo }, posCacheChunk, logf)
 	t0 := time.Now()
-	if err := msy.Snapshot(ctx, disc.CreateLogs, pairs, snap.Hash, nil); err != nil {
+	if *posCache {
+		ri, err := msy.Restore(ctx, mPosPath, morphosync.ResumeOpts{ChainID: cfg.ChainID, CreateLogs: disc.CreateLogs,
+			Pairs: pairs, At: snap, Src: posSrc, Sample: *posSample}, nil)
+		if err != nil {
+			return fail("snapshot morpho", err)
+		}
+		fmt.Println(redact("pos-cache morpho: " + morphoRestoreText(ri, len(pairs), mPosPath)))
+	} else if err := msy.Snapshot(ctx, disc.CreateLogs, pairs, snap.Hash, nil); err != nil {
 		return fail("snapshot morpho", err)
 	}
 	mb, mc0 := countPositions(msy.S)
@@ -296,7 +323,17 @@ func cmdDetect(args []string) int {
 		as.Logs = func(c context.Context, hash string) ([]eth.Log, error) { return logs.of(c, hash, as.Addresses()...) }
 		logs.addrs = append(logs.addrs, as.Addresses, func() []string { return []string{aaveOracle} })
 		t0 := time.Now()
-		sums, err := as.Snapshot(ctx, aaveUsers, snap.Hash, nil)
+		var sums []aavesync.SumMismatch
+		if *posCache {
+			var ri aavesync.RestoreInfo
+			ri, sums, err = as.Restore(ctx, aPosPath, aavesync.ResumeOpts{ChainID: cfg.ChainID, Candidates: aaveUsers,
+				At: snap, Src: posSrc, Sample: *posSample}, nil)
+			if err == nil {
+				fmt.Println(redact("pos-cache aave: " + aaveRestoreText(ri, sums, len(aaveUsers), aPosPath)))
+			}
+		} else {
+			sums, err = as.Snapshot(ctx, aaveUsers, snap.Hash, nil)
+		}
 		if err != nil {
 			return fail("snapshot aave", err)
 		}
@@ -1044,6 +1081,9 @@ loop:
 			out.Printf("status tip %d · morpho flags live %d (opened %d) · aave live %d (opened %d) · liquidations %s · NET quoted %d\n",
 				tracker.Tip().Number, len(d.mTr.Live), d.mTr.Opened, len(d.aTr.Live), d.aTr.Opened, d.classLine(), d.netDone())
 		}
+	}
+	if *posCache { // first thing after the loop (docker compose stop: 30 s grace): the next start catches up from HERE
+		savePosCachesAtExit(cfg.ChainID, msy, pairs, mPosPath, as, aaveUsers, aPosPath, logf)
 	}
 	// drain the W2.6 Aave checks still in flight (up to 5 s)
 	for wait := time.After(5 * time.Second); d.aavePending > 0; {

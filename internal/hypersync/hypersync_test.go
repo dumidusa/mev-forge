@@ -164,3 +164,25 @@ func TestProgressPerPage(t *testing.T) {
 		t.Fatalf("progress %v, want %s", got, want)
 	}
 }
+
+// ScannedTo says how far the scan really got: the filter's ToBlock when HyperSync has it, less when it is
+// behind the chain (the restart from the position cache must not take "no logs" for "nothing happened").
+func TestScannedToShowsWhenHyperSyncIsBehind(t *testing.T) {
+	behind := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if behind {
+			w.Write([]byte(`{"data":[],"next_block":15,"archive_height":14}`)) // has blocks up to 14 only
+			return
+		}
+		w.Write([]byte(`{"data":[],"next_block":21,"archive_height":30}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "tok")
+	if _, err := c.GetLogs(context.Background(), eth.LogFilter{FromBlock: 5, ToBlock: 20}); err != nil || c.ScannedTo != 14 {
+		t.Fatalf("behind: err %v, scanned to %d, want 14", err, c.ScannedTo)
+	}
+	behind = false
+	if _, err := c.GetLogs(context.Background(), eth.LogFilter{FromBlock: 5, ToBlock: 20}); err != nil || c.ScannedTo != 20 {
+		t.Fatalf("complete: err %v, scanned to %d, want 20", err, c.ScannedTo)
+	}
+}

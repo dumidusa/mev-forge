@@ -326,6 +326,17 @@ var userTopics = map[string][]int{
 	TopicDeficitCreated:                  {1},
 }
 
+// UserLogTopics is every topic0 that can change an account: the Pool events above plus the tokens' Transfer.
+// A restart from the position cache scans exactly these (aavesync.Resume).
+func UserLogTopics() []string {
+	out := make([]string, 0, len(userTopics)+1)
+	for t := range userTopics {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return append(out, TopicTransfer)
+}
+
 // PoolLogUsers lists the accounts a Pool log touches (nil for other logs).
 func PoolLogUsers(l eth.Log) []Addr {
 	if len(l.Topics) == 0 {

@@ -45,6 +45,7 @@ type Syncer struct {
 	Touched      []aave.Addr // accounts re-read by recent blocks (newest last, capped)
 	BlockTouched []aave.Addr // accounts the last ApplyBlock re-read (the detector re-checks only these between price moves)
 
+	at         chain.Header       // the block the state is at after the last fully applied block (zero = not known)
 	dirty      map[aave.Addr]bool // re-read failed: try again on the next block
 	needReload bool
 	triedID    map[uint16]bool // unknown reserve ids we already reloaded for
@@ -207,16 +208,28 @@ type SumMismatch struct {
 // Snapshot reads the reserves and every candidate account at one block,
 // then checks the debt sums.
 func (y *Syncer) Snapshot(ctx context.Context, users []aave.Addr, blockHash string, progress func(phase string, done, total int)) ([]SumMismatch, error) {
-	if err := y.LoadConfigurator(ctx, y.RPC, blockHash); err != nil {
+	if err := y.loadReserves(ctx, blockHash); err != nil {
 		return nil, err
+	}
+	return y.readUsers(ctx, users, blockHash, progress)
+}
+
+// loadReserves: configurator + the full reserve list at one block (bulk client).
+func (y *Syncer) loadReserves(ctx context.Context, blockHash string) error {
+	if err := y.LoadConfigurator(ctx, y.RPC, blockHash); err != nil {
+		return err
 	}
 	rs, err := y.ReadReserves(ctx, y.RPC, blockHash)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := y.S.ReplaceReserves(rs); err != nil {
-		return nil, err
-	}
+	return y.S.ReplaceReserves(rs)
+}
+
+// readUsers reads these accounts at one block and stores them (an account whose configuration is zero is
+// dropped), then checks the debt sums over the WHOLE state. The full snapshot passes every candidate; a
+// restart from the cache passes only the accounts a log touched (Resume).
+func (y *Syncer) readUsers(ctx context.Context, users []aave.Addr, blockHash string, progress func(phase string, done, total int)) ([]SumMismatch, error) {
 	ids := y.S.IDs()
 
 	// phase 1: configuration + eMode of everyone
@@ -255,6 +268,8 @@ func (y *Syncer) Snapshot(ctx context.Context, users []aave.Addr, blockHash stri
 				y.Stats.UnknownBits++
 			}
 			active = append(active, acct{u, cfg, mode})
+		} else {
+			y.S.SetUser(u, aave.User{}) // empty now: not kept (a no-op in a full snapshot, a removal in a resume)
 		}
 	}
 
@@ -364,6 +379,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 	if err != nil {
 		return fmt.Errorf("logs of block %d: %w", h.Number, err)
 	}
+	y.at = chain.Header{} // in between two blocks until the end of this function
 	y.S.BeginBlock(h.Number)
 	y.BlockTouched = y.BlockTouched[:0]
 	pool, provider, conf := strings.ToLower(y.Pool), strings.ToLower(y.Provider), strings.ToLower(y.Configurator)
@@ -447,11 +463,19 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 		}
 	}
 	y.Stats.Blocks++
+	y.at = h
 	return nil
 }
 
 // Dirty is how many accounts wait for a re-read.
 func (y *Syncer) Dirty() int { return len(y.dirty) }
+
+// ExactAt is the block the state is exact at, for a Checkpoint while following. ok is false in between two
+// blocks (a failed apply, a reorg undo), while an account waits for a re-read or a reserve reload, and before
+// the first applied block (the snapshot block: Restore saved that one already).
+func (y *Syncer) ExactAt() (chain.Header, bool) {
+	return y.at, y.at.Hash != "" && len(y.dirty) == 0 && !y.needReload
+}
 
 func (y *Syncer) reload(ctx context.Context, blockHash string) error {
 	var err error
@@ -551,6 +575,9 @@ func (y *Syncer) reread(ctx context.Context, users []aave.Addr, blockHash string
 
 // Revert undoes reorged blocks (newest first, as chain.Change gives them).
 func (y *Syncer) Revert(hs []chain.Header) {
+	if len(hs) > 0 {
+		y.at = chain.Header{} // back at the fork point: known again after the next applied block
+	}
 	for _, h := range hs {
 		y.S.Revert(h.Number)
 		y.Stats.Reverted++

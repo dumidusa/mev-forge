@@ -32,6 +32,8 @@ type Syncer struct {
 
 	BlockTouched []morpho.PosKey // positions the last ApplyBlock changed (the detector re-sorts only these)
 	BlockCreated []morpho.ID     // markets created by the last ApplyBlock (W2.5 new-market watcher)
+
+	at chain.Header // the block the state is at after the last fully applied block (zero = not known)
 }
 
 const maxTouched = 1000
@@ -135,6 +137,7 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 	if err != nil {
 		return fmt.Errorf("logs of block %d: %w", h.Number, err)
 	}
+	y.at = chain.Header{} // in between two blocks until the end of this function
 	y.S.BeginBlock(h.Number)
 	y.BlockTouched, y.BlockCreated = y.BlockTouched[:0], y.BlockCreated[:0]
 	touched := map[morpho.ID]map[morpho.PosKey]bool{}
@@ -180,8 +183,14 @@ func (y *Syncer) ApplyBlock(ctx context.Context, h chain.Header) error {
 		y.Stats.Repairs++
 	}
 	y.Stats.Blocks++
+	y.at = h
 	return nil
 }
+
+// ExactAt is the block the state is exact at, for a Checkpoint while following. ok is false in between two
+// blocks (a failed apply, a reorg undo) and before the first applied block (the snapshot block: Restore saved
+// that one already).
+func (y *Syncer) ExactAt() (chain.Header, bool) { return y.at, y.at.Hash != "" }
 
 func (y *Syncer) repair(ctx context.Context, id morpho.ID, keys map[morpho.PosKey]bool, blockHash string) error {
 	calls := []multicall.Call{
@@ -231,6 +240,9 @@ func (y *Syncer) repair(ctx context.Context, id morpho.ID, keys map[morpho.PosKe
 
 // Revert undoes reorged blocks (newest first, as chain.Change gives them).
 func (y *Syncer) Revert(hs []chain.Header) {
+	if len(hs) > 0 {
+		y.at = chain.Header{} // back at the fork point: known again after the next applied block
+	}
 	for _, h := range hs {
 		y.S.Revert(h.Number)
 		y.Stats.Reverted++

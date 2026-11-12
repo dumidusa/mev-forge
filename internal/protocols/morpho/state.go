@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/dumidu/mev-sim/internal/eth"
@@ -371,6 +372,17 @@ func firstErr(errs ...error) error {
 // userTopic is the topic index holding the position owner, per event.
 var userTopic = map[string]int{
 	"Borrow": 2, "Repay": 3, "SupplyCollateral": 3, "WithdrawCollateral": 2, "Liquidate": 3,
+}
+
+// PositionTopics is every topic0 that changes a borrower position. A restart from the position cache scans
+// exactly these (morphosync.Resume).
+func PositionTopics() []string {
+	out := make([]string, 0, len(userTopic))
+	for name := range userTopic {
+		out = append(out, Events[name])
+	}
+	sort.Strings(out)
+	return out
 }
 
 // LogKey says which market (and position, if any) a Morpho log touches.
