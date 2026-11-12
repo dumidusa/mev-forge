@@ -47,10 +47,21 @@ func TestMonRulesAndMetrics(t *testing.T) {
 		t.Fatalf("a new block resolves NO_BLOCK: %v", lines)
 	}
 
-	m.liq("morpho", ClsMissed, true, "morpho cbBTC/USDC 0xab… block 9")
-	m.liq("morpho", ClsSeen, true, "x")
+	m.liq("morpho", ClsMissed, true, "morpho cbBTC/USDC 0xab… block 9", 5_000)
+	m.liq("morpho", ClsSeen, true, "x", 5_000)
 	if !strings.Contains(lines[len(lines)-1], "MISSED morpho cbBTC/USDC") {
 		t.Fatalf("a missed liquidation is an alert: %v", lines)
+	}
+	// 2026-11-12 (Dumidu): Discord only for misses that could have paid us; $17 / $36 repaid were noise
+	n := len(lines)
+	m.missMinUSD = 500
+	m.liq("morpho", ClsMissed, true, "morpho cbETH/USDC tiny", 17.26)
+	if len(lines) != n {
+		t.Fatalf("a $17 miss must not alert: %v", lines[n:])
+	}
+	m.liq("morpho", ClsMissed, true, "morpho cbETH/USDC unknown size", -1) // no price: alert (never hide)
+	if len(lines) != n+1 {
+		t.Fatal("a miss of unknown size must still alert")
 	}
 	m.decision("M1", "dry-run")
 
@@ -61,7 +72,7 @@ func TestMonRulesAndMetrics(t *testing.T) {
 	m.reg.WriteText(&sb)
 	txt := sb.String()
 	for _, want := range []string{"liqbot_head_block 123", "liqbot_scan_ms 4.5", `liqbot_rpc_throttled_total{client="hot"} 315`,
-		`liqbot_liquidations_total{protocol="morpho",class="` + ClsMissed + `"} 1`, `liqbot_decisions_total{module="M1",action="dry-run"} 1`,
+		`liqbot_liquidations_total{protocol="morpho",class="` + ClsMissed + `"} 3`, `liqbot_decisions_total{module="M1",action="dry-run"} 1`,
 		"liqbot_bot_gas_eth 0.001"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("metrics miss %q:\n%s", want, txt)

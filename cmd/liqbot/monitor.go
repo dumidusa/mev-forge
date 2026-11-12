@@ -36,6 +36,9 @@ type mon struct {
 	print   func(string) // set before any goroutine alerts (detect: the run's log once it exists)
 	noBlock time.Duration
 	liqs    liqCount // daily report: liquidations by class since the last one
+	// missMinUSD: a MISSED liquidation alerts only when its repaid amount is at least this (USD); smaller ones
+	// could never have paid our gas + tip (2026-11-12: $17 / $36 misses were Discord noise). 0 = every miss.
+	missMinUSD float64
 }
 
 func newMon(webhook string, print func(string)) *mon {
@@ -89,14 +92,15 @@ func (m *mon) applied(number uint64, scanMs float64) {
 	}
 }
 
-// liq counts a real liquidation by class; MISSED (we could have seen it and did not) is an alert.
-func (m *mon) liq(protocol, class string, live bool, what string) {
+// liq counts a real liquidation by class; MISSED (we could have seen it and did not) is an alert when its
+// repaid amount (USD; < 0 = unknown, always alerts) reaches missMinUSD.
+func (m *mon) liq(protocol, class string, live bool, what string, repaidUSD float64) {
 	if m == nil {
 		return
 	}
 	m.reg.Counter(fmt.Sprintf("liqbot_liquidations_total{protocol=%q,class=%q}", protocol, class), "real liquidations by class (W2.6)").Inc()
 	m.liqs.add(class)
-	if class == ClsMissed && live {
+	if class == ClsMissed && live && (repaidUSD < 0 || repaidUSD >= m.missMinUSD) {
 		m.n.Alert("MISSED", what)
 	}
 }

@@ -103,6 +103,7 @@ func cmdDetect(args []string) int {
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
+	missMin := fs.Float64("alert-missed-min-usd", 500, "MISSED alerts only for liquidations with at least this repaid (USD); smaller ones could not pay our gas + tip (0 = all)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
 	rangeWhole := fs.Bool("range-whole", false, "range following asks for every log of the range (no address list), filtered locally: for providers with an address cap (Chainstack free: 1,000; use with -range-blocks 20)")
 	pollEvery := fs.Duration("poll", time.Second, "how often to ask for the newest block (range following fetches everything since the last poll in one call; 2s = half the calls, up to 2 s later)")
@@ -239,6 +240,7 @@ func cmdDetect(args []string) int {
 	}
 	fmt.Printf("rpc       %s · chain id %d checked\n", cfg.Provider(), cfg.ChainID)
 	mo := newMon(hookURL, func(s string) { fmt.Println(redact(s)) })
+	mo.missMinUSD = *missMin
 	mo.rpcStats("bulk", rpc)
 	mo.rpcStats("hot", hot)
 	morphoAddr, mc := cfg.Addr("morpho_blue"), cfg.Addr("multicall3")
@@ -2368,7 +2370,11 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	}
 	d.race(x.key, b, x.tx, cls)
 	d.classes[cls]++
-	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s", pair, short(x.key.User), b.Number, x.tx))
+	repUSD := -1.0
+	if m != nil {
+		repUSD = d.amountUSD(m.Params.LoanToken, x.repaid)
+	}
+	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s ($%.0f repaid)", pair, short(x.key.User), b.Number, x.tx, repUSD), repUSD)
 	var loan, coll tokenMeta
 	if m != nil {
 		loan, coll = d.meta[oracle.Addr(m.Params.LoanToken)], d.meta[oracle.Addr(m.Params.CollateralToken)]
@@ -2434,7 +2440,8 @@ func (d *detector) recordAaveClass(c aaveClass) {
 		c.class = ClsMissedDust
 	}
 	d.classes[c.class]++
-	d.mon.liq("aave", c.class, true, fmt.Sprintf("aave %s block %d tx %s", short(c.user), c.block.Number, c.tx))
+	repUSD := d.amountUSD(c.debt, c.covered)
+	d.mon.liq("aave", c.class, true, fmt.Sprintf("aave %s block %d tx %s ($%.0f repaid)", short(c.user), c.block.Number, c.tx, repUSD), repUSD)
 	extra := ""
 	switch c.class {
 	case ClsSeen:
@@ -2456,6 +2463,16 @@ func (d *detector) recordAaveClass(c aaveClass) {
 // dustMiss: a MISSED liquidation whose bonus cannot reach min-gross-usd. The bonus is at most ~10 % of the
 // repaid / covered debt (ASSUMED upper bound: Morpho LIF max 15 % at low LLTV is rare; Aave Base bonuses 5-10 %),
 // so 10 % of the debt value below min-gross = dust. Unknown price -> not dust (never hide a real miss).
+// amountUSD: a token amount in USD at the DefiLlama price; -1 = unknown token or price.
+func (d *detector) amountUSD(token [20]byte, amount uint256.Int) float64 {
+	m, ok := d.meta[oracle.Addr(token)]
+	px := d.usdOf(token)
+	if !ok || !m.ok || !(px > 0) {
+		return -1
+	}
+	return liq.Float(&amount) / math.Pow10(int(m.decimals)) * px
+}
+
 func (d *detector) dustMiss(debtToken [20]byte, amount uint256.Int) bool {
 	m, ok := d.meta[oracle.Addr(debtToken)]
 	px := d.usdOf(debtToken)
