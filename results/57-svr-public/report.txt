@@ -14,7 +14,8 @@ not an SVR market                               1,664     100,645   3.9%
 ── (a) SVR UPDATE BY ANOTHER TX, SAME BLOCK ──
 count 1,709 · GROSS $192,484 · per liquidation p10 $0.22 p50 $3.51 p90 $83.05 · top 10 = 54 % of GROSS
 checked on archive state: 1,709 · HEALTHY before the block: 1,709 ($192,484) · already open: 0 ($0.00) · no answer: 0
-txs between the update and the liquidation: p50 11 p90 132 · right behind it (gap 1): 77 · winner contract = the updater's contract: 0 of 1,709
+txs between the update and the liquidation: p50 11 p90 132 · right behind it (gap 1): 77
+who wrote the price (134 update txs): 0x583dcfef0d… 134 txs (134 with their own Morpho liquidations = auction wins)
 biggest days: 2026-11-08 $70,811 (37 %) · 2026-10-29 $54,729 (28 %) · 2026-10-30 $28,750 (15 %) · days with any: 17
 markets: cbBTC/USDC 697 / $121,740 · cbXRP/USDC 672 / $69,692 · WETH/USDC 276 / $576 · cbDOGE/USDC 15 / $365 · cbADA/USDC 10 / $53.33 · SOL/USDC 23 / $45.81
 winner contract                               liqs   GROSS $  share EOAs prio p10     p50     p90  gas/liq batch
@@ -31,6 +32,7 @@ OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
       15.5      81%       13%         128      12,287    12,287          1,352
       16.0      81%       14%         128      13,632    13,632          1,499
       17.0      81%       14%         124      13,465    13,465          1,481
+  ⚠ at 15.5 gwei the NET upper sits in 64 rival txs · one rival contract = 40 % · one day = 59 %
 
 ── (b) SVR FALLBACK, liquidated in the block it turned visible ──
 count 311 · GROSS $92,091 · per liquidation p10 $0.21 p50 $12.42 p90 $536 · top 10 = 60 % of GROSS
@@ -52,6 +54,7 @@ OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
       15.5      88%       21%          75      12,665    12,665          1,393
       16.0      88%       21%          73      12,601    12,601          1,386
       17.0      88%       21%          71      12,479    12,479          1,373
+  ⚠ at 15.5 gwei the NET upper sits in 17 rival txs · one rival contract = 89 % · one day = 98 %
 
 ── (b-late) SVR FALLBACK, liquidated 1+ blocks after it turned visible ──
 count 128 · GROSS $2,126 · per liquidation p10 $0.03 p50 $0.53 p90 $15.90 · top 10 = 86 % of GROSS
@@ -73,6 +76,7 @@ OUR BID (single tx, 750,000 gas, keep 0.82 ASSUMED):
       15.5      91%       96%          10       1,248     1,248            137
       16.0      91%       96%          10       1,239     1,239            136
       17.0      91%       96%           9       1,222     1,222            134
+  ⚠ at 15.5 gwei the NET upper sits in 10 rival txs · one rival contract = 58 % · one day = 100 %
 
 READ: out-bid = our bid > the winner's priority (UPPER bound). est. you = NET upper × 0.11 (share of wave-night liquidations our waiting plans were in time for, OBSERVED on push feeds, ASSUMED to carry over). Month 1–2: expect $0.
 LIMITS: health check ignores interest accrued since the market's last update (H1: 0 interest-only cases) · (b-late) is cut at --late-max blocks · USD = DefiLlama day price · winners can raise their bid once we show up.

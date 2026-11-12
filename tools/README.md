@@ -25,6 +25,7 @@ Outputs go to `results/<study>/` (each script has `--out-dir`); see `results/REA
 | **`cexdex_scan.py`** | **M5: CEX–DEX bots on Base by MARKOUT (each single swap valued at the Binance 1 s price): NET per bot after gas + CEX fee, bots vs others** | `ENVIO_API_TOKEN`, `ALCHEMY_KEY`, api.binance.com | `results/28-cexdex/` |
 | `chain_probe.py` | I5: can Stage 1 scan a chain? RPC answers, archive state 90 days back, HyperSync host | `ALCHEMY_KEY` | `results/25-strategies/chain_probe.txt` |
 | **`strategy_report.py`** | **Strategy sprint: est. NET for us per chain × protocol (public part only), verdicts, niches R15 / R17 / R18** | Stage 1 `liqs.csv` + `svr_multi.csv` | `results/25-strategies/` |
+| **`svr_public.py`** | **H1b: SVR prices that turn public on Base Morpho (30 d): liquidations after another tx's SVR update in the same block and after the SVR fallback (no event); winners' priority; our share at 15.5–17 gwei** | none (publicnode logs + mainnet.base.org archive state + DefiLlama) | `results/57-svr-public/` |
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate

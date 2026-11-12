@@ -11,6 +11,10 @@ primary update, block P ──► NOT visible ───────────�
             └─ auction winner's tx (secondary update) ─► visible at once, inside that tx
 ```
 
+> **Corrected by [57-svr-public](../57-svr-public/) (2026-11-11, 30 days):** the fallback is not "P+6 (1.2 s)". The price
+> turns visible when block time > primary update + `cutoffTime` = **30 s** (10 s before 2026-11-04): all 114 wave-night
+> cases are 151–155 blocks after the primary update. So we know it ~30 s ahead, and so does everybody else.
+
 ## What made them liquidatable (all 1,386, OBSERVED on-chain)
 
 | Cause | Count | GROSS $ | Fixable by us? | Cost |

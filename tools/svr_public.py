@@ -229,11 +229,18 @@ def bid_sweep(rows, bids, eth_usd_of, keep=KEEP, our_gas=OUR_GAS, min_net=1.0):
             cost = our_gas * (r["base_fee_gwei"] + b) / 1e9 * eth_usd_of(r["day"])
             v = r["gross_usd"] * keep - cost
             if v >= min_net:
-                take.append(r)
+                take.append((r, v))
                 net += v
+        by_w, by_d = defaultdict(float), defaultdict(float)     # concentration of what we could take
+        for r, v in take:
+            by_w[r.get("winner")] += v
+            by_d[r.get("day")] += v
         out.append(dict(bid=b, beat_n=len(beat), beat_share=len(beat) / n,
                         beat_gross=sum(r["gross_usd"] for r in beat), beat_gross_share=sum(r["gross_usd"] for r in beat) / tot,
-                        pay_n=len(take), pay_gross=sum(r["gross_usd"] for r in take), net_upper=net))
+                        pay_n=len(take), pay_gross=sum(r["gross_usd"] for r, _ in take), net_upper=net,
+                        rival_txs=len({r.get("tx") for r, _ in take}),
+                        top_rival=max(by_w.values()) / net if net > 0 else 0.0,
+                        top_day=max(by_d.values()) / net if net > 0 else 0.0))
     return out
 
 
@@ -246,6 +253,18 @@ def tip_share(rows, eth_usd_of):
         tip += r["prio_gwei"] * r["gas_per_liq"] / 1e9 * eth_usd_of(r["day"])
         gross += r["gross_usd"]
     return tip / gross if gross > 0 else None
+
+
+def updaters(upd_txs, txs):
+    """the txs that wrote the SVR price for group (a) -> [(contract, update txs, of them with Morpho liquidations inside)]"""
+    by = defaultdict(lambda: [0, 0])
+    for h in upd_txs:
+        t = txs.get(h)
+        if not t:
+            continue
+        by[t["winner"]][0] += 1
+        by[t["winner"]][1] += 1 if t.get("liqs") else 0
+    return sorted(((w, n, k) for w, (n, k) in by.items()), key=lambda x: -x[1])
 
 
 def group_stats(rows):
@@ -570,7 +589,7 @@ def fetch_txs(arch, txs, cache, per_batch=10):
             nliq = sum(1 for lg in rc.get("logs") or [] if lg["address"].lower() == MORPHO and lg["topics"][0].lower() == T_LIQUIDATE)
             have[t] = dict(winner=(rc.get("to") or "").lower(), sender=(rc.get("from") or "").lower(), gas=ih(rc.get("gasUsed")),
                            eff_gwei=eff / 1e9, base_fee_gwei=base / 1e9, prio_gwei=max(eff - base, 0) / 1e9,
-                           batch=max(nliq, 1), l1_fee_eth=ih(rc.get("l1Fee") or 0) / 1e18, status=ih(rc.get("status")))
+                           batch=max(nliq, 1), liqs=nliq, l1_fee_eth=ih(rc.get("l1Fee") or 0) / 1e18, status=ih(rc.get("status")))
         done += len(part)
         if time.time() - last > 10:
             last = time.time()
@@ -657,6 +676,10 @@ def report(R, a, lines):
             m30 = b["net_upper"] * 30 / max(R["days"], 1e-9)
             L(f"  {b['bid']:8.1f} {100 * b['beat_share']:7.0f}% {100 * b['beat_gross_share']:8.0f}% {b['pay_n']:11,d} "
               f"{b['net_upper']:11,.0f} {m30:9,.0f} {m30 * a.in_time:14,.0f}")
+        b0 = G["sweep"][0]
+        if b0["pay_n"]:
+            L(f"  ⚠ at {b0['bid']} gwei the NET upper sits in {b0['rival_txs']} rival txs · one rival contract = "
+              f"{100 * b0['top_rival']:.0f} % · one day = {100 * b0['top_day']:.0f} %")
     L("")
     L(f"READ: out-bid = our bid > the winner's priority (UPPER bound). est. you = NET upper × {a.in_time:.2f} (share of wave-night "
       f"liquidations our waiting plans were in time for, OBSERVED on push feeds, ASSUMED to carry over). Month 1–2: expect $0.")
@@ -853,9 +876,10 @@ def main():
         G["tip_share"] = tip_share(rows, eth_of)
         if g == "A":
             gaps = [r["det"]["gap_txs"] for r in rows]
-            same = sum(1 for r in rows if (txs.get(r["det"]["upd_tx"]) or {}).get("winner") == r["winner"] and r["winner"])
+            up = updaters({r["det"]["upd_tx"] for r in rows}, txs)
             G["extra"] = (f"txs between the update and the liquidation: p50 {pct(gaps, .5)} p90 {pct(gaps, .9)} · right behind it (gap 1): "
-                          f"{sum(1 for x in gaps if x == 1):,} · winner contract = the updater's contract: {same:,} of {len(rows):,}")
+                          f"{sum(1 for x in gaps if x == 1):,}\nwho wrote the price ({sum(n for _, n, _ in up):,} update txs): "
+                          + " · ".join(f"{w[:12]}… {n} txs ({k} with their own Morpho liquidations = auction wins)" for w, n, k in up[:3]))
         if g == "B":
             tx0 = [r["txi"] for r in rows]
             ws = [r["det"]["wait_s"] for r in rows]
