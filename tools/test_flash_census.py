@@ -231,6 +231,21 @@ def test_vault_flash_needs_the_exact_amount_back():
     assert loans["0xc"][0]["amount"] == 10 and loans["0xc"][0]["who"] == {BOT, POOL1}
 
 
+def test_receipts_by_block_fallback():
+    class FakeRpc:
+        calls = []
+
+        def batch(self, method, params_list):
+            self.calls.append((method, [p[0] for p in params_list]))
+            book = {"0xa": [{"transactionHash": "0xAA"}, {"transactionHash": "0xbb"}], "0xb": None}   # block 11 does not answer
+            return [book.get(p[0]) for p in params_list]
+
+    rpc = FakeRpc()
+    got = fc.receipts_by_block(rpc, ["0xaa", "0xcc"], {"0xaa": 10, "0xcc": 11}, 50)
+    assert [r["transactionHash"] for r in got] == ["0xAA"]            # only the wanted tx, other txs of the block dropped
+    assert rpc.calls == [("eth_getBlockReceipts", ["0xa", "0xb"])]    # one call per block, batched
+
+
 def test_block_time_and_percentiles():
     anchors = [(100, 1000), (200, 1200), (300, 2200)]
     assert fc.block_time(anchors, 100) == 1000 and fc.block_time(anchors, 150) == 1100       # 2 s blocks

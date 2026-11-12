@@ -183,7 +183,8 @@ CHAINS = {
                              "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58", "0x4200000000000000000000000000000000000042",
                              "0x1f32b1c2345538c0c6f582fcb022739c4a194ebb", "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1",
                              "0x7f5c764cbc14f9669b88837ca1490cca17c31607", "0x68f180fcce6836688e9084f035309e29bf0a2095"]),
-    "hyperevm": dict(chunk=5_000, wrapped="0x5555555555555555555555555555555555555555",
+    # rpc.hyperliquid.xyz: "query exceeds max block range 1000" (OBSERVED 2026-11-12)
+    "hyperevm": dict(chunk=1_000, wrapped="0x5555555555555555555555555555555555555555",
                      lenders={"0x00a89d7a5a02160f20150ebea7a2b5e4879a1a8b": "aave3 (fork, config/hyperevm.json)",
                               "0x68e37de8d93d3496ae143f2e900490f6280c57cd": "morpho"},
                      vaults={}, tokens=[]),
@@ -690,15 +691,24 @@ def collect_slice(rpc, chain, cfg, start, end, a, token, say):
     def fetch(part):
         return part, rpc.batch("eth_getTransactionReceipt", [[h] for h in part])
 
+    missing = []
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
         for part, rcs in ex.map(fetch, parts):
             for h, rc in zip(part, rcs):
-                if rc and hx(rc.get("status")) == 1:
+                if rc is None:
+                    missing.append(h)
+                elif hx(rc.get("status")) == 1:
                     rows.append(parse_receipt(rc, loans[h], infra, cfg["wrapped"]))
             done += len(part)
             if time.time() - last > 15:
                 last = time.time()
                 say(f"    receipts {done:,}/{len(txs):,}  {time.time() - t0:.0f} s")
+    if missing:   # Optimism publicnode refused eth_getTransactionReceipt (403) but answered eth_getBlockReceipts (OBSERVED)
+        say(f"    {len(missing):,} receipts did not arrive: trying eth_getBlockReceipts for their blocks")
+        for rc in receipts_by_block(rpc, missing, blk, a.batch):
+            h = (rc.get("transactionHash") or "").lower()
+            if hx(rc.get("status")) == 1:
+                rows.append(parse_receipt(rc, loans[h], infra, cfg["wrapped"]))
     if len(rows) < 0.98 * len(txs):
         say(f"  ⚠ only {len(rows):,} of {len(txs):,} receipts arrived (no answer for the rest): totals are a lower bound")
     os.makedirs(a.cache_dir, exist_ok=True)
@@ -706,6 +716,17 @@ def collect_slice(rpc, chain, cfg, start, end, a, token, say):
         pickle.dump((rows, src_logs, found), f)
     os.replace(cache + ".tmp", cache)
     return rows, src_logs, found
+
+
+def receipts_by_block(rpc, hashes, blk, size):
+    """receipts of `hashes` via eth_getBlockReceipts (one call per block holds every tx of it); missing ones are skipped"""
+    want = {h.lower() for h in hashes}
+    blocks = sorted({blk[h] for h in want})
+    out = []
+    for i in range(0, len(blocks), size):
+        for rcs in rpc.batch("eth_getBlockReceipts", [[hex(b)] for b in blocks[i:i + size]]):
+            out += [rc for rc in rcs or [] if (rc.get("transactionHash") or "").lower() in want]
+    return out
 
 
 def scan_chain(chain, a, say):
