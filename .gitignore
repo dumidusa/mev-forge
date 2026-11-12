@@ -57,3 +57,4 @@ contracts/test/fixtures/progress*.txt
 /results/48-doors/**/_cache/
 docs/private/
 /results/57-svr-public/cache/
+/results/58-flash-census/_cache/
