@@ -159,6 +159,10 @@ M4  ─────────────────────────�
   bits 80..111; prove it on all 9 SVR feeds first) so a waiting plan also fires right after an SVR update by another tx in the same
   block. OFF by default, 1 week dry run, then on. ≈ $1.4–1.5k/month est. you (results/57-svr-public, ESTIMATED; 59 % one day,
   one rival 40 %). Part (b) fallback: ❌ not built
+- [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
+  sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
+  Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →
+  backtest on block 56,493,241 → dry run → live
 - [ ] W6.4 raise caps only after 2+ clean weeks
 - [ ] W6.5 **small-budget start + scale from profit** (Dumidu 2026-10-31: upfront money max ~$30–50; server = GitHub
       Student Pack credit). Start: 1 lane wallet with ~$5 ETH, `validity_only: true` (a lost race costs $0), gas
