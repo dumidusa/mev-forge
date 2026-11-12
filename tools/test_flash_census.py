@@ -261,6 +261,11 @@ def test_cluster_stats_and_flags():
     assert fc.flag("DEX arb", fc.cluster_stats([r("A", "a", 1.0)], 30.0)) == "❌ < $500 / 30 d"
     lose = fc.cluster_stats([r("A", "a", -5), r("B", "b", -1)], 1.0)
     assert lose["leader_share"] is None and lose["top_tx_share"] is None and fc.flag("DEX arb", lose) == "❌ < $500 / 30 d"
+    # one crash day = most of the money: flagged (CLAUDE.md §9: one month / day > 50 % -> say so)
+    wave = [dict(r("A", "a", 10), hour=0), dict(r("B", "b", 10), hour=86400), dict(r("C", "c", 70), hour=2 * 86400),
+            dict(r("D", "d", 5), hour=2 * 86400), dict(r("E", "e", 5), hour=3 * 86400)]
+    st = fc.cluster_stats(wave, 4.0)
+    assert abs(st["best_day_share"] - 0.75) < 1e-9 and fc.flag("liquidation", st) == "✅ candidate ⚠ top tx > 50 % ⚠ one day > 50 %"
     whale = fc.cluster_stats([r("A", "a", 95), r("B", "b", 5), r("C", "c", 5), r("D", "d", 40), r("E", "e", 40)], 1.0)
     assert fc.flag("DEX arb", whale) == "✅ candidate ⚠ top tx > 50 %"            # 95 of 185
     users = fc.cluster_stats([r("X", f"u{i}", 100) for i in range(10)], 1.0)       # one contract, ten senders

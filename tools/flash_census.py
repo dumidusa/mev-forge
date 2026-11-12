@@ -600,11 +600,15 @@ def cluster_stats(rows, days):
     leader, lead_net = max(by_bot.items(), key=lambda kv: kv[1])
     senders = len({r["frm"] for r in rows})
     total = sum(nets)
+    by_day = defaultdict(float)
+    for r in rows:
+        by_day[int(r.get("hour", 0)) // 86400] += r["net"]
     return dict(txs=n, bots=len(by_bot), senders=senders, gross30=sum(r["gross"] for r in rows) * 30 / days,
                 gas30=sum(r["gas"] for r in rows) * 30 / days, net30=total * 30 / days,
                 leader=leader, leader_share=(lead_net / pos if pos > 0 and lead_net > 0 else None),
                 median=statistics.median(nets), p10=pct(nets, 0.10), p90=pct(nets, 0.90),
-                top_tx_share=(max(nets) / total if total > 0 else None), loan30=sum(r["loan"] for r in rows) * 30 / days,
+                top_tx_share=(max(nets) / total if total > 0 else None),
+                best_day_share=(max(by_day.values()) / total if total > 0 and days >= 2 else None), loan30=sum(r["loan"] for r in rows) * 30 / days,
                 sink_share=(sum(r["sink"] for r in rows) / sum(r["gross"] for r in rows) if sum(r["gross"] for r in rows) > 0 else 0.0),
                 users=(n >= 10 and senders / n >= 0.9))
 
@@ -624,7 +628,9 @@ def flag(kind, st):
         return "users? (shared contract)"
     if st["leader_share"] is not None and st["leader_share"] >= 0.80:
         return f"❌ leader {100 * st['leader_share']:.0f} %"
-    return "✅ candidate" + (" ⚠ top tx > 50 %" if (st["top_tx_share"] or 0) > 0.5 else "")
+    warn = (" ⚠ top tx > 50 %" if (st["top_tx_share"] or 0) > 0.5 else "") + \
+           (" ⚠ one day > 50 %" if (st.get("best_day_share") or 0) > 0.5 else "")
+    return "✅ candidate" + warn
 
 
 def usd(v):
@@ -821,14 +827,14 @@ def write_report(out_dir, rows, metas, clusters, bot_rows, say):
           "Not in NET: builder bribes in native ETH (Ethereum), reverted attempts, flash swaps. bot = tx.to.", "",
           "CLUSTERS (kind x chain)",
           f"{'chain':9s} {'kind':20s} {'txs':>7s} {'bots':>5s} {'NET/30d':>9s} {'leader':>7s} {'median':>8s} {'p90':>8s} "
-          f"{'p10':>8s} {'lender':12s} flag"]
+          f"{'p10':>8s} {'best day':>8s} {'lender':12s} flag"]
     for c in clusters:
         own = c["kind"] in OWN_FUNDS
         lead = "—" if own or c["leader_share"] is None else "%.0f %%" % (100 * c["leader_share"])
         L.append(f"{c['chain']:9s} {c['kind']:20s} {c['txs']:7,d} {c['bots']:5,d} {'—' if own else usd(c['net30']):>9s} "
                  f"{lead:>7s} "
                  f"{'—' if own else usd(c['median']):>8s} {'—' if own else usd(c['p90']):>8s} {'—' if own else usd(c['p10']):>8s} "
-                 f"{c['src'][:12]:12s} {c['flag']}")
+                 f"{'—' if own or c['best_day_share'] is None else '%.0f %%' % (100 * c['best_day_share']):>8s} {c['src'][:12]:12s} {c['flag']}")
     L += ["", "TOP BOTS (no-capital kinds + vault, by NET / 30 d). unknown = the events we have no name for (hand check)",
           f"{'chain':9s} {'bot (tx.to)':14s} {'txs':>6s} {'EOAs':>5s} {'NET/30d':>9s} {'median':>8s} {'p90':>8s} {'lender':10s} kinds · sample tx · unknown events"]
     for b in bot_rows[:40]:
@@ -842,7 +848,7 @@ def write_report(out_dir, rows, metas, clusters, bot_rows, say):
     with open(os.path.join(out_dir, "clusters.csv"), "w", newline="") as f:
         w = csv.writer(f)
         cols = ["chain", "kind", "txs", "bots", "senders", "gross30", "gas30", "net30", "leader", "leader_share", "median",
-                "p10", "p90", "top_tx_share", "loan30", "sink_share", "src", "flag"]
+                "p10", "p90", "top_tx_share", "best_day_share", "loan30", "sink_share", "src", "flag"]
         w.writerow(cols)
         w.writerows([[c[k] for k in cols] for c in clusters])
     with open(os.path.join(out_dir, "bots.csv"), "w", newline="") as f:
