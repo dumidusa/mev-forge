@@ -100,7 +100,7 @@ func TestStateAndPage(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/dash", nil))
-	if b := rec.Body.String(); !strings.Contains(b, "LIQBOT LIVE") || !strings.Contains(b, "EventSource(\"events\")") {
+	if b := rec.Body.String(); !strings.Contains(b, "<title>liqbot</title>") || !strings.Contains(b, "EventSource(\"events\")") {
 		t.Fatal("the page is not served")
 	}
 }
