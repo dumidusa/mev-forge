@@ -110,11 +110,16 @@ func readBalances(ctx context.Context, rpc *eth.Client, ws []wallet, usdcAddr st
 	out := make([]walletBal, 0, len(ws))
 	for _, w := range ws {
 		wb := walletBal{label: w.label, eth: -1}
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		var h string
-		if rpc.Call(c, "eth_getBalance", []any{w.addr, "latest"}, &h) == nil {
-			if v, ok := new(big.Int).SetString(strings.TrimPrefix(h, "0x"), 16); ok {
-				wb.eth = weiETH(v)
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
+		for try := 0; try < 3 && wb.eth < 0; try++ { // 2026-11-13: a busy free RPC at 23:55 left "BOT ?" in the report
+			if try > 0 {
+				time.Sleep(2 * time.Second)
+			}
+			var h string
+			if rpc.Call(c, "eth_getBalance", []any{w.addr, "latest"}, &h) == nil {
+				if v, ok := new(big.Int).SetString(strings.TrimPrefix(h, "0x"), 16); ok {
+					wb.eth = weiETH(v)
+				}
 			}
 		}
 		if usdcAddr != "" {
