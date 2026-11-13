@@ -21,7 +21,9 @@ They hold every lane while the $23 / $27 / $1.44 races happen. The SVR win needs
 Model (`bid.WinModel`, `-m1-winp`): winners' priority fee per gas per GROSS bucket; P = share below our tip (ties half);
 < 5 rows in a bucket = the old ranking. **Trained out of sample** on the wave night (blocks 54,921,500–54,924,000,
 3.5 days before the test window, own replay): 1,386 liquidations, 149 usable SAME-BLOCK fee races
-(`train/wave_races.csv` + `train/wave_winners.csv`, OBSERVED):
+(OBSERVED; CSVs are not in git (`.gitignore`: results/**/*.csv). Regenerate: `liqbot backtest -from 54921500 -to 54924000
+-modules-config config/base_modules_w6.json -gas-used 400000 -gas-base 175000 -m1-wait=false -out-dir results/63-lane-winp/train`
+(first run needs an archive RPC), then `-m1-winp results/63-lane-winp/train/detect_<stamp>_races.csv`):
 
 | GROSS bucket | races | winners' prio p10 / p50 / p90 gwei | P(win) at our 23 gwei |
 |---|---|---|---|
