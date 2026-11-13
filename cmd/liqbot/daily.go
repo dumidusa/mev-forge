@@ -40,6 +40,17 @@ func (l *liqCount) add(class string) {
 	l.mu.Unlock()
 }
 
+// snapshot: a copy, without resetting (dashboard).
+func (l *liqCount) snapshot() map[string]int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string]int, len(l.n))
+	for k, v := range l.n {
+		out[k] = v
+	}
+	return out
+}
+
 func (l *liqCount) take() map[string]int {
 	l.mu.Lock()
 	defer l.mu.Unlock()

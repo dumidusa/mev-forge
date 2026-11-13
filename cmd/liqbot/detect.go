@@ -472,6 +472,17 @@ func cmdDetect(args []string) int {
 		return fail("output", err)
 	}
 	mo.print = func(x string) { out.Printf("%s\n", redact(x)) } // alerts go to the run's log too
+	// dashboard (2026-11-13): /dash, /events, /state on the metrics server; read-only, fed by the printed lines
+	dsh := &dash{hub: newHub(2000), mon: mo, rpc: rpc, usdc: cfg.Contracts["usdc"].Address}
+	out.Tap = func(s string) {
+		for _, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
+			if l != "" {
+				dsh.hub.push(l)
+				dsh.count(l)
+			}
+		}
+	}
+	mo.routes = dsh.handlers
 	// the worker gets its own context: it is stopped (and waited for) before
 	// the output closes, so a quote in flight never writes to a closed output
 	wctx, stopWorker := context.WithCancel(ctx)
@@ -572,6 +583,7 @@ func cmdDetect(args []string) int {
 			}
 			snd, livePx = lp.router, lp.prices
 			dailyWallets = lp.wallets
+			dsh.live, dsh.wallets, dsh.lanes, dsh.laneCount = true, lp.wallets, lp.waiting, lp.laneCount
 			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
@@ -589,6 +601,7 @@ func cmdDetect(args []string) int {
 		if st := r.Stats()[liquidation.Name]; st.Killed {
 			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
+		dsh.stats = func() strategy.Stats { return r.Stats()[liquidation.Name] }
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag}
 		go mod.run(wctx)
 		if *liveFlag { // daily Discord report (read-only)

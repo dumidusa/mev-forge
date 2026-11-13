@@ -35,8 +35,10 @@ type mon struct {
 	startAt atomic.Int64 // unix nanos when live following began (0 = still starting up: snapshot, discovery)
 	print   func(string) // set before any goroutine alerts (detect: the run's log once it exists)
 	noBlock time.Duration
-	liqs    liqCount // daily report: liquidations by class since the last one
-	races   liqCount // daily report: our verdict per real Morpho race (in-time / late / dropped / no-plan)
+	routes  func(*http.ServeMux) // extra pages on the metrics server (the dashboard); nil = none
+	liqs    liqCount             // daily report: liquidations by class since the last one
+	races   liqCount             // daily report: our verdict per real Morpho race (in-time / late / dropped / no-plan)
+	raceAll liqCount             // the same since start (dashboard; never reset)
 	// missMinUSD: a MISSED liquidation alerts only when its repaid amount is at least this (USD); smaller ones
 	// could never have paid our gas + tip (2026-11-12: $17 / $36 misses were Discord noise). 0 = every miss.
 	missMinUSD float64
@@ -119,6 +121,7 @@ func (m *mon) forward(kind, what string) {
 func (m *mon) raceVerdict(v string) {
 	if m != nil {
 		m.races.add(v)
+		m.raceAll.add(v)
 	}
 }
 
@@ -141,6 +144,9 @@ func (m *mon) serve(ctx context.Context, addr string, logf func(string, ...any))
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", m.reg.Handler())
+	if m.routes != nil {
+		m.routes(mux)
+	}
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { <-ctx.Done(); _ = srv.Close() }()
 	go func() {

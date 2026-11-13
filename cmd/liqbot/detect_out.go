@@ -29,6 +29,7 @@ import (
 // (ENGINEERING_GUIDELINES: async logging). A full queue drops the line and
 // counts it, it never blocks.
 type asyncOut struct {
+	Tap     func(string) // dashboard: every printed text, as printed (nil = off); must not block
 	ch      chan func()
 	done    chan struct{}
 	files   map[string]*os.File
@@ -69,6 +70,9 @@ func (o *asyncOut) do(f func()) {
 
 func (o *asyncOut) Printf(format string, a ...any) {
 	s := fmt.Sprintf(format, a...)
+	if o.Tap != nil {
+		o.Tap(s)
+	}
 	o.do(func() { fmt.Print(s) })
 }
 
