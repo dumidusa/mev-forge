@@ -140,3 +140,45 @@ func TestReparkSVRAwait(t *testing.T) {
 		t.Fatalf("deadline: %v %q", ok, why)
 	}
 }
+
+// W6.6 step 3 self-review: the Await change must not touch NORMAL waiting plans. A plan built by the real
+// LiquidationPlan.Watch() (no Await anywhere) whose position word changed is dropped at re-park; one whose
+// awaited round already happened is dropped too; an unchanged one is re-parked.
+func TestReparkNormalPlanStillDropsAChangedPosition(t *testing.T) {
+	var id morpho.ID
+	id[0] = 2
+	pos := morpho.Position{BorrowShares: *uint256.NewInt(5), Collateral: *uint256.NewInt(7)}
+	l := LiquidationPlan{Aggregator: "0xagg", NextRound: 8, TxSlotBase: 43, Trigger: Trigger{Below: true, Answer: *uint256.NewInt(200_000_000)},
+		Morpho: "0xmorpho", Market: id, Position: pos}
+	preds := l.Watch()
+	for _, p := range preds {
+		if p.Await {
+			t.Fatal("a normal plan has no awaited predicate")
+		}
+	}
+	ps, ts := MorphoPositionSlot(id, morpho.Addr{}), TransmissionSlot(43, 8)
+	pw := MorphoPositionWord(&pos)
+	hex32 := func(x uint256.Int) string { return fmt.Sprintf("0x%064x", x.ToBig()) }
+	run := func(posWord, round uint256.Int) (bool, string) {
+		f := &fake{nonces: map[string]uint64{a0: 7}, store: map[string]string{ps.Hex(): hex32(pw), ts.Hex(): hex32(uint256.Int{})}}
+		s, _ := NewSender(f, f, signers(t, k0))
+		s.now = func() time.Time { return time.Unix(1_000, 0) }
+		tx := strategy.Tx{To: [20]byte{0x77}, Data: []byte{0xab}, GasLimit: 900_000, MaxPriorityWei: 1, Deadline: 1_360,
+			Cond: &Cond{Key: "v:m:u:r8", Head: chain.Header{Number: 100, Timestamp: 1_000, BaseFee: 5_000_000}, Preds: preds}}
+		if err := s.Send(context.Background(), "M1", tx); err != nil {
+			t.Fatal(err)
+		}
+		rs, _ := s.Settle(context.Background(), 111)
+		f.store[ps.Hex()], f.store[ts.Hex()] = hex32(posWord), hex32(round)
+		return s.Repark(context.Background(), chain.Header{Number: 111, Timestamp: 1_022, BaseFee: 5_000_000}, rs[0])
+	}
+	if ok, why := run(pw, uint256.Int{}); !ok {
+		t.Fatalf("unchanged position, round not written: re-park (%q)", why)
+	}
+	if ok, why := run(*uint256.NewInt(1), uint256.Int{}); ok || why != "position changed" {
+		t.Fatalf("changed position: %v %q", ok, why)
+	}
+	if ok, why := run(pw, *uint256.NewInt(250_000_000)); ok || why != "awaited round already happened" {
+		t.Fatalf("round r+1 written above X: %v %q", ok, why)
+	}
+}

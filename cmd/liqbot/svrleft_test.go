@@ -55,6 +55,7 @@ func TestAnticipateSVR(t *testing.T) {
 	d.mod = &modRunner{ch: make(chan strategy.Event, 8)}
 	d.osy.S.SetPolled(o.Feeds[0]) // SVR feeds are polled: the visible answer is the secondary proxy's
 	d.svr = newSVRLeftState(map[oracle.Addr]bool{agg: true}, 10)
+	d.svr.skipTop = 0 // one position here: the planner, not the auction ranking (TestSVRRankSkipsWhatTheAuctionTakes)
 	round := func(r uint32, answer uint64, n uint64) (*liquidation.Anticipated, bool) {
 		d.svr.collect([]eth.Log{svrAnswerLog(agg, answer, r, 1_700_000_000)}, chain.Header{Number: n, Timestamp: 1_700_000_000})
 		d.anticipateSVR(chain.Header{Number: n, Timestamp: 1_700_000_000})
@@ -105,6 +106,7 @@ func TestAnticipateSVR(t *testing.T) {
 	d2, agg2, _ := earlyDetector(t)
 	d2.cfg, d2.mod = &chainconf.Config{Chain: "base"}, &modRunner{ch: make(chan strategy.Event, 8)}
 	d2.svr = newSVRLeftState(map[oracle.Addr]bool{agg2: true}, 10)
+	d2.svr.skipTop = 0
 	d2.svr.collect([]eth.Log{svrAnswerLog(agg2, 190e9, 2242, 1)}, chain.Header{Number: 100})
 	d2.anticipateSVR(chain.Header{Number: 100, Timestamp: 1_700_000_000})
 	if len(d2.mod.ch) != 0 {
@@ -174,5 +176,90 @@ func TestJudgeSVR(t *testing.T) {
 		if got.Verdict != c.verdict || got.Won != c.won {
 			t.Errorf("%s: got %q won=%v, want %q won=%v", c.name, got.Verdict, got.Won, c.verdict, c.won)
 		}
+	}
+}
+
+// W6.6 step 3: the auction tx takes the BIGGEST positions of a market (results/61: batches of 1-30, always the
+// top by size, OBSERVED). Per market: drop the top K by GROSS, keep the rest biggest first (the batch's first
+// borrower must pay its gas + tip alone), at most max. Hand: GROSS 50 10 40 20 30, K 2 -> drop 50, 40 -> 30 20 10.
+func TestSVRRankSkipsWhatTheAuctionTakes(t *testing.T) {
+	mk := func(gs ...float64) []svrCand {
+		var out []svrCand
+		for _, g := range gs {
+			out = append(out, svrCand{gross: g})
+		}
+		return out
+	}
+	grosses := func(cs []svrCand) []float64 {
+		var out []float64
+		for _, c := range cs {
+			out = append(out, c.gross)
+		}
+		return out
+	}
+	keep, took := svrRank(mk(50, 10, 40, 20, 30), 2, 10)
+	if fmt.Sprint(grosses(keep)) != "[30 20 10]" || took != 2 {
+		t.Fatalf("keep %v took %d", grosses(keep), took)
+	}
+	if keep, _ := svrRank(mk(50, 10, 40, 20, 30), 2, 2); fmt.Sprint(grosses(keep)) != "[30 20]" {
+		t.Fatalf("max 2: %v", grosses(keep))
+	}
+	if keep, took := svrRank(mk(5, 4), 30, 10); len(keep) != 0 || took != 2 {
+		t.Fatal("a market with <= K positions: the auction takes them all, nothing left for us")
+	}
+	if keep, _ := svrRank(mk(5, 4), 0, 10); fmt.Sprint(grosses(keep)) != "[5 4]" {
+		t.Fatal("K 0 = the old ranking (biggest first)")
+	}
+}
+
+// 1-lane model: a waiting plan wins only while it holds a lane at its fire block. Holder = the highest priority
+// plan that is in the sequencer (block + delay < F), not past its deadline (life = deadline - plan time, in
+// blocks of 200 ms) and whose position nobody took before F. Hand: A (prio 500, normal, block 100, life 360 s =
+// 1,800 blocks) races at 103; B (prio 900, SVR, block 100, life 60 s = 300 blocks) fires at 105.
+func TestLanes(t *testing.T) {
+	A := btSend{Seq: 1, Key: "v:a", Block: 100, Waiting: true, Priority: 500, PlanTs: 1_000, Deadline: 1_360, NetCents: 100}
+	B := btSend{Seq: 2, Key: "v:b:s7", Block: 100, Waiting: true, Priority: 900, PlanTs: 1_000, Deadline: 1_060, NetCents: 200, SVRKey: "agg:7"}
+	fires := map[string]svrFire{"agg:7": {Block: 105, Ts: 1_001}}
+	res := func(raceA uint64) []btResult {
+		a, b := A, B
+		return []btResult{{Race: btRace{Block: raceA}, Plan: &a, Verdict: vWinBid, Won: true},
+			{Race: btRace{Block: 110}, Plan: &b, Verdict: vWinFirst, Won: true}}
+	}
+	verdicts := func(rs []btResult) string { return rs[0].Verdict + "|" + rs[1].Verdict }
+	if v := verdicts(applyLanes(res(103), []btSend{A, B}, 0, 2, 200, fires)); v != "WIN bid|WIN first" {
+		t.Fatalf("lanes 0 = not modelled: %s", v)
+	}
+	if v := verdicts(applyLanes(res(103), []btSend{A, B}, 1, 2, 200, fires)); v != "no lane|WIN first" {
+		t.Fatalf("1 lane: B holds it at 103 and 105: %s", v)
+	}
+	if v := verdicts(applyLanes(res(103), []btSend{A, B}, 2, 2, 200, fires)); v != "WIN bid|WIN first" {
+		t.Fatalf("2 lanes: both: %s", v)
+	}
+	gone := B
+	gone.GoneBlock = 102 // B's position was taken at 102: re-park drops it, A gets the lane (and B cannot fire)
+	if v := verdicts(applyLanes(res(103), []btSend{A, gone}, 1, 2, 200, fires)); v != "WIN bid|no lane" {
+		t.Fatalf("B gone before 103: %s", v)
+	}
+	if v := verdicts(applyLanes(res(500), []btSend{A, B}, 1, 2, 200, fires)); v != "WIN bid|WIN first" {
+		t.Fatalf("B dead after 300 blocks, A holds at 500: %s", v)
+	}
+	if rs := applyLanes(res(103), []btSend{A, B}, 1, 2, 200, fires); rs[0].Won || !rs[1].Won {
+		t.Fatal("Won follows the verdict")
+	}
+}
+
+// The default K is the observed max auction batch (30): a lone near position is the auction's, not ours.
+func TestSVRDefaultSkipsTheAuctionTake(t *testing.T) {
+	d, agg, o := earlyDetector(t)
+	d.cfg, d.mod = &chainconf.Config{Chain: "base"}, &modRunner{ch: make(chan strategy.Event, 8)}
+	d.osy.S.SetPolled(o.Feeds[0])
+	d.svr = newSVRLeftState(map[oracle.Addr]bool{agg: true}, 10)
+	if d.svr.skipTop != 30 {
+		t.Fatalf("default K %d", d.svr.skipTop)
+	}
+	d.svr.collect([]eth.Log{svrAnswerLog(agg, 190e9, 2242, 1)}, chain.Header{Number: 100})
+	d.anticipateSVR(chain.Header{Number: 100, Timestamp: 1_700_000_000})
+	if len(d.mod.ch) != 0 || d.svr.skipped["auction takes (top by GROSS)"] != 1 {
+		t.Fatalf("one position, K 30: the auction takes it (%v)", d.svr.skipped)
 	}
 }

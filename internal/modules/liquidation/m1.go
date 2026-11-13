@@ -374,7 +374,10 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 			Key: WaitKey(h.Key, &w), EstNetCents: cents(est), Payload: c, Groups: gs})
 	}
 	var out []strategy.Opportunity
-	if !m.cfg.WaitBatch {
+	// W6.6 step 3: an SVR round's leftovers always share ONE tx per market (1 lane = 1 batch); its order is the
+	// planner's (the auction tx takes the biggest, cmd/liqbot svrRank), so the first is the likeliest left
+	svr := len(items) > 0 && items[0].w.SVRRound != 0
+	if !m.cfg.WaitBatch && !svr {
 		for _, it := range items {
 			out = emit(out, []item{it})
 		}

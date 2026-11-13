@@ -56,7 +56,8 @@ type svrLeftState struct {
 	fires   map[string]svrFire         // every secondary write seen (bounded)
 	sent    map[morpho.PosKey]uint32   // last round handed per position (a round is handed once)
 	unique  map[morpho.PosKey]bool
-	max     int // plans per primary round (biggest GROSS first)
+	max     int // plans per primary round, per market (after skipTop)
+	skipTop int // W6.6 step 3: per market, the top positions by GROSS the auction tx takes (skipped)
 	minDebt float64
 	handed  int
 	rounds  int // primary rounds planned
@@ -65,7 +66,25 @@ type svrLeftState struct {
 
 func newSVRLeftState(allow map[oracle.Addr]bool, max int) *svrLeftState {
 	return &svrLeftState{allow: allow, pending: map[oracle.Addr]svrPrimary{}, fires: map[string]svrFire{},
-		sent: map[morpho.PosKey]uint32{}, unique: map[morpho.PosKey]bool{}, max: max, minDebt: 20, skipped: map[string]int{}}
+		sent: map[morpho.PosKey]uint32{}, unique: map[morpho.PosKey]bool{}, max: max, skipTop: svrAuctionTakes, minDebt: 20, skipped: map[string]int{}}
+}
+
+// svrAuctionTakes: per market and round the auction tx liquidated the top 1-30 positions by size, never more
+// (results/61: 8 auction txs, batches 20 28 30 30 6 4 1 1, always the biggest, OBSERVED). Default = the max
+// (ASSUMED): a round with a smaller auction batch loses some leftovers to us, never the other way.
+const svrAuctionTakes = 30
+
+// svrRank: one market's candidates of one round -> the leftovers we plan: drop the top skipTop by GROSS (the
+// auction tx takes them), keep the rest biggest first (the batch's first borrower must pay its gas + tip alone,
+// M1 firstOnly), at most max. Pure: tested.
+func svrRank(cs []svrCand, skipTop, max int) (keep []svrCand, took int) {
+	sort.SliceStable(cs, func(i, j int) bool { return cs[i].gross > cs[j].gross })
+	took = min(skipTop, len(cs))
+	keep = cs[took:]
+	if max >= 0 && len(keep) > max {
+		keep = keep[:max]
+	}
+	return keep, took
 }
 
 // svrProven is config/<chain>_svr_slot_proven.json.
@@ -215,17 +234,20 @@ func (d *detector) anticipateSVR(tip chain.Header) {
 						continue
 					}
 					for _, id := range d.marketsOf(o) {
-						mine = append(mine, d.svrCands(id, o, tr, &pr, p, tip, accrued)...)
+						all := d.svrCands(id, o, tr, &pr, p, tip, accrued)
+						keep, took := svrRank(all, s.skipTop, s.max)
+						if took > 0 {
+							s.skipped["auction takes (top by GROSS)"] += took
+						}
+						if n := len(all) - took - len(keep); n > 0 {
+							s.skipped["over the per-round cap"] += n
+						}
+						mine = append(mine, keep...)
 					}
 				}
 			}
 		}
-		sort.SliceStable(mine, func(i, j int) bool { return mine[i].gross > mine[j].gross })
-		if len(mine) > s.max {
-			s.skipped["over the per-round cap"] += len(mine) - s.max
-			mine = mine[:s.max]
-		}
-		cs = append(cs, mine...)
+		cs = append(cs, mine...) // per market already ranked + capped (svrRank); M1 makes one batch per market
 	}
 	if len(cs) == 0 {
 		return

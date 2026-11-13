@@ -1,6 +1,7 @@
 package liquidation
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"github.com/dumidu/mev-sim/internal/bid"
@@ -11,6 +12,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/liqtx"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
@@ -518,5 +520,54 @@ func TestSVRSaleCappedAtTheOracle(t *testing.T) {
 	}
 	if _, err := net(2000); err != ErrNoMargin {
 		t.Fatalf("a DEX below the oracle keeps its quote: want ErrNoMargin, got %v", err)
+	}
+}
+
+// W6.6 step 3: one round's SVR leftovers of one market = ONE batch tx, even with -m1-wait-batch off (1 lane =
+// 1 batch). Gas = GasBase + the quoter's swap gas + GasPerExtra per extra borrower; hand: 175,000 + 146,413 +
+// 2 x 150,000 = 621,413, limit x 1.5 = 932,119. Predicates = the round write + the FIRST borrower's position word.
+func TestSVRLeftoversBatch(t *testing.T) {
+	ev := batchEvent(t)
+	tr := validity.Trigger{Feed: 0, Answer: *uint256.NewInt(209_000_000_000), Below: true}
+	o, _, _ := waiting(t)
+	for i := range ev.Hits {
+		v, err := VirtualHit(o, tr, ev.Hits[i].Key, &ev.Hits[i].Pos, &ev.Hits[i].Market)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev.Hits[i] = v
+		ev.Watches[i] = Watch{Aggregator: "0xagg", Morpho: "0xmorpho", Trigger: tr, NextRound: 2242, SVRRound: 2242, ChainGap: 0.05}
+	}
+	cfg := Config{MinGrossUSD: 1, Liquidator: morpho.Addr{0x77}, GasBase: 175_000, GasPerExtra: 150_000}
+	m := New(cfg, env{}, rquoter{quoter{px: 2090, swapGas: 146_413}}, gasFor{gas{wei: 1e14}}, router{})
+	ops := m.Detect(context.Background(), strategy.Event{Payload: ev})
+	if len(ops) != 1 || len(ops[0].Payload.(*cand).hits) != 3 || len(ops[0].Groups) != 3 || !strings.HasSuffix(ops[0].Key, ":s2242") {
+		t.Fatalf("one batch for the round, got %d ops", len(ops))
+	}
+	if ops[0].Payload.(*cand).hits[0].Key.User != ev.Hits[0].Key.User {
+		t.Fatal("the batch keeps the planner's order: its first = the planner's first")
+	}
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Payload.(*plan).liqs) != 3 || p.GasUnits != 621_413 {
+		t.Fatalf("liqs %d gas %d, hand 621,413", len(p.Payload.(*plan).liqs), p.GasUnits)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := tx.Cond.(*validity.Cond)
+	pw := validity.MorphoPositionWord(&ev.Hits[0].Pos)
+	ps := validity.MorphoPositionSlot(ev.Hits[0].Key.Market, ev.Hits[0].Key.User)
+	if tx.GasLimit != 932_119 || !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorphoBatch[:]) || len(c.Preds) != 2 ||
+		c.Preds[0].Params["slot"] != "0xd" || c.Preds[1].Params["slot"] != ps.Hex() || c.Preds[1].Params["value"] != pw.Hex() {
+		t.Fatalf("limit %d preds %+v", tx.GasLimit, c.Preds)
+	}
+	// a normal waiting event with batching off stays one plan per position (unchanged)
+	if ops := New(Config{MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{}).Detect(context.Background(),
+		strategy.Event{Payload: batchEvent(t)}); len(ops) != 3 {
+		t.Fatalf("normal plans: %d ops", len(ops))
 	}
 }
