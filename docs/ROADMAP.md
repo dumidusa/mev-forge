@@ -169,6 +169,10 @@ M4  ─────────────────────────�
   0 SVR wins (all 42 taken by the auction tx: biggest-GROSS-first = what the auction takes) · ON cap 300 (`-m1-svr-max`)
   25 SVR wins $489 but 24 in ONE round; with our 1 lane ≈ $38. Next: step 3 = leftover-aware ranking (skip what the
   auction takes) + dry run with the flag (detect) 1 week, then on
+  🟡 2026-11-13 step 3 ✅ code: skip top 30 by GROSS per market (`-m1-svr-skip-top`), one batch per market per round,
+  backtest `-lanes N` (results/62). With 1 lane: OFF 0 wins · ON 0 · ON + wait-batch 1 win $75.74. The lane decides:
+  a $115 cbETH plan holds it ~230 blocks and loses its fee race. Batching is useless under the $2k size cap.
+  Next: lane priority = NET × P(win at our bid), re-run with -lanes 1; flag stays OFF
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →

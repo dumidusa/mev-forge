@@ -113,6 +113,9 @@ CLAUDE.md
 │     W6.6 step 2 ✅ code (results/61, 2026-11-12, backtest 301 blocks, UPPER bound): -m1-svr-leftovers OFF by default;
 │        cap 10/round = 0 SVR wins (the auction tx takes the biggest) · no cap 25 wins $489, 24 in ONE round · 1 lane ≈ $38
 │        → ranking for leftovers + lanes decide; 228 leftovers OBSERVED at p50 15 gwei (we bid 23)
+│     W6.6 step 3 ✅ (results/62, 2026-11-13, backtest -lanes 1): skip-top-30 kills the auction losses (5 → 0) BUT with
+│        1 lane even the baseline wins 0 (was 3): a $115 plan hogs the lane and loses its fee race · ON + wait-batch
+│        1 win $75.74 · batch useless under the $2k size cap → next: lane priority = NET × P(win at our bid)
 │     H8 flash census ✅ (results/58, 2026-11-12, free RPCs: Base 7 d · ETH 22 h · OP 3 h · HyperEVM 2 h; Arbitrum 403):
 │        no new no-capital strategy ≥ $2k. Base flash money = M1 liquidations (crash day) + DEX arb; steady part = arb via
 │        venues we do not decode ($52k/30d all bots, leader 13 %, median $0.01) → ~$2.6k for us INSIDE M3 (H8-C1) ·
