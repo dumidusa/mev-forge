@@ -173,6 +173,11 @@ M4  ─────────────────────────�
   backtest `-lanes N` (results/62). With 1 lane: OFF 0 wins · ON 0 · ON + wait-batch 1 win $75.74. The lane decides:
   a $115 cbETH plan holds it ~230 blocks and loses its fee race. Batching is useless under the $2k size cap.
   Next: lane priority = NET × P(win at our bid), re-run with -lanes 1; flag stays OFF
+  🟡 2026-11-13 step 4 ✅ code (results/63): `-m1-winp` = lane priority × P(win at our tip) from winners' fees per GROSS
+  bucket (trained out of sample on the wave night, 149 fee races). Test window: 1 lane 0 / 0 / 0 / 1 win (OFF / ON /
+  OFF+wb / ON+wb), 2 lanes ON = 1 win $75.74. P changes the holder, not the result: a plan waiting 230 blocks for its
+  round still holds the lane. Next: add time-to-fire to the lane priority (a plan far from its round's next update
+  yields the lane); collect races.csv gross_usd from the live W6 run
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →

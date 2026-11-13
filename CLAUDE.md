@@ -116,6 +116,10 @@ CLAUDE.md
 │     W6.6 step 3 ✅ (results/62, 2026-11-13, backtest -lanes 1): skip-top-30 kills the auction losses (5 → 0) BUT with
 │        1 lane even the baseline wins 0 (was 3): a $115 plan hogs the lane and loses its fee race · ON + wait-batch
 │        1 win $75.74 · batch useless under the $2k size cap → next: lane priority = NET × P(win at our bid)
+│     W6.6 step 4 ✅ (results/63, 2026-11-13): -m1-winp P(win) by GROSS bucket, wave-night trained (out of sample):
+│        P @23 gwei 0.94 ($0–5) · 0.82–0.85 ($5–100) · 0.39 ($100–500) · 0.60 ($500+) · test window unchanged (1 lane 0 wins,
+│        ON+wb 1 win $75.74; 2 lanes ON 1 win). 3 lanes don't save the baseline: 3 $115 plans wait 230 blocks then lose
+│        → next: time-to-fire in the lane priority
 │     H8 flash census ✅ (results/58, 2026-11-12, free RPCs: Base 7 d · ETH 22 h · OP 3 h · HyperEVM 2 h; Arbitrum 403):
 │        no new no-capital strategy ≥ $2k. Base flash money = M1 liquidations (crash day) + DEX arb; steady part = arb via
 │        venues we do not decode ($52k/30d all bots, leader 13 %, median $0.01) → ~$2.6k for us INSIDE M3 (H8-C1) ·
