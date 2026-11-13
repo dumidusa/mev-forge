@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/eth"
+	"github.com/dumidu/mev-sim/internal/modules/liquidation"
+	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
 	"github.com/dumidu/mev-sim/internal/validity"
 )
@@ -119,14 +121,27 @@ type laneView struct {
 	MaxBlock uint64  `json:"max_block"`
 	Reparks  int     `json:"reparks"`
 	Hash     string  `json:"hash"`
+	Pair     string  `json:"pair"`    // collateral/loan symbols
+	Coll     string  `json:"coll"`    // collateral symbol (as in the PRICE lines)
+	GapPct   float64 `json:"gap_pct"` // % the feed still had to move when the plan was priced (ESTIMATED)
+	Below    bool    `json:"below"`   // the trigger is BELOW the price (the price must fall)
+	P20      float64 `json:"p20"`     // chance to reach it within 20 s (X4, ESTIMATED; -1 = unknown)
 	AgeSec   float64 `json:"age_sec"`
 }
 
-func lanesOf(ps []validity.Parked) []laneView {
+func lanesOf(ps []validity.Parked, sym func(morpho.Addr) string) []laneView {
 	out := make([]laneView, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, laneView{Lane: p.Lane + 1, Key: p.Key, NetCents: p.Plan.NetCents, TipGwei: float64(p.Tx.MaxPriorityWei) / 1e9,
-			MaxBlock: p.MaxBlock, Reparks: p.Reparks, Hash: "0x" + hex.EncodeToString(p.Hash[:]), AgeSec: time.Since(p.SentAt).Seconds()})
+		v := laneView{Lane: p.Lane + 1, Key: p.Key, NetCents: p.Plan.NetCents, TipGwei: float64(p.Tx.MaxPriorityWei) / 1e9,
+			MaxBlock: p.MaxBlock, Reparks: p.Reparks, Hash: "0x" + hex.EncodeToString(p.Hash[:]), AgeSec: time.Since(p.SentAt).Seconds(), P20: -1}
+		if mk, gap, below, p20, ok := liquidation.WaitView(p.Plan); ok {
+			v.GapPct, v.Below, v.P20 = gap*100, below, p20
+			if sym != nil {
+				v.Coll = sym(mk.CollateralToken)
+				v.Pair = v.Coll + "/" + sym(mk.LoanToken)
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -153,6 +168,7 @@ type dash struct {
 	live      bool
 	laneCount int
 	lanes     func() []validity.Parked
+	sym       func(morpho.Addr) string // token symbols (set once the detector exists)
 	stats     func() strategy.Stats
 	rpc       *eth.Client
 	wallets   []wallet
@@ -200,7 +216,7 @@ func (d *dash) state(ctx context.Context) dashState {
 		}
 	}
 	if d.lanes != nil {
-		s.Lanes = lanesOf(d.lanes())
+		s.Lanes = lanesOf(d.lanes(), d.sym)
 	}
 	if d.stats != nil {
 		st := d.stats()

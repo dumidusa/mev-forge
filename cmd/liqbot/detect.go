@@ -631,6 +631,7 @@ func cmdDetect(args []string) int {
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
 		gasCh: make(chan winnerInfo, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
+	dsh.sym = func(a morpho.Addr) string { return d.sym(a) }
 	for _, a := range svrFeeds { // already known: no new RULE alert for them
 		d.svrAlerted[strings.ToLower(a.String())] = true
 	}

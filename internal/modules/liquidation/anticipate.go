@@ -105,6 +105,22 @@ func (w *Watch) preds(h *liq.MorphoHit) []validity.Predicate {
 	return pl.Watch()
 }
 
+// WaitView (dashboard, read-only): for a waiting plan, its market, how far the feed still had to move to the trigger
+// when it was priced (ChainGap, a share; ESTIMATED float pre-pass), the direction, and the chance the feed gets there
+// within 20 s (X4 first passage, ESTIMATED; -1 = no volatility yet). ok=false: not a waiting M1 plan.
+func WaitView(p strategy.Plan) (market morpho.MarketParams, gap float64, below bool, p20 float64, ok bool) {
+	pl, isPlan := p.Payload.(*plan)
+	if !isPlan || pl.c == nil || pl.c.watch == nil || len(pl.c.hits) == 0 {
+		return morpho.MarketParams{}, 0, false, 0, false
+	}
+	w := pl.c.watch
+	p20 = -1
+	if w.Sigma > 0 {
+		p20 = FirstPassageProb(w.ChainGap, w.Sigma, 20)
+	}
+	return pl.c.hits[0].Market.Params, w.ChainGap, w.Trigger.Below, p20, true
+}
+
 // PlanInfo is what the shadow race report (W6.1) needs from an M1 plan: which positions it covers, its
 // tip and whether it is a waiting (validity) plan. ok=false: not an M1 plan.
 func PlanInfo(p strategy.Plan) (keys []morpho.PosKey, tipWei uint64, waiting bool, ok bool) {

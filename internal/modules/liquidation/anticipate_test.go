@@ -426,3 +426,22 @@ func TestAtTrigger(t *testing.T) {
 		t.Fatal("the quote itself must not change")
 	}
 }
+
+func TestWaitViewOnlyForWaitingPlans(t *testing.T) {
+	if _, _, _, _, ok := WaitView(strategy.Plan{}); ok {
+		t.Fatal("an empty plan is not a waiting plan")
+	}
+	h := hit(t)
+	pl := &plan{c: &cand{hits: []liq.MorphoHit{h}, watch: &Watch{ChainGap: 0.0018, Sigma: 0.0004, Trigger: validity.Trigger{Below: true}}}}
+	mk, gap, below, p20, ok := WaitView(strategy.Plan{Payload: pl})
+	if !ok || mk.LoanToken != usdc || gap != 0.0018 || !below {
+		t.Fatalf("view %v %v %v %v", mk.LoanToken, gap, below, ok)
+	}
+	if want := FirstPassageProb(0.0018, 0.0004, 20); p20 != want || p20 <= 0 || p20 >= 1 {
+		t.Fatalf("p20 %v want %v", p20, want)
+	}
+	pl.c.watch.Sigma = 0
+	if _, _, _, p20, _ := WaitView(strategy.Plan{Payload: pl}); p20 != -1 {
+		t.Fatal("no volatility yet = -1")
+	}
+}
