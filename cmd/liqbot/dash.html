@@ -5,47 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>liqbot</title>
 <style>
-:root{--bg:#0d0e10;--fg:#e7e7e6;--mut:#7d8188;--faint:#45484e;--line:#1b1d21;--pos:#7fd1a8;--neg:#e5848a;--warn:#d9b56b}
+:root{--bg:#0d0e10;--fg:#e7e7e6;--mut:#7d8188;--faint:#3d4046;--line:#1d1f24;--wire:#2a2d33;--pos:#7fd1a8;--neg:#e5848a;--warn:#d9b56b;--blue:#8fb3e6}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg)}
 body{font:14px/1.5 ui-sans-serif,-apple-system,"Inter","Segoe UI",system-ui,sans-serif;font-feature-settings:"tnum";-webkit-font-smoothing:antialiased}
-.wrap{max-width:1180px;margin:0 auto;padding:40px 28px 60px}
+.wrap{max-width:1240px;margin:0 auto;padding:34px 28px 60px}
 .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 .mut{color:var(--mut)}.faint{color:var(--faint)}.pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
 .brand{font-weight:600;letter-spacing:.02em}
 .status{color:var(--mut);font-size:13px}
 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--faint);margin-right:8px;vertical-align:middle}
-.dot.on{background:var(--pos)}
-.nums{display:grid;grid-template-columns:repeat(4,1fr);margin:44px 0 8px;border-top:1px solid var(--line)}
-.num{padding:22px 0 0}
-.num .v{font-size:34px;font-weight:300;letter-spacing:-.01em}
-.num .l{color:var(--mut);font-size:12px;margin-top:2px}
-.grid{display:grid;grid-template-columns:2fr 1fr;gap:56px;margin-top:48px}
-@media(max-width:860px){.grid{grid-template-columns:1fr;gap:36px}.nums{grid-template-columns:repeat(2,1fr)}}
-h2{font-size:12px;font-weight:500;color:var(--mut);margin:0 0 14px;letter-spacing:.04em}
-section+section{margin-top:44px}
-.flow{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
-.flow b{color:var(--fg);font-weight:400;font-size:20px;margin-right:6px}
-.flow i{color:var(--faint);font-style:normal}
-.row{display:grid;grid-template-columns:64px 1fr auto auto auto;gap:18px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:13px}
-.row:last-child{border-bottom:1px solid var(--line)}
-.track{height:1px;background:var(--line);position:relative;margin-top:6px}
-.track i{position:absolute;left:0;top:0;height:1px;background:var(--fg);transition:width 1s linear}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td{padding:8px 0;border-top:1px solid var(--line)}
-tr:last-child td{border-bottom:1px solid var(--line)}
-td:last-child{text-align:right}
-#feed{max-height:520px;overflow:auto;font-size:12.5px}
-.ev{display:grid;grid-template-columns:70px 64px 1fr;gap:14px;padding:6px 0;border-top:1px solid var(--line);animation:fade .25s}
-@keyframes fade{from{opacity:0}}
-.ev .k{color:var(--mut)}
-.ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9cacc}
-.ev.liq .k{color:var(--warn)}.ev.win .k,.ev.win .m{color:var(--pos)}.ev.alert .k{color:var(--neg)}
-.tabs{display:flex;gap:16px;font-size:12px;margin-bottom:10px}
-.tabs a{color:var(--faint);cursor:pointer;text-decoration:none}.tabs a.on{color:var(--fg)}
-.kv{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.dot.on{background:var(--pos);animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.35}}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);margin:34px 0 0;border-top:1px solid var(--line)}
+.num{padding:18px 0 0}.num .v{font-size:30px;font-weight:300}.num .l{color:var(--mut);font-size:12px}
+.stage{margin:34px 0 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:relative}
+svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:22px;font-size:12px;color:var(--mut);padding:10px 0 12px}
+.legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:middle}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:56px;margin-top:36px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}.nums{grid-template-columns:repeat(2,1fr)}}
+h2{font-size:12px;font-weight:500;color:var(--mut);margin:0 0 12px;letter-spacing:.04em}
+section+section{margin-top:36px}
+#feed{max-height:330px;overflow:auto;font-size:12.5px}
+.ev{display:grid;grid-template-columns:66px 56px 1fr;gap:14px;padding:6px 0;border-top:1px solid var(--line);animation:fade .3s}
+@keyframes fade{from{opacity:0;transform:translateY(-3px)}}
+.ev .k{color:var(--mut)}.ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9cacc}
+.ev.liq .k{color:var(--warn)}.ev.win .k,.ev.win .m{color:var(--pos)}.ev.alert .k{color:var(--neg)}.ev.park .k{color:var(--blue)}
+.kv{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .kv:last-child{border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:16px;font-size:12px;margin-bottom:8px}
+.tabs a{color:var(--faint);cursor:pointer}.tabs a.on{color:var(--fg)}
 </style>
 </head>
 <body>
@@ -54,7 +45,6 @@ td:last-child{text-align:right}
     <div class="brand">liqbot</div>
     <div class="status"><span id="dot" class="dot"></span><span id="st">connecting</span></div>
   </header>
-
   <div class="nums">
     <div class="num"><div class="v" id="n-net">—</div><div class="l">NET today</div></div>
     <div class="num"><div class="v" id="n-all">—</div><div class="l">NET since start</div></div>
@@ -62,114 +52,126 @@ td:last-child{text-align:right}
     <div class="num"><div class="v" id="n-park">—</div><div class="l">parked now</div></div>
   </div>
 
+  <div class="stage">
+    <svg id="sv" viewBox="0 64 1180 206" preserveAspectRatio="xMidYMid meet" class="mono"></svg>
+    <div class="legend"><span><i style="background:var(--fg)"></i>price update</span><span><i style="background:var(--mut)"></i>plan priced</span>
+      <span><i style="background:var(--blue)"></i>parked · waiting in the sequencer</span><span><i style="background:var(--warn)"></i>liquidation by a rival</span>
+      <span><i style="background:var(--pos)"></i>ours · landed</span><span><i style="background:var(--neg)"></i>alert</span></div>
+  </div>
+
   <div class="grid">
+    <section>
+      <h2>Activity</h2>
+      <div class="tabs" id="tabs"></div>
+      <div id="feed" class="mono"></div>
+    </section>
     <div>
-      <section>
-        <h2>Flow</h2>
-        <div class="flow mono" id="flow"></div>
-      </section>
-      <section>
-        <h2>Lanes</h2>
-        <div id="lanes" class="mono"></div>
-      </section>
-      <section>
-        <h2>Activity</h2>
-        <div class="tabs" id="tabs"></div>
-        <div id="feed" class="mono"></div>
-      </section>
-    </div>
-    <div>
-      <section>
-        <h2>Wallets</h2>
-        <table class="mono" id="wallets"></table>
-      </section>
-      <section>
-        <h2>Races</h2>
-        <div id="races" class="mono"></div>
-      </section>
-      <section>
-        <h2>Liquidations on chain</h2>
-        <div id="liqs" class="mono"></div>
-      </section>
-      <section>
-        <h2>Bot</h2>
-        <div id="m1" class="mono"></div>
-      </section>
+      <section><h2>Wallets</h2><div id="wallets" class="mono"></div></section>
+      <section><h2>Races</h2><div id="races" class="mono"></div></section>
+      <section><h2>Bot</h2><div id="m1" class="mono"></div></section>
     </div>
   </div>
 </div>
 <script>
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const usd=c=>(c<0?"−$":"$")+(Math.abs(c)/100).toFixed(2);
-const sign=c=>c>0?"pos":c<0?"neg":"";
-const flow={price:0,priced:0,parked:0,rolled:0,liq:0,won:0};
-const views={all:()=>true,liq:k=>k==="liq"||k==="win",parks:k=>k==="park",alerts:k=>k==="alert"};
-let view="all";
-$("tabs").innerHTML=Object.keys(views).map(v=>`<a data-v="${v}" class="${v===view?"on":""}">${v}</a>`).join("");
-$("tabs").onclick=e=>{if(!e.target.dataset.v)return;view=e.target.dataset.v;
-  document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===view));
-  document.querySelectorAll(".ev").forEach(n=>n.style.display=views[view](n.dataset.k)?"":"none")};
+const usd=c=>(c<0?"−$":"$")+(Math.abs(c)/100).toFixed(2), sign=c=>c>0?"pos":c<0?"neg":"";
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const C={fg:css("--fg"),mut:css("--mut"),faint:css("--faint"),wire:css("--wire"),pos:css("--pos"),neg:css("--neg"),warn:css("--warn"),blue:css("--blue")};
+const sv=$("sv"); const el=(t,a,p=sv)=>{const n=document.createElementNS(NS,t);for(const k in a)n.setAttribute(k,a[k]);p.appendChild(n);return n};
 
-function kindOf(l){
-  if(l.startsWith("PRICE"))return"price";
-  if(l.startsWith("DECIDE"))return"decide";
-  if(l.startsWith("validity:")&&l.includes(" parked ("))return"park";
-  if(l.startsWith("LIQ"))return"liq";
-  if(l.includes("ALERT"))return"alert";
-  if(/\b(landed|WON)\b/.test(l)&&!l.includes("watchdog"))return"win";
-  if(l.startsWith("status")||l.startsWith("SLOW"))return"";
-  return"note";
-}
-function add(e){
-  const l=e.line,k=kindOf(l);
-  if(!k)return;
-  if(k==="price")flow.price++; else if(k==="decide")flow.priced++; else if(k==="park"){flow.parked++;if(/rolled|repark/.test(l))flow.rolled++}
-  else if(k==="liq")flow.liq++; else if(k==="win")flow.won++;
-  if(k==="decide")return; // too many to list; counted in Flow
+// ---- the diagram: nodes and wires
+const N={chain:[70,150],oracle:[220,150],detect:[380,150],plan:[540,150],lane1:[700,110],lane2:[700,190],seq:[860,150],morpho:[1010,150],owner:[1130,150]};
+const labels={chain:"base chain",oracle:"chainlink",detect:"detector",plan:"planner",lane1:"lane 1",lane2:"lane 2",seq:"sequencer",morpho:"morpho",owner:"owner"};
+const sub={chain:"",oracle:"prices",detect:"positions",plan:"price · size · bid",lane1:"",lane2:"",seq:"validity txs",morpho:"liquidate",owner:"profit"};
+const wires=[["chain","oracle"],["oracle","detect"],["detect","plan"],["plan","lane1"],["plan","lane2"],["lane1","seq"],["lane2","seq"],["seq","morpho"],["morpho","owner"]];
+const wireLayer=el("g",{}),dotLayer=el("g",{}),nodeLayer=el("g",{});
+for(const [a,b] of wires){const [x1,y1]=N[a],[x2,y2]=N[b];el("path",{d:`M${x1},${y1} C${(x1+x2)/2},${y1} ${(x1+x2)/2},${y2} ${x2},${y2}`,stroke:C.wire,"stroke-width":1,fill:"none"},wireLayer)}
+const nodeEls={};
+for(const k in N){const [x,y]=N[k];const g=el("g",{},nodeLayer);
+  const r=k.startsWith("lane")?7:9;
+  const c=el("circle",{cx:x,cy:y,r,fill:C.bg||"#0d0e10",stroke:C.faint,"stroke-width":1.2},g);
+  el("text",{x,y:y-20,"text-anchor":"middle",fill:C.mut,"font-size":11},g).textContent=labels[k];
+  const s=el("text",{x,y:k==="lane1"?y-34:y+28,"text-anchor":"middle",fill:C.faint,"font-size":10},g);s.textContent=sub[k];
+  nodeEls[k]={c,s,g};}
+// block ticker on the left: one tick per 200 ms block
+const tick=el("g",{});const blockTxt=el("text",{x:70,y:236,"text-anchor":"middle",fill:C.faint,"font-size":10});
+const ticks=[];for(let i=0;i<14;i++)ticks.push(el("line",{x1:0,y1:250,x2:0,y2:256,stroke:C.faint,"stroke-width":1},tick));
+
+// ---- particles that travel along the wires
+const parts=[];
+function pt(a,b,t){const [x1,y1]=N[a],[x2,y2]=N[b],mx=(x1+x2)/2,u=1-t;
+  return [u*u*u*x1+3*u*u*t*mx+3*u*t*t*mx+t*t*t*x2, u*u*u*y1+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y2]}
+function send(route,color,opt={}){const c=el("circle",{r:opt.r||3,fill:color,opacity:.95},dotLayer);
+  parts.push({route,i:0,t:0,c,speed:opt.speed||1.6,color,hold:opt.hold||0,glow:opt.glow});
+  if(opt.glow){c.setAttribute("filter","url(#glow)")}}
+const defs=el("defs",{});const f=el("filter",{id:"glow",x:"-50%",y:"-50%",width:"200%",height:"200%"},defs);
+el("feGaussianBlur",{stdDeviation:2.2,result:"b"},f);const m=el("feMerge",{},f);el("feMergeNode",{in:"b"},m);el("feMergeNode",{in:"SourceGraphic"},m);
+function pulse(k,color){const n=nodeEls[k];if(!n)return;n.c.setAttribute("stroke",color);n.c.style.transition="none";
+  requestAnimationFrame(()=>{n.c.style.transition="stroke 1.4s";n.c.setAttribute("stroke",C.faint)})}
+
+let last=performance.now(),blockPhase=0,headBlock=0;
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+  // blocks: 5 per second scroll past the chain node
+  blockPhase=(blockPhase+dt*5)%1;
+  ticks.forEach((l,i)=>{const x=20+((i+blockPhase)*7.5);l.setAttribute("x1",x);l.setAttribute("x2",x);l.setAttribute("opacity",(i/14).toFixed(2))});
+  for(let j=parts.length-1;j>=0;j--){const p=parts[j];
+    if(p.hold>0&&p.i===p.route.length-1){p.hold-=dt;p.c.setAttribute("opacity",(0.45+0.4*Math.sin(now/300)).toFixed(2));if(p.hold<=0){p.c.remove();parts.splice(j,1)}continue}
+    p.t+=dt*p.speed;
+    while(p.t>=1&&p.i<p.route.length-1){p.t-=1;p.i++;pulse(p.route[p.i],p.color)}
+    if(p.i>=p.route.length-1){if(p.hold>0){const [x,y]=N[p.route[p.i]];p.c.setAttribute("cx",x+ (p.off||0));p.c.setAttribute("cy",y);continue}p.c.remove();parts.splice(j,1);continue}
+    const [x,y]=pt(p.route[p.i],p.route[p.i+1],Math.min(1,p.t));p.c.setAttribute("cx",x);p.c.setAttribute("cy",y)}
+  requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+// ---- events -> particles + log
+const views={all:()=>true,liq:k=>k==="liq"||k==="win",parks:k=>k==="park",alerts:k=>k==="alert"};let view="all";
+$("tabs").innerHTML=Object.keys(views).map(v=>`<a data-v="${v}" class="${v===view?"on":""}">${v}</a>`).join("");
+$("tabs").onclick=e=>{if(!e.target.dataset.v)return;view=e.target.dataset.v;document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===view));
+  document.querySelectorAll(".ev").forEach(n=>n.style.display=views[view](n.dataset.k)?"":"none")};
+function kindOf(l){if(l.startsWith("PRICE"))return"price";if(l.startsWith("DECIDE"))return"decide";
+  if(l.startsWith("validity:")&&l.includes(" parked ("))return"park";if(l.startsWith("LIQ"))return"liq";
+  if(l.includes("ALERT"))return"alert";if(/\b(landed|WON)\b/.test(l)&&!l.includes("watchdog"))return"win";
+  if(l.startsWith("status")||l.startsWith("SLOW"))return"";return"note"}
+let laneFlip=0;
+function animate(k,l,live){if(!live)return;
+  if(k==="price")send(["chain","oracle","detect"],C.fg,{speed:2.2});
+  else if(k==="decide"){if(Math.random()<.5)send(["detect","plan"],C.mut,{speed:2,r:2.2})}
+  else if(k==="park"){const ln=(laneFlip++%2)?"lane2":"lane1";send(["plan",ln],C.blue,{speed:1.4,hold:3.5,glow:true})}
+  else if(k==="liq")send(["seq","morpho"],C.warn,{speed:1.2,r:3.4});
+  else if(k==="win")send(["plan","lane1","seq","morpho","owner"],C.pos,{speed:1.1,r:4,glow:true});
+  else if(k==="alert")pulse("detect",C.neg)}
+function add(e,live){const l=e.line,k=kindOf(l);if(!k)return;animate(k,l,live);if(k==="decide")return;
   const msg=l.replace(/^(liqbot\s+)?ALERT\s+/,"").replace(/^(PRICE|LIQ|validity:)\s+/,"").replace(/\s{2,}/g," ");
-  const d=document.createElement("div");d.className="ev "+k;d.dataset.k=k;
-  if(!views[view](k))d.style.display="none";
+  const d=document.createElement("div");d.className="ev "+k;d.dataset.k=k;if(!views[view](k))d.style.display="none";
   d.innerHTML=`<span class="faint">${new Date(e.t).toLocaleTimeString("en-GB",{hour12:false})}</span><span class="k">${k}</span><span class="m" title="${esc(l)}">${esc(msg)}</span>`;
-  const f=$("feed");f.prepend(d);while(f.children.length>400)f.lastChild.remove();
-  drawFlow();
-}
-function drawFlow(){
-  const a=[["price moves",flow.price],["priced",flow.priced],["parked",flow.parked],["liquidations",flow.liq],["won",flow.won]];
-  $("flow").innerHTML=a.map(([n,v],i)=>`<span><b class="${n==="won"&&v>0?"pos":""}">${v}</b>${n}</span>${i<a.length-1?"<i>→</i>":""}`).join("");
-}
-function kvs(id,obj,order){
-  const ent=Object.entries(obj||{}).sort((a,b)=>b[1]-a[1]);
-  $(id).innerHTML=ent.length?ent.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span>${v.toLocaleString()}</span></div>`).join(""):'<div class="kv"><span class="faint">none yet</span><span></span></div>';
-}
-async function poll(){
-  try{
-    const s=await (await fetch("state")).json();
-    const age=s.head_age_sec, ok=age>0&&age<30;
-    $("dot").classList.toggle("on",ok);
-    $("st").innerHTML=`${s.live?"live":"dry-run"} · block ${s.block?Math.round(s.block).toLocaleString():"—"} · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+" s":"—"}</span>`;
-    if(s.m1){const m=s.m1;
-      $("n-net").innerHTML=`<span class="${sign(m.NetDayCents)}">${usd(m.NetDayCents)}</span>`;
-      $("n-all").innerHTML=`<span class="${sign(m.NetAllCents)}">${usd(m.NetAllCents)}</span>`;
-      $("n-land").innerHTML=`<span class="${m.Landed>0?"pos":""}">${m.Landed}</span> <span class="faint">·</span> ${m.Lost}`;
-      $("m1").innerHTML=[["sent",m.Sent],["landed",m.Landed],["reverted",m.Reverted],["lost",m.Lost],["gas today",usd(m.GasDayCents)],
-        ["kill switch",m.Killed?`<span class="neg">${esc(m.KillReason||"on")}</span>`:"off"]].map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span>${v}</span></div>`).join("")}
-    const lanes=s.lanes||[],n=Math.max(s.lane_count||0,lanes.length);
-    $("n-park").textContent=lanes.length+(n?" / "+n:"");
-    let h="";for(let i=1;i<=n;i++){const p=lanes.find(x=>x.lane===i);
-      if(p){const left=Math.max(0,Math.min(100,100*(1-p.age_sec/20)));
-        const parts=p.key.split(":"),who=(parts[2]||p.key).slice(0,10);
-        h+=`<div class="row"><span class="mut">lane ${i}</span><span>${esc(who)}… <span class="faint">${esc((parts[3]||""))}</span><div class="track"><i style="width:${left}%"></i></div></span><span>${usd(p.net_cents)}</span><span class="mut">${p.tip_gwei.toFixed(1)} gwei</span><span class="faint">×${p.reparks}</span></div>`}
-      else h+=`<div class="row"><span class="mut">lane ${i}</span><span class="faint">free</span><span></span><span></span><span></span></div>`}
-    $("lanes").innerHTML=n?h:'<div class="row"><span class="faint">—</span><span class="faint">no validity lanes</span><span></span><span></span><span></span></div>';
-    $("wallets").innerHTML=(s.wallets||[]).map(w=>`<tr><td class="mut">${esc(w.label.toLowerCase())}</td><td>${w.eth>=0?w.eth.toFixed(5)+" ETH":'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</td></tr>`).join("")||'<tr><td class="faint">—</td><td></td></tr>';
-    kvs("races",s.races);kvs("liqs",s.liqs);
-  }catch(e){$("dot").classList.remove("on");$("st").textContent="no connection"}
-}
-drawFlow();
-const es=new EventSource("events");es.onmessage=m=>add(JSON.parse(m.data));
-es.onerror=()=>{$("dot").classList.remove("on")};
-poll();setInterval(poll,5000);
+  const fd=$("feed");fd.prepend(d);while(fd.children.length>300)fd.lastChild.remove()}
+
+// ---- state: numbers, lanes held in the diagram, side panels
+const laneMark={};
+function kv(obj){const ent=Object.entries(obj||{}).sort((a,b)=>b[1]-a[1]);
+  return ent.length?ent.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span>${typeof v==="number"?v.toLocaleString():v}</span></div>`).join(""):'<div class="kv"><span class="faint">none yet</span><span></span></div>'}
+async function poll(){try{const s=await (await fetch("state")).json();
+  const age=s.head_age_sec,ok=age>0&&age<30;$("dot").classList.toggle("on",ok);headBlock=s.block||0;
+  $("st").innerHTML=`${s.live?"live":"dry-run"} · block ${headBlock?Math.round(headBlock).toLocaleString():"—"} · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+" s":"—"}</span>`;
+  blockTxt.textContent=headBlock?"#"+Math.round(headBlock).toLocaleString():"";
+  if(s.m1){const m=s.m1;$("n-net").innerHTML=`<span class="${sign(m.NetDayCents)}">${usd(m.NetDayCents)}</span>`;
+    $("n-all").innerHTML=`<span class="${sign(m.NetAllCents)}">${usd(m.NetAllCents)}</span>`;
+    $("n-land").innerHTML=`<span class="${m.Landed>0?"pos":""}">${m.Landed}</span> <span class="faint">·</span> ${m.Lost}`;
+    $("m1").innerHTML=kv({sent:m.Sent,landed:m.Landed,reverted:m.Reverted,lost:m.Lost,"gas today":usd(m.GasDayCents),"kill switch":m.Killed?"ON":"off"})}
+  const lanes=s.lanes||[],n=Math.max(s.lane_count||0,lanes.length);$("n-park").textContent=lanes.length+(n?" / "+n:"");
+  for(const ln of ["lane1","lane2"]){const i=+ln.slice(-1),p=lanes.find(x=>x.lane===i),node=nodeEls[ln];
+    node.g.style.display=i<=n?"":"none";
+    if(p){const who=(p.key.split(":")[2]||"").slice(0,8);node.s.textContent=`${who}… ${usd(p.net_cents)} · ${p.tip_gwei.toFixed(0)} gwei`;node.s.setAttribute("fill",C.blue);
+      node.c.setAttribute("fill",C.blue);node.c.setAttribute("fill-opacity",(.25+.2*Math.sin(Date.now()/500)).toFixed(2))}
+    else{node.s.textContent=i<=n?"free":"";node.s.setAttribute("fill",C.faint);node.c.setAttribute("fill-opacity","0")}}
+  $("wallets").innerHTML=(s.wallets||[]).map(w=>`<div class="kv"><span class="mut">${esc(w.label.toLowerCase())}</span><span>${w.eth>=0?w.eth.toFixed(5)+" ETH":'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</span></div>`).join("")||'<div class="kv"><span class="faint">—</span><span></span></div>';
+  $("races").innerHTML=kv(s.races);
+}catch(e){$("dot").classList.remove("on");$("st").textContent="no connection"}}
+
+let live=false;const es=new EventSource("events");
+es.onmessage=m=>add(JSON.parse(m.data),live);es.onopen=()=>setTimeout(()=>live=true,1200);
+poll();setInterval(poll,3000);
 </script>
 </body>
 </html>
