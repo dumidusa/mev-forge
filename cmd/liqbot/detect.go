@@ -103,6 +103,7 @@ func cmdDetect(args []string) int {
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
+	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
 	svrSkip := fs.Int("m1-svr-skip-top", svrAuctionTakes, "W6.6: per market and round, skip this many biggest-GROSS positions (the auction tx takes them; results/61: <= 30, OBSERVED)")
 	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
 	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
@@ -470,7 +471,7 @@ func cmdDetect(args []string) int {
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
-		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
+		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei", "gross_usd"},
 		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
 		"waits":        {"block", "key", "gap", "sigma", "cex_move", "eff_gap"},
 	})
@@ -562,7 +563,12 @@ func cmdDetect(args []string) int {
 			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
 			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK,
+		winP, winNote, err := winPFrom(*winPaths)
+		if err != nil {
+			return fail("-m1-winp", err)
+		}
+		fmt.Println("winp      " + winNote)
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
@@ -2403,12 +2409,15 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	if cls == ClsMissed && m != nil && d.dustMiss(m.Params.LoanToken, x.repaid) {
 		cls = ClsMissedDust
 	}
-	d.race(x.key, b, x.tx, cls)
-	d.classes[cls]++
-	repUSD := -1.0
+	repUSD, gross := -1.0, -1.0
 	if m != nil {
 		repUSD = d.amountUSD(m.Params.LoanToken, x.repaid)
+		if lif, err := morpho.LIF(&m.Params.LLTV); err == nil && repUSD >= 0 { // GROSS = repaid x (LIF - 1), ESTIMATED USD
+			gross = repUSD * (liq.Float(lif)/1e18 - 1)
+		}
 	}
+	d.race(x.key, b, x.tx, cls, gross)
+	d.classes[cls]++
 	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s ($%.0f repaid)", pair, short(x.key.User), b.Number, x.tx, repUSD), repUSD)
 	var loan, coll tokenMeta
 	if m != nil {
@@ -2523,7 +2532,7 @@ func (d *detector) dustMiss(debtToken [20]byte, amount uint256.Int) bool {
 //	late      M1's first would-send decision was in the same block or after
 //	dropped   M1 saw it but never would have sent (size cap, no route, no margin ... see our_last_action)
 //	no-plan   M1 never saw this position (dust, unverified market, not detected)
-func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
+func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUSD float64) {
 	if d.mod == nil || cls == ClsEarly {
 		return
 	}
@@ -2550,7 +2559,15 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
 	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
-		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip))
+		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip), grossCell(grossUSD))
+}
+
+// grossCell: races.csv gross_usd ("" = unknown: no market or no USD price).
+func grossCell(g float64) string {
+	if !(g >= 0) {
+		return ""
+	}
+	return strconv.FormatFloat(g, 'f', 4, 64)
 }
 
 // raceBid is one in-time race: the tip per gas our dry-run plan would have paid.

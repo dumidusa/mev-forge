@@ -571,3 +571,46 @@ func TestSVRLeftoversBatch(t *testing.T) {
 		t.Fatalf("normal plans: %d ops", len(ops))
 	}
 }
+
+// W6.6 step 4: lane priority = the old priority (NET x closeness) x P(win at our tip) when the model answers,
+// else unchanged. Hand: gap 0.5 % -> closeness half -> LanePriority(NET) = NET/2; x 0.25.
+func TestLanePriorityTimesWinP(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, _ := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr, Gap: 0.005, ChainGap: 0.005}
+	build := func(winP func(float64, uint64) (float64, bool)) (strategy.Plan, int64) {
+		m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1, BidWaiting: bid.Rule{ShareBps: 4000, CapWei: 23e9}, WinP: winP},
+			env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+		ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+		p, err := m.Simulate(context.Background(), ops[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := m.Build(context.Background(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, tx.Cond.(*validity.Cond).Priority
+	}
+	p, old := build(nil)
+	if want := LanePriority(p.NetCents, 0.005); old != want || old <= 0 {
+		t.Fatalf("no model: %d, want the old %d", old, want)
+	}
+	var gotGross float64
+	var gotTip uint64
+	_, quarter := build(func(g float64, tip uint64) (float64, bool) { gotGross, gotTip = g, tip; return 0.25, true })
+	if quarter != old/4 {
+		t.Fatalf("x 0.25: %d, want %d", quarter, old/4)
+	}
+	_, tip, _, _ := PlanInfo(p)
+	if gotTip != tip || gotGross != float64(p.Opp.EstNetCents)/100 || gotGross <= 0 {
+		t.Fatalf("asked with GROSS %v tip %d, want GROSS %v (the opportunity's) tip %d", gotGross, gotTip, float64(p.Opp.EstNetCents)/100, tip)
+	}
+	if _, same := build(func(float64, uint64) (float64, bool) { return 0.25, false }); same != old {
+		t.Fatal("no answer for this size: the old priority")
+	}
+	if _, zero := build(func(float64, uint64) (float64, bool) { return 0, true }); zero != 0 {
+		t.Fatal("a race we always lose: priority 0 (it may still park on a free lane)")
+	}
+}

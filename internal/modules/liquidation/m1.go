@@ -148,6 +148,10 @@ type Config struct {
 	// measured live (a lost validity tx costs $0). Floor / cap of the waiting rule stay.
 	BidLevels []uint64
 
+	// WinP (W6.6 step 4, nil = off): P(win the fee race at tipWei) for a plan of this GROSS (USD), from the OBSERVED
+	// winners (bid.WinModel). A waiting plan's lane priority is multiplied by it; ok=false keeps the old priority.
+	WinP func(grossUSD float64, tipWei uint64) (p float64, ok bool)
+
 	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
 	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
 	// nil = no check (no contract deployed: dry-run).
@@ -740,8 +744,13 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	}
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
-		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
-			Priority: m.lanePriority(p.NetCents, w)}
+		prio := m.lanePriority(p.NetCents, w)
+		if m.cfg.WinP != nil {
+			if pw, ok := m.cfg.WinP(float64(p.Opp.EstNetCents)/100, pl.tipWei); ok && pw >= 0 && pw <= 1 {
+				prio = int64(float64(prio) * pw)
+			}
+		}
+		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]), Priority: prio}
 	}
 	return tx, nil
 }

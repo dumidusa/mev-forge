@@ -302,6 +302,7 @@ func cmdBacktest(args []string) int {
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6: also plan SVR leftover txs (park on slot13[80..111] == the new primary round, proven aggregators only)")
 	lanes := fs.Int("lanes", 0, "W6.6: model this many validity lanes (W6 = 1): a waiting win counts only for a plan holding a lane at its fire block (0 = not modelled)")
 	blockMs := fs.Uint64("block-ms", 200, "block time for -lanes (plan life = deadline - plan time; Base 200 ms, OBSERVED 2026-11-07)")
+	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
 	svrSkip := fs.Int("m1-svr-skip-top", svrAuctionTakes, "W6.6: per market and round, skip this many biggest-GROSS positions (the auction tx takes them; results/61: <= 30, OBSERVED)")
 	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
 	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
@@ -570,7 +571,7 @@ func cmdBacktest(args []string) int {
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
-		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
+		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei", "gross_usd"},
 		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
 		"waits":        {"block", "key", "gap", "sigma", "cex_move", "eff_gap"},
 	})
@@ -619,7 +620,12 @@ func cmdBacktest(args []string) int {
 	}
 	pools := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
 	// LoanOK (audit A1-1) reads TODAY's allowance of the deployed Liquidator: not a fact of the replayed night -> off
-	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps,
+	winP, winNote, err := winPFrom(*winPaths)
+	if err != nil {
+		return fail("-m1-winp", err)
+	}
+	fmt.Println("winp      " + winNote)
+	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP,
 		GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 		WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents},
 		nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: venues, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}}, g, pools)
