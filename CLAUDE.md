@@ -120,6 +120,8 @@ CLAUDE.md
 │        P @23 gwei 0.94 ($0–5) · 0.82–0.85 ($5–100) · 0.39 ($100–500) · 0.60 ($500+) · test window unchanged (1 lane 0 wins,
 │        ON+wb 1 win $75.74; 2 lanes ON 1 win). 3 lanes don't save the baseline: 3 $115 plans wait 230 blocks then lose
 │        → next: time-to-fire in the lane priority
+│     Lane models (results/64, 2026-11-13, 2 windows × 1–2 lanes): no config wins on BOTH → keep the baseline (NET × closeness);
+│        wave night baseline 2 / $72 (1 lane) · 4 / $107 (2 lanes); first-passage = baseline in short replays (no volatility yet)
 │     H8 flash census ✅ (results/58, 2026-11-12, free RPCs: Base 7 d · ETH 22 h · OP 3 h · HyperEVM 2 h; Arbitrum 403):
 │        no new no-capital strategy ≥ $2k. Base flash money = M1 liquidations (crash day) + DEX arb; steady part = arb via
 │        venues we do not decode ($52k/30d all bots, leader 13 %, median $0.01) → ~$2.6k for us INSIDE M3 (H8-C1) ·

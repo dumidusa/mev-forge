@@ -178,6 +178,9 @@ M4  ─────────────────────────�
   OFF+wb / ON+wb), 2 lanes ON = 1 win $75.74. P changes the holder, not the result: a plan waiting 230 blocks for its
   round still holds the lane. Next: add time-to-fire to the lane priority (a plan far from its round's next update
   yields the lane); collect races.csv gross_usd from the live W6 run
+  2026-11-13 lane models on 2 windows (results/64, no new code): baseline / first-passage / fp + winp × SVR on/off ×
+  1–2 lanes. No config wins on BOTH windows → keep the baseline. first-passage = baseline (feeds need 5 live updates
+  for a volatility: a short replay never gets there). Re-test X4 + winp on the live W6 data after ~1 week
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →
