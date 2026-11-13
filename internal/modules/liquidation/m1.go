@@ -691,7 +691,9 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
 		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
-			Priority: m.lanePriority(p.NetCents, w)}
+			Priority: m.lanePriority(p.NetCents, w),
+			// 2026-11-13: lets the sender move this same tx to the next round when round NextRound passes uncrossed
+			Round: &validity.Round{Aggregator: w.Aggregator, Base: w.TxSlotBase, R: w.NextRound}}
 	}
 	return tx, nil
 }

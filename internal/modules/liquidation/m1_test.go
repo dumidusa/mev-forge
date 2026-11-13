@@ -493,3 +493,4 @@ func TestPlanGasBatch(t *testing.T) {
 		t.Fatalf("unknown swap gas -> flat %d, got %d", m.gas.Used(3), g)
 	}
 }
+

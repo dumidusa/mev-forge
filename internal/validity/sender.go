@@ -48,7 +48,90 @@ type Cond struct {
 	// (ESTIMATED). 0 = lowest. Without it the first plan would keep a lane through every re-park.
 	Priority int64
 
+	// Round (2026-11-13, optional): the plan waits for Chainlink round R of this aggregator (its two round-slot
+	// predicates). When round R is written WITHOUT crossing the trigger, the same tx waits for R+1 instead of
+	// dying "awaited round already happened" (258x in the first live night): no re-pricing, no 7-20 s gap.
+	Round *Round
+
 	reparks int // set by Repark / Refill
+}
+
+// Round names the aggregator round a waiting plan's round predicates point at.
+type Round struct {
+	Aggregator string
+	Base       uint64 // s_transmissions mapping slot
+	R          uint32
+}
+
+// maxRolls: rounds one park may skip ahead (a price drifting away is re-priced by M1 on its own schedule).
+const maxRolls = 8
+
+// next returns a copy of c whose round-slot predicates (this aggregator, slot of round R) point at round R+1.
+func (c *Cond) next() *Cond {
+	from, to := TransmissionSlot(c.Round.Base, c.Round.R), TransmissionSlot(c.Round.Base, c.Round.R+1)
+	n := *c
+	n.Preds = make([]Predicate, len(c.Preds))
+	for i, p := range c.Preds {
+		if p.Type == "storage" && strings.EqualFold(p.Params["address"], c.Round.Aggregator) && p.Params["slot"] == hexOf(&from) {
+			q := Predicate{Type: p.Type, Params: make(map[string]string, len(p.Params))}
+			for k, v := range p.Params {
+				q.Params[k] = v
+			}
+			q.Params["slot"] = hexOf(&to)
+			p = q
+		}
+		n.Preds[i] = p
+	}
+	r := *c.Round
+	r.R++
+	n.Round = &r
+	return &n
+}
+
+// rollPassed: while round R is written and did NOT cross the trigger, move the plan to R+1 (at most maxRolls).
+// Not written yet, crossed (it fires at once) or a read error: the plan stays as it is.
+func (s *Sender) rollPassed(ctx context.Context, c *Cond) *Cond {
+	if c == nil || c.Round == nil {
+		return c
+	}
+	for i := 0; i < maxRolls; i++ {
+		slot := TransmissionSlot(c.Round.Base, c.Round.R)
+		var h string
+		if err := s.Chain.Call(ctx, "eth_getStorageAt", []any{c.Round.Aggregator, hexOf(&slot), "latest"}, &h); err != nil {
+			return c
+		}
+		word := new(uint256.Int)
+		if err := word.SetFromHex(trimHex(h)); err != nil {
+			return c
+		}
+		ans := new(uint256.Int).And(word, &AnswerMask)
+		if ans.IsZero() || crosses(c, hexOf(&slot), ans) {
+			return c
+		}
+		c = c.next()
+	}
+	return c
+}
+
+// crosses: does the answer satisfy the plan's trigger predicate on that slot ("<=" / ">=" X)? No such predicate = true
+// (never roll a plan we cannot judge).
+func crosses(c *Cond, slot string, ans *uint256.Int) bool {
+	for _, p := range c.Preds {
+		if p.Type != "storage" || p.Params["slot"] != slot || !strings.EqualFold(p.Params["address"], c.Round.Aggregator) {
+			continue
+		}
+		var x uint256.Int
+		if x.SetFromHex(p.Params["value"]) != nil {
+			continue
+		}
+		switch p.Params["op"] {
+		case "<=":
+			return !ans.Gt(&x)
+		case ">=":
+			return !ans.Lt(&x)
+		}
+	}
+	return true
 }
 
 // Parked is one waiting tx.
@@ -209,6 +292,10 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	exp, err := s.expiry()
 	if err != nil {
 		return err
+	}
+	if c.Round != nil { // a round that passed without crossing: wait for the next one (same tx)
+		c = s.rollPassed(ctx, c)
+		tx.Cond = c
 	}
 
 	s.mu.Lock()
@@ -473,6 +560,9 @@ func (s *Sender) Repark(ctx context.Context, head chain.Header, r Result) (bool,
 	if why := s.allowed(r.Module, r.Tx); why != "" {
 		return false, why
 	}
+	if c, ok := r.Tx.Cond.(*Cond); ok && c != nil && c.Round != nil {
+		r.Tx.Cond = s.rollPassed(ctx, c)
+	}
 	if ok, why := s.stillValid(ctx, head, r.Tx); !ok {
 		return false, why
 	}
@@ -555,6 +645,9 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			drop(c.key)
 			notes = append(notes, fmt.Sprintf("%s not parked: %s", c.key, why))
 			continue
+		}
+		if cc, ok := c.tx.Cond.(*Cond); ok && cc != nil && cc.Round != nil {
+			c.tx.Cond = s.rollPassed(ctx, cc)
 		}
 		if ok, why := s.stillValid(ctx, head, c.tx); !ok {
 			drop(c.key)

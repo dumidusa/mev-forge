@@ -23,17 +23,18 @@ import (
 
 // fake sequencer + chain: nonce per address, records what was parked
 type fake struct {
-	mu     sync.Mutex
-	nonces map[string]uint64
-	reject string
-	sent   []*types.Transaction
-	preds  [][]Predicate
-	fail   bool              // chain reads fail
-	stale  map[string]uint64 // a lagging node: what "latest" still answers for an address (A4-3)
-	tags   []string          // block tags of the nonce reads
-	hang   bool              // the sequencer takes the tx but the answer never arrives (A4-6)
-	store  map[string]string // eth_getStorageAt: slot -> 32-byte hex value
-	bal    map[string]string // eth_getBalance: address -> hex wei (missing = the read fails)
+	mu          sync.Mutex
+	nonces      map[string]uint64
+	reject      string
+	sent        []*types.Transaction
+	preds       [][]Predicate
+	fail        bool              // chain reads fail
+	stale       map[string]uint64 // a lagging node: what "latest" still answers for an address (A4-3)
+	tags        []string          // block tags of the nonce reads
+	hang        bool              // the sequencer takes the tx but the answer never arrives (A4-6)
+	store       map[string]string // eth_getStorageAt: slot -> 32-byte hex value
+	bal         map[string]string // eth_getBalance: address -> hex wei (missing = the read fails)
+	failStorage bool              // only eth_getStorageAt fails
 }
 
 func (f *fake) Call(_ context.Context, method string, params []any, out any) error {
@@ -41,7 +42,7 @@ func (f *fake) Call(_ context.Context, method string, params []any, out any) err
 	defer f.mu.Unlock()
 	switch method {
 	case "eth_getStorageAt":
-		if f.fail {
+		if f.fail || f.failStorage {
 			return errors.New("429")
 		}
 		v, ok := f.store[params[1].(string)]

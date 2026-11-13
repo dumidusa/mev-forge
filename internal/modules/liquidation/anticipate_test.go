@@ -94,6 +94,10 @@ func TestWaitingTx(t *testing.T) {
 	if c.Preds[2].Params["value"] != pw.Hex() || c.Preds[2].Params["address"] != "0xmorpho" {
 		t.Fatalf("pred 3 %+v", c.Preds[2])
 	}
+	// 2026-11-13: the plan names its round (aggregator, slot base 43, round 8) so the sender can roll it to round 9
+	if c.Round == nil || c.Round.R != 8 || c.Round.Base != 43 || !strings.EqualFold(c.Round.Aggregator, c.Preds[1].Params["address"]) {
+		t.Fatalf("round %+v", c.Round)
+	}
 	// a normal hit still builds a normal tx
 	pn, _ := m.Simulate(context.Background(), detectOne(t, New(Config{MinGrossUSD: 1}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})))
 	if txn, _ := New(Config{Liquidator: morpho.Addr{0x77}}, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{}).Build(context.Background(), pn); txn.Cond != nil {
