@@ -1,0 +1,60 @@
+######## off
+modules   M1 DRY (no sender exists): min NET $1.00, max size $2000, validity-only true, slip 50 bps, gas 400000 (+150000 per extra), bid 300 bps (waiting 4000 bps) floor 15.50 cap 23.00 gwei, wait-batch false [config/base_modules_w6.json (its "live": true is ignored here)]
+== summary (backtest 20261112-214106 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 15 (waiting plan 15) · late 0 · dropped 30 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           94 opportunities, 94 simulated, 48 would be sent, 46 dropped map[dry-run:48 simulate:40 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       WIN bid 3 · outbid 12 · dropped 30 · no-plan 362
+WOULD WIN                      3 of 407 races (0.7 %) with 3 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED)
+NET of those plans             $51.60 total · per plan p10 $1.44 / median $23.13 / p90 $27.03 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbETH/USDC = 100 % of the NET · biggest single plan = 52 %  ⚠ concentrated
+fee races (same block)         15: our bid above the winner's in 3 (20 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1431 answers from disk · 0 from the RPC (now recorded) · 0 missing · 7 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on
+svr left  W6.6 ON: 10 proven SVR aggregators (config/base_svr_slot_proven.json, results/60-svr-slot (tools/svr_slot_check.py, blocks 56,023,520..56,623,520, 10 PASS / 0 FAIL, 2026-11-12, OBSERVED)): leftover plans park on slot13[80..111] == the primary round
+modules   M1 DRY (no sender exists): min NET $1.00, max size $2000, validity-only true, slip 50 bps, gas 400000 (+150000 per extra), bid 300 bps (waiting 4000 bps) floor 15.50 cap 23.00 gwei, wait-batch false [config/base_modules_w6.json (its "live": true is ignored here)]
+== summary (backtest 20261112-214108 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 57 (waiting plan 57) · late 0 · dropped 43 · no-plan 307 (races.csv; OBSERVED)
+M1 (the real module)           157 opportunities, 157 simulated, 97 would be sent, 60 dropped map[dry-run:97 simulate:54 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 63 plans handed to M1 (63 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[dust:120 over the per-round cap:177 unverified market:2]
+  of the races                 42 judged on an SVR leftover plan · 0 won by one ($0.00 NET, in the totals below)
+verdicts                       WIN bid 3 · outbid 12 · svr 42 · dropped 43 · no-plan 307
+WOULD WIN                      3 of 407 races (0.7 %) with 3 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED)
+NET of those plans             $51.60 total · per plan p10 $1.44 / median $23.13 / p90 $27.03 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbETH/USDC = 100 % of the NET · biggest single plan = 52 %  ⚠ concentrated
+fee races (same block)         15: our bid above the winner's in 3 (20 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1583 answers from disk · 0 from the RPC (now recorded) · 0 missing · 12 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on300
+svr left  W6.6 ON: 10 proven SVR aggregators (config/base_svr_slot_proven.json, results/60-svr-slot (tools/svr_slot_check.py, blocks 56,023,520..56,623,520, 10 PASS / 0 FAIL, 2026-11-12, OBSERVED)): leftover plans park on slot13[80..111] == the primary round
+modules   M1 DRY (no sender exists): min NET $1.00, max size $2000, validity-only true, slip 50 bps, gas 400000 (+150000 per extra), bid 300 bps (waiting 4000 bps) floor 15.50 cap 23.00 gwei, wait-batch false [config/base_modules_w6.json (its "live": true is ignored here)]
+== summary (backtest 20261112-214110 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 136 (waiting plan 136) · late 0 · dropped 117 · no-plan 154 (races.csv; OBSERVED)
+M1 (the real module)           331 opportunities, 331 simulated, 177 would be sent, 154 dropped map[dry-run:177 net:6 simulate:142 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 240 plans handed to M1 (240 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[dust:120 unverified market:2]
+  of the races                 122 judged on an SVR leftover plan · 25 won by one ($489.21 NET, in the totals below)
+verdicts                       WIN bid 27 · outbid 20 · svr 89 · dropped 117 · no-plan 154
+WOULD WIN                      27 of 407 races (6.6 %) with 27 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED)
+NET of those plans             $517.68 total · per plan p10 $2.49 / median $12.94 / p90 $52.11 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 90 % of the NET · biggest single plan = 15 %  ⚠ concentrated
+fee races (same block)         47: our bid above the winner's in 27 (57 %) · ours p50 21.5540 gwei · winners p50 15.0000 / p90 68.4231 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1758 answers from disk · 0 from the RPC (now recorded) · 0 missing · 13 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+

@@ -293,6 +293,7 @@ func cmdBacktest(args []string) int {
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation")
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6: also plan SVR leftover txs (park on slot13[80..111] == the new primary round, proven aggregators only)")
+	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
 	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
 	modulesCfg := fs.String("modules-config", "", "module limits file (default config/<chain>_modules.json; its \"live\" flag is ignored: a backtest never sends)")
 	bidFloor := fs.Float64("bid-floor-gwei", -1, "override the file's bid floor (gwei); -1 = keep")
@@ -506,7 +507,10 @@ func cmdBacktest(args []string) int {
 		if err != nil {
 			return fail("-m1-svr-leftovers allowlist", err)
 		}
-		svrLeft = newSVRLeftState(allow, *m1WaitMax)
+		if *svrMax <= 0 {
+			*svrMax = *m1WaitMax
+		}
+		svrLeft = newSVRLeftState(allow, *svrMax)
 		logs.addrs = append(logs.addrs, svrLeft.addrs) // their primary rounds + secondary writes
 		fmt.Printf("svr left  W6.6 ON: %d proven SVR aggregators (%s, %s): leftover plans park on slot13[80..111] == the primary round\n",
 			len(allow), *svrProvenPath, src)

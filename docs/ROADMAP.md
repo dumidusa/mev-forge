@@ -165,7 +165,10 @@ M4  ─────────────────────────�
   config/base_svr_slot_proven.json = the 10 PASS). New primary round r → positions healthy now, liquidatable at r's
   answer → parked on slot13 bits 80..111 "=" r<<80 + position word + block bound; same bid rule / caps / lane clamp;
   deadline 60 s; sale capped at the oracle value at r. Re-park keeps it only while the round is not written yet.
-  Backtest: results/61-svr-leftovers. Next: step 3 = 1 week dry run with the flag (detect), then on
+  Backtest (results/61-svr-leftovers, blocks 56,493,000–300, ESTIMATED upper bound): OFF 3 wins $51.60 · ON (cap 10/round)
+  0 SVR wins (all 42 taken by the auction tx: biggest-GROSS-first = what the auction takes) · ON cap 300 (`-m1-svr-max`)
+  25 SVR wins $489 but 24 in ONE round; with our 1 lane ≈ $38. Next: step 3 = leftover-aware ranking (skip what the
+  auction takes) + dry run with the flag (detect) 1 week, then on
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →

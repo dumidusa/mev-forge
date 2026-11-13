@@ -103,6 +103,7 @@ func cmdDetect(args []string) int {
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
+	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
 	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	missMin := fs.Float64("alert-missed-min-usd", 500, "MISSED alerts only for liquidations with at least this repaid (USD); smaller ones could not pay our gas + tip (0 = all)")
@@ -392,7 +393,10 @@ func cmdDetect(args []string) int {
 		if err != nil {
 			return fail("-m1-svr-leftovers allowlist", err)
 		}
-		svrLeft = newSVRLeftState(allow, *m1WaitMax)
+		if *svrMax <= 0 {
+			*svrMax = *m1WaitMax
+		}
+		svrLeft = newSVRLeftState(allow, *svrMax)
 		logs.addrs = append(logs.addrs, svrLeft.addrs) // their primary rounds + secondary writes
 		fmt.Printf("svr left  W6.6 ON: %d proven SVR aggregators (%s, %s)\n", len(allow), *svrProvenPath, src)
 	}
