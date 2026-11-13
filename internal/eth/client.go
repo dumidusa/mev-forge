@@ -94,7 +94,12 @@ type Client struct {
 	// Fallback (W5.5): other endpoints of the same chain. A call that is throttled or fails on one URL
 	// moves to the next one at once (no shared pause); only when all are refused does the normal wait
 	// logic apply. Each call starts at URL again (the primary stays the primary).
-	Fallback   []string
+	Fallback []string
+	// Pool (2026-11-13): more endpoints of the same chain that SHARE the load with URL: each call starts at the
+	// next one (round-robin over URL + Pool), then tries the others and Fallback. N free providers ≈ N x the
+	// requests per second (one free provider at -rps 2 timed out 25 % of M1 decisions in a liquidation burst).
+	Pool       []string
+	rr         atomic.Uint64
 	HTTP       *http.Client
 	MaxRetries int // transport / 5xx errors
 	// MaxThrottleRetries: attempts after a 429 / capacity error. Waits grow
@@ -242,7 +247,7 @@ type response struct {
 //     fallback too; the first good answer wins, the other is cancelled (never a send: see hedgeable)
 func (c *Client) Call(ctx context.Context, method string, params []any, out any) error {
 	body, _ := json.Marshal(request{"2.0", c.id.Add(1), method, params})
-	urls := append([]string{c.URL}, c.Fallback...)
+	urls := c.order()
 	if c.HedgeAfter > 0 && len(urls) > 1 && hedgeable[method] {
 		raw, err := c.hedged(ctx, method, body, urls)
 		if err != nil {
@@ -251,6 +256,19 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 		return json.Unmarshal(raw, out)
 	}
 	return c.callURLs(ctx, method, body, urls, out)
+}
+
+// order: the endpoints for one call. Without a Pool: URL, then Fallback (the primary stays the primary). With a
+// Pool: URL + Pool rotated by one per call (round-robin), then Fallback.
+func (c *Client) order() []string {
+	if len(c.Pool) == 0 {
+		return append([]string{c.URL}, c.Fallback...)
+	}
+	base := append([]string{c.URL}, c.Pool...)
+	k := int(c.rr.Add(1)-1) % len(base)
+	out := make([]string, 0, len(base)+len(c.Fallback))
+	out = append(append(out, base[k:]...), base[:k]...)
+	return append(out, c.Fallback...)
 }
 
 // hedgeable: reads only (sending twice is never hedged; a nonce read is a read).
@@ -679,6 +697,6 @@ func (c *Client) LogsByBlockHash(ctx context.Context, hash string, addresses []s
 // Fallback are set; the caller sets the sibling's own retry fields.
 func (c *Client) Sibling() *Client {
 	s := NewClient(c.URL)
-	s.HTTP, s.Fallback, s.limiter = c.HTTP, c.Fallback, c.limiter
+	s.HTTP, s.Fallback, s.Pool, s.limiter = c.HTTP, c.Fallback, c.Pool, c.limiter
 	return s
 }

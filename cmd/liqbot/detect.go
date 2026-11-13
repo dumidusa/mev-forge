@@ -209,10 +209,21 @@ func cmdDetect(args []string) int {
 	hot := eth.NewClient(httpURL) // per block: headers, logs, polls, Aave exact check
 	hot.MaxRetries, hot.MaxThrottleRetries = 3, 20
 	hot.BaseThrottleWait, hot.MaxThrottleWait = 100*time.Millisecond, time.Second
+	// 2026-11-13: <CHAIN>_RPC_POOL = more providers (comma-separated, from the env, never printed) that SHARE the load
+	// round-robin with the main URL; -rps stays "per provider", so each client gets -rps x (1 + pool size)
+	var pool []string
+	for _, u := range strings.Split(os.Getenv(strings.ToUpper(cfg.Chain)+"_RPC_POOL"), ",") {
+		if u = strings.TrimSpace(u); u != "" && u != httpURL {
+			pool = append(pool, u)
+		}
+	}
+	rpc.Pool, hot.Pool = pool, pool
 	if *rpcRPS > 0 { // a free plan's per-second cap: stay under it instead of storming into 429s (2026-11-07)
-		rpc.SetRPS(*rpcRPS)
-		hot.SetRPS(*rpcRPS)
-		fmt.Printf("rps       each RPC client limited to %.0f requests/s (bulk + hot = %.0f/s)\n", *rpcRPS, 2**rpcRPS)
+		per := *rpcRPS * float64(1+len(pool))
+		rpc.SetRPS(per)
+		hot.SetRPS(per)
+		fmt.Printf("rps       each RPC client limited to %.0f requests/s (bulk + hot = %.0f/s; %d provider(s), %.0f/s each)\n",
+			per, 2*per, 1+len(pool), *rpcRPS)
 	}
 	if rpc2 != "" { // W5.5: never printed (it may hold a key); only its host
 		rpc.Fallback, hot.Fallback = []string{rpc2}, []string{rpc2}
@@ -231,7 +242,11 @@ func cmdDetect(args []string) int {
 	}
 	// every endpoint must serve THIS chain: a wrong URL (e.g. a Base RPC2 in HyperEVM's env) would feed the bot
 	// another chain's state and every check would look fine (2026-11-02 W5.7 setup trap)
-	cwarn, cerr := checkChainIDs(ctx, cfg.ChainID, map[string]string{"rpc (" + cfg.Provider() + ")": httpURL, "rpc2": rpc2, "RANGE_RPC_URL": os.Getenv("RANGE_RPC_URL")})
+	ids := map[string]string{"rpc (" + cfg.Provider() + ")": httpURL, "rpc2": rpc2, "RANGE_RPC_URL": os.Getenv("RANGE_RPC_URL")}
+	for i, u := range pool { // every pool member too: a wrong chain there would poison a share of all reads
+		ids[fmt.Sprintf("pool #%d", i+1)] = u
+	}
+	cwarn, cerr := checkChainIDs(ctx, cfg.ChainID, ids)
 	for _, x := range cwarn {
 		logf("warning: %s", x)
 	}
