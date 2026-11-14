@@ -114,6 +114,10 @@ type Client struct {
 	OnThrottle         func(method string, wait time.Duration)
 	// HedgeAfter (X8): a read with no answer after this is also sent to Fallback[0]; 0 = off
 	HedgeAfter time.Duration
+	// Urgent (2026-11-14): this client's calls take the NEXT free slot of the shared -rps limiter, before the
+	// waiting calls of clients that are not urgent (the bulk client: drift checks, NET quotes). For work with a
+	// deadline (M1's quotes, the live loop). Same budget: not one request more per second.
+	Urgent bool
 
 	id      atomic.Uint64
 	limiter *limiter
@@ -163,23 +167,100 @@ func (c *Client) SetRPS(rps float64) {
 	c.limiter = &limiter{interval: time.Duration(float64(time.Second) / rps)}
 }
 
-// limiter spaces requests evenly: at most one every interval.
+// limiter spaces requests evenly: at most one every interval. Callers that must wait stand in two lines, urgent
+// and normal; each free slot goes to the first urgent caller, else to the first normal one.
+// (Census 2026-11-14: one first-come line made M1's quotes wait behind every queued bulk call -> 1,462 quote
+// timeouts.) A caller that gives up while it waits leaves the line: it takes no slot with it.
 type limiter struct {
 	mu       sync.Mutex
-	next     time.Time
+	next     time.Time // the earliest time the next request may go
 	interval time.Duration
+	hi, lo   []*turn // waiting callers, oldest first
+	timer    bool    // a hand-out is scheduled
 }
 
-func (l *limiter) reserve() time.Duration {
+type turn struct {
+	ch   chan struct{} // closed when the caller may go
+	done bool
+}
+
+// wait blocks until this caller may send one request, or ctx ends (then no slot is used).
+func (l *limiter) wait(ctx context.Context, urgent bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	now := time.Now()
+	if len(l.hi) == 0 && len(l.lo) == 0 && !now.Before(l.next) { // nobody waits and the slot is free: go now
+		l.next = now.Add(l.interval)
+		l.mu.Unlock()
+		return nil
+	}
+	t := &turn{ch: make(chan struct{})}
+	if urgent {
+		l.hi = append(l.hi, t)
+	} else {
+		l.lo = append(l.lo, t)
+	}
+	l.schedule(now)
+	l.mu.Unlock()
+	select {
+	case <-t.ch:
+		return nil
+	case <-ctx.Done():
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if t.done { // the slot was handed over in this very moment: free it for the next caller
+			l.next = time.Now()
+			l.schedule(l.next)
+			return ctx.Err()
+		}
+		l.hi, l.lo = drop(l.hi, t), drop(l.lo, t)
+		return ctx.Err()
+	}
+}
+
+func drop(q []*turn, t *turn) []*turn {
+	for i, x := range q {
+		if x == t {
+			return append(q[:i], q[i+1:]...)
+		}
+	}
+	return q
+}
+
+// schedule arms the hand-out for the next slot (call with l.mu held).
+func (l *limiter) schedule(now time.Time) {
+	if l.timer || len(l.hi)+len(l.lo) == 0 {
+		return
+	}
+	l.timer = true
+	time.AfterFunc(max(l.next.Sub(now), 0), l.handOut)
+}
+
+// handOut gives the slot that is free now to the first urgent caller, else the first normal one.
+func (l *limiter) handOut() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.timer = false
 	now := time.Now()
-	if l.next.Before(now) {
-		l.next = now
+	if now.Before(l.next) { // an immediate caller took this slot meanwhile
+		l.schedule(now)
+		return
 	}
-	wait := l.next.Sub(now)
-	l.next = l.next.Add(l.interval)
-	return wait
+	q := &l.hi
+	if len(*q) == 0 {
+		q = &l.lo
+	}
+	if len(*q) == 0 {
+		return
+	}
+	t := (*q)[0]
+	*q = (*q)[1:]
+	t.done = true
+	close(t.ch)
+	l.next = now.Add(l.interval)
+	l.schedule(now)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -204,7 +285,7 @@ func (c *Client) waitTurn(ctx context.Context) error {
 		return err
 	}
 	if c.limiter != nil {
-		return sleep(ctx, c.limiter.reserve())
+		return c.limiter.wait(ctx, c.Urgent)
 	}
 	return nil
 }

@@ -88,3 +88,21 @@ func TestLoanGate(t *testing.T) {
 		t.Fatal("a small allowance must be not ok")
 	}
 }
+
+// Live census 2026-11-14: 7 x "simulate: loan token not approved for Morpho on the Liquidator". The gate answered
+// the same "not ok" for "allowance is 0" (the OWNER must approve: $0 lost by skipping) and for "the RPC did not
+// answer in 3 s" (an approved USDC / WETH market: a plan lost) - the log could not tell them apart.
+// Check returns the read error; an unreadable allowance is still never "ok".
+func TestLoanGateTellsUnreadableFromNotApproved(t *testing.T) {
+	liqC, mor := [20]byte{0x11}, [20]byte{0xbb}
+	eurc, down := [20]byte{0x0e}, [20]byte{0x0d}
+	n := &allowNode{t: t, owner: liqC, spender: mor, word: map[[20]byte]string{eurc: strings.Repeat("0", 64)}}
+	g := &loanGate{rpc: n, liquidator: liqC, morpho: mor}
+	ctx := context.Background()
+	if ok, err := g.Check(ctx, eurc); ok || err != nil {
+		t.Fatalf("allowance 0 = a clear answer: not approved, no error (got %v, %v)", ok, err)
+	}
+	if ok, err := g.Check(ctx, down); ok || err == nil {
+		t.Fatalf("an unreadable allowance must come back as an error, never ok (got %v, %v)", ok, err)
+	}
+}

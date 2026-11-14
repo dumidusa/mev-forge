@@ -89,6 +89,12 @@ func tooBig(err error) bool {
 	if eth.IsThrottle(err) {
 		return false
 	}
+	// census 2026-11-14: "block range extends beyond current head block: requested N, head N" has "range" in it,
+	// but the node is only a few blocks BEHIND (notYet). Halving (11 -> 5, 9 -> 4, 12 -> 6 per call) made every
+	// poll cost 2-3 calls for the next 20 answers; the lagging-node path asks without the newest blocks instead
+	if notYet(err) {
+		return false
+	}
 	for _, k := range []string{"rate-limited", "request limit reached", "compute units", "capacity", "throughput"} {
 		if strings.Contains(s, k) {
 			return false

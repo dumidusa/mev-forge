@@ -546,6 +546,9 @@ func cmdDetect(args []string) int {
 		m1rpc := rpc.Sibling()
 		m1rpc.MaxRetries, m1rpc.MaxThrottleRetries = 2, 20
 		m1rpc.BaseThrottleWait, m1rpc.MaxThrottleWait = 100*time.Millisecond, time.Second
+		// census 2026-11-14 (1,462 quote timeouts): the shared -rps queue was first come first served, so M1 waited
+		// behind every queued drift-check / NET-quote call. Urgent = the next free slot (same budget)
+		m1rpc.Urgent = true
 		mo.rpcStats("m1", m1rpc)
 		m1Client = m1rpc
 		g := m1Gas{rpc: m1rpc, mc: mc, gasOracle: cfg.Addr("op_gas_price_oracle"), gasUsed: *gasUsed, txBytes: *txBytes,
@@ -564,10 +567,10 @@ func cmdDetect(args []string) int {
 			waitBid = normalBid
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
-		var loanOK func(context.Context, morpho.Addr) bool
+		var loanOK func(context.Context, morpho.Addr) (bool, error)
 		if liquidator != (morpho.Addr{}) { // AUDIT A1-1: only loan tokens the OWNER approved for Morpho
-			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
-			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
+			lg := &loanGate{rpc: m1rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)} // M1's client: a 3 s read must not sit behind bulk work
+			loanOK = func(c context.Context, loan morpho.Addr) (bool, error) { return lg.Check(c, loan) }
 		}
 		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
@@ -577,7 +580,7 @@ func cmdDetect(args []string) int {
 		var snd strategy.Sender
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
-				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, minGasETH: *minGas, logf: logf,
+				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, urgent: m1rpc, minGasETH: *minGas, logf: logf,
 				laneGas: m1.GasLimit(1), gasFirst: m1.GasLimit(1) * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: max(normalBid.CapWei, waitBid.CapWei),
 				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
 			if err != nil {
@@ -589,6 +592,7 @@ func cmdDetect(args []string) int {
 			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
+		r.PlanTimeout = 20 * time.Second // each plan its own 20 s (was: one 20 s for a whole event of up to -m1-wait-max plans)
 		if err := r.Add(m1, mc1.Limits()); err != nil {
 			return fail("modules", err)
 		}
@@ -604,7 +608,8 @@ func cmdDetect(args []string) int {
 			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
 		dsh.stats = func() strategy.Stats { return r.Stats()[liquidation.Name] }
-		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag}
+		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag,
+			eventTimeout: time.Minute, staleAfter: time.Minute} // ASSUMED 60 s: 3 full plan deadlines per event; older events are handed again, not priced
 		go mod.run(wctx)
 		if *liveFlag { // daily Discord report (read-only)
 			go mo.daily(ctx, rpc, dailyWallets, cfg.Contracts["usdc"].Address, func() strategy.Stats { return r.Stats()[liquidation.Name] })
@@ -763,6 +768,7 @@ func cmdDetect(args []string) int {
 	}
 	if mod != nil && *m1Wait {
 		d.wait = newWaitState(*m1Near, *m1WaitMax, *m1WaitEvery) // per scan (ASSUMED: each plan costs ~3 RPC calls)
+		mod.retry = d.wait.retry                                 // a plan lost to an RPC failure is handed again after a short pause
 		aggs := eventAggs(osy.Markets)
 		go d.wait.findSlots(ctx, rpc, aggs)
 		fmt.Printf("waiting   M1 plans for positions within %.1f%% of liquidation on %d Chainlink event feeds (SVR feeds excluded); slots proven in the background (W5.1b)\n",

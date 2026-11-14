@@ -37,6 +37,14 @@ type loanSeen struct {
 // whatever was ever pulled). Smaller, zero or unreadable = not ok (fail closed: a skipped market costs $0).
 // An ok answer is cached for the run; a not-ok answer is re-read after `retry` (the OWNER may approve later).
 func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
+	ok, _ := g.Check(ctx, loan)
+	return ok
+}
+
+// Check is OK plus WHY it is not ok: err != nil = the allowance could not be read (RPC), nil = a clear answer.
+// Census 2026-11-14: both printed "loan token not approved" (7 x): a lost plan on an approved market looked the
+// same as a market the OWNER never approved.
+func (g *loanGate) Check(ctx context.Context, loan [20]byte) (bool, error) {
 	now := time.Now
 	if g.now != nil {
 		now = g.now
@@ -49,7 +57,7 @@ func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
 	s, hit := g.seen[loan]
 	g.mu.Unlock()
 	if hit && (s.ok || now().Sub(s.at) < retry) {
-		return s.ok
+		return s.ok, nil
 	}
 	data := make([]byte, 4+64)
 	copy(data, selAllowance)
@@ -61,7 +69,7 @@ func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
 	if err != nil {
 		// fail closed for THIS plan, but do not cache: one RPC hiccup must not switch off the approved
 		// USDC / WETH markets for `retry` (review 2026-11-10); the next plan reads it again
-		return false
+		return false, err
 	}
 	ok := false
 	if len(out) == 32 {
@@ -78,5 +86,5 @@ func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
 	}
 	g.seen[loan] = loanSeen{ok: ok, at: now()}
 	g.mu.Unlock()
-	return ok
+	return ok, nil
 }

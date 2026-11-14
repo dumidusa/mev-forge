@@ -12,6 +12,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
@@ -43,11 +44,62 @@ type waitState struct {
 	sent       map[morpho.PosKey]waitSent
 	handed     int // plans handed to M1
 	skipped    map[string]int
+
+	// given back by the module runner (its goroutine): positions whose waiting plan does not exist because the
+	// RPC failed (quote / gas / nonce timeout), or whose event was dropped or too old. The scanner drains it.
+	backMu sync.Mutex
+	back   []morpho.PosKey
+	backN  int // all of them so far (summary, tests)
 }
 
 type waitSent struct {
-	round uint32
-	block uint64
+	round   uint32
+	block   uint64
+	word    [4]uint64 // the position word (borrowShares | collateral) the plan's "=" predicate pins
+	retryAt uint64    // > 0: M1 could not price it: hand it again from this block on
+}
+
+// retry (any goroutine): these positions have no plan although they were handed (census 2026-11-14: 1,480 waiting
+// plans died on an RPC timeout and were not handed again for 1500 blocks). The next scan books a short pause.
+func (w *waitState) retry(keys []morpho.PosKey) {
+	w.backMu.Lock()
+	w.back = append(w.back, keys...)
+	w.backN += len(keys)
+	w.backMu.Unlock()
+}
+
+func (w *waitState) retries() int { w.backMu.Lock(); defer w.backMu.Unlock(); return w.backN }
+
+// retryPause: blocks before a failed plan is handed again = every / 30 (1500 -> 50 blocks = 10 s on Base).
+// Not 0: re-pricing at every scan drove the RPC into 429s (2026-10-29), and a failure usually means the RPC is busy.
+func (w *waitState) retryPause() uint64 { return max(w.every/30, 1) }
+
+// takeBack (scanner goroutine): book the pause for every position given back since the last scan.
+func (w *waitState) takeBack(tip uint64) {
+	w.backMu.Lock()
+	back := w.back
+	w.back = nil
+	w.backMu.Unlock()
+	for _, k := range back {
+		if s, ok := w.sent[k]; ok && s.retryAt == 0 {
+			s.retryAt = tip + w.retryPause()
+			w.sent[k] = s
+		}
+	}
+}
+
+// handedAlready: is the plan handed for this position still the right one? Not when a new oracle round came,
+// the re-price time passed, M1 could not price it and the pause is over, or the POSITION changed (the parked
+// tx's "=" predicate is dead: it can never fire).
+func (w *waitState) handedAlready(k morpho.PosKey, p *morpho.Position, nextRound uint32, tip uint64) bool {
+	s, ok := w.sent[k]
+	if !ok || s.round != nextRound || tip > s.block+w.every {
+		return false
+	}
+	if s.retryAt > 0 && tip >= s.retryAt {
+		return false
+	}
+	return s.word == [4]uint64(validity.MorphoPositionWord(p))
 }
 
 func newWaitState(near float64, max int, every uint64) *waitState {
@@ -97,6 +149,7 @@ func eventAggs(osy map[[32]byte]*oracle.Oracle) []oracle.Addr {
 // anticipate runs after the scan (scanner goroutine: it reads the live maps).
 func (d *detector) anticipate(tip chain.Header) {
 	w := d.wait
+	w.takeBack(tip.Number)
 	for drained := false; !drained; {
 		select {
 		case s := <-w.slotCh:
@@ -162,7 +215,7 @@ func (d *detector) anticipate(tip chain.Header) {
 				w.skipped["stuck (unhealthy at start)"]++
 				continue
 			}
-			if s, ok := w.sent[k]; ok && s.round == f.Round+1 && tip.Number <= s.block+w.every {
+			if w.handedAlready(k, p, f.Round+1, tip.Number) {
 				continue // already handed for this round; the sender keeps it waiting until its bound
 			}
 			borrowed := liq.Float(&p.BorrowShares) * perShare
@@ -235,7 +288,7 @@ func (d *detector) anticipate(tip chain.Header) {
 			strconv.FormatFloat(c.move, 'g', 6, 64), strconv.FormatFloat(c.watch.Gap, 'g', 6, 64))
 		ev.Hits = append(ev.Hits, c.hit)
 		ev.Watches = append(ev.Watches, c.watch)
-		w.sent[c.hit.Key] = waitSent{round: c.watch.NextRound, block: tip.Number}
+		w.sent[c.hit.Key] = waitSent{round: c.watch.NextRound, block: tip.Number, word: validity.MorphoPositionWord(&c.hit.Pos)}
 		w.unique[c.hit.Key] = true
 	}
 	ev.Env = d.snapshot(ev.Hits)
@@ -267,6 +320,6 @@ func cexSymbols(s *oracle.State) []string {
 }
 
 func (w *waitState) summary() string {
-	return fmt.Sprintf("waiting plans: %d handed to M1 (%d different positions) · feeds proven %d, failed %d · skipped %v",
-		w.handed, len(w.unique), len(w.bases), len(w.failed), w.skipped)
+	return fmt.Sprintf("waiting plans: %d handed to M1 (%d different positions; %d handed again after an RPC failure) · feeds proven %d, failed %d · skipped %v",
+		w.handed, len(w.unique), w.retries(), len(w.bases), len(w.failed), w.skipped)
 }
