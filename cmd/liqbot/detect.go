@@ -565,11 +565,31 @@ func cmdDetect(args []string) int {
 			waitBid.ShareBps = mc1.BidWaitingShareBps
 		}
 		var loanOK func(context.Context, morpho.Addr) bool
+		var loanCheck func(context.Context, morpho.Addr) (bool, error)
 		if liquidator != (morpho.Addr{}) { // AUDIT A1-1: only loan tokens the OWNER approved for Morpho
 			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
 			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
+			loanCheck = func(c context.Context, loan morpho.Addr) (bool, error) { return lg.Check(c, loan) }
+			// 2026-11-14: read USDC + WETH once at start (an ok answer is kept for the run), so a later RPC hiccup
+			// can never make those markets look "not approved" in the middle of a race
+			var warm []string
+			for _, name := range []string{"usdc", "weth"} {
+				a := cfg.Addr(name)
+				if a == "" {
+					continue
+				}
+				ok, err := false, error(nil)
+				for try := 0; try < 4 && !ok; try++ {
+					if try > 0 {
+						time.Sleep(2 * time.Second)
+					}
+					ok, err = lg.Check(ctx, mustAddr(a))
+				}
+				warm = append(warm, fmt.Sprintf("%s %s", strings.ToUpper(name), map[bool]string{true: "approved", false: fmt.Sprintf("NOT approved / unreadable (%v)", err)}[ok]))
+			}
+			fmt.Printf("loan gate %s (Morpho may pull them from the Liquidator)\n", strings.Join(warm, " · "))
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK,
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK, LoanCheck: loanCheck,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},

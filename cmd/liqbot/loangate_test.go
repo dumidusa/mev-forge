@@ -88,3 +88,18 @@ func TestLoanGate(t *testing.T) {
 		t.Fatal("a small allowance must be not ok")
 	}
 }
+
+// 2026-11-14 live: an RPC error (402 / timeout) made 23 WETH-loan plans say "loan token not approved" although WETH
+// IS approved. Check tells the two apart; OK stays fail-closed.
+func TestLoanGateCheckSaysWhy(t *testing.T) {
+	liqC, mor := [20]byte{0x11}, [20]byte{0xbb}
+	weth, down := [20]byte{0x42}, [20]byte{0x0d}
+	n := &allowNode{t: t, owner: liqC, spender: mor, word: map[[20]byte]string{weth: strings.Repeat("f", 64)}}
+	g := &loanGate{rpc: n, liquidator: liqC, morpho: mor}
+	if ok, err := g.Check(context.Background(), weth); !ok || err != nil {
+		t.Fatalf("approved: %v %v", ok, err)
+	}
+	if ok, err := g.Check(context.Background(), down); ok || err == nil {
+		t.Fatalf("an RPC error must come back as an error, not as 'not approved': %v %v", ok, err)
+	}
+}

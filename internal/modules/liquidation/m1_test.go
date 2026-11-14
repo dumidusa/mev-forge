@@ -493,3 +493,18 @@ func TestPlanGasBatch(t *testing.T) {
 		t.Fatalf("unknown swap gas -> flat %d, got %d", m.gas.Used(3), g)
 	}
 }
+
+// 2026-11-14: an RPC error in the approval check is reported as such, not as "not approved".
+func TestLoanCheckErrorIsNotNotApproved(t *testing.T) {
+	m := New(Config{SlipBps: 100, LoanCheck: func(context.Context, morpho.Addr) (bool, error) { return false, errors.New("http 402") }},
+		env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	_, err := m.Simulate(context.Background(), detectOne(t, m))
+	if err == nil || errors.Is(err, ErrLoanNotApproved) || !strings.Contains(err.Error(), "RPC error") {
+		t.Fatalf("got %v", err)
+	}
+	m = New(Config{SlipBps: 100, LoanCheck: func(context.Context, morpho.Addr) (bool, error) { return false, nil }},
+		env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	if _, err := m.Simulate(context.Background(), detectOne(t, m)); !errors.Is(err, ErrLoanNotApproved) {
+		t.Fatalf("a real 'no allowance' stays ErrLoanNotApproved: %v", err)
+	}
+}
