@@ -412,7 +412,7 @@ func TestFlashAssets(t *testing.T) {
 // The module must drop such a market before it builds a tx.
 func TestSimulateLoanNotApproved(t *testing.T) {
 	asked := morpho.Addr{}
-	cfg := Config{LoanOK: func(_ context.Context, loan morpho.Addr) bool { asked = loan; return false }}
+	cfg := Config{LoanOK: func(_ context.Context, loan morpho.Addr) (bool, error) { asked = loan; return false, nil }}
 	m := New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
 	if _, err := m.Simulate(context.Background(), detectOne(t, m)); !errors.Is(err, ErrLoanNotApproved) {
 		t.Fatalf("no allowance: got %v, want ErrLoanNotApproved", err)
@@ -420,10 +420,18 @@ func TestSimulateLoanNotApproved(t *testing.T) {
 	if asked != usdc {
 		t.Fatalf("asked about %x, want the market's loan token", asked)
 	}
-	cfg.LoanOK = func(context.Context, morpho.Addr) bool { return true }
+	cfg.LoanOK = func(context.Context, morpho.Addr) (bool, error) { return true, nil }
 	m = New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
 	if _, err := m.Simulate(context.Background(), detectOne(t, m)); err != nil {
 		t.Fatalf("approved loan token: %v", err)
+	}
+	// census 2026-11-14: an allowance that could not be READ (RPC timeout) was printed as "not approved" (7 x).
+	// It is still dropped (fail closed), but under its own name, so the scanner hands the position again
+	cfg.LoanOK = func(context.Context, morpho.Addr) (bool, error) { return false, errors.New("rpc down") }
+	m = New(cfg, env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
+	_, err := m.Simulate(context.Background(), detectOne(t, m))
+	if !errors.Is(err, ErrLoanUnread) || errors.Is(err, ErrLoanNotApproved) || !strings.HasPrefix(err.Error(), "loan approval not readable") {
+		t.Fatalf("unreadable allowance: got %v, want ErrLoanUnread (not ErrLoanNotApproved)", err)
 	}
 }
 
@@ -496,13 +504,13 @@ func TestPlanGasBatch(t *testing.T) {
 
 // 2026-11-14: an RPC error in the approval check is reported as such, not as "not approved".
 func TestLoanCheckErrorIsNotNotApproved(t *testing.T) {
-	m := New(Config{SlipBps: 100, LoanCheck: func(context.Context, morpho.Addr) (bool, error) { return false, errors.New("http 402") }},
+	m := New(Config{SlipBps: 100, LoanOK: func(context.Context, morpho.Addr) (bool, error) { return false, errors.New("http 402") }},
 		env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
 	_, err := m.Simulate(context.Background(), detectOne(t, m))
-	if err == nil || errors.Is(err, ErrLoanNotApproved) || !strings.Contains(err.Error(), "RPC error") {
+	if err == nil || errors.Is(err, ErrLoanNotApproved) || !errors.Is(err, ErrLoanUnread) {
 		t.Fatalf("got %v", err)
 	}
-	m = New(Config{SlipBps: 100, LoanCheck: func(context.Context, morpho.Addr) (bool, error) { return false, nil }},
+	m = New(Config{SlipBps: 100, LoanOK: func(context.Context, morpho.Addr) (bool, error) { return false, nil }},
 		env{}, quoter{px: 1995}, gas{wei: 1e14}, router{})
 	if _, err := m.Simulate(context.Background(), detectOne(t, m)); !errors.Is(err, ErrLoanNotApproved) {
 		t.Fatalf("a real 'no allowance' stays ErrLoanNotApproved: %v", err)

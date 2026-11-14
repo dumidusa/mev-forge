@@ -403,3 +403,39 @@ func TestRangeThrottleIsNotTooBig(t *testing.T) {
 		t.Error("a refused range must still halve it")
 	}
 }
+
+// Live census 2026-11-14: "range: 11 blocks refused (rpc error …: block range extends beyond current head block:
+// requested N, head N): now 5 per call" (also 9 -> 4, 12 -> 6). The node was a few blocks BEHIND the head we
+// polled elsewhere; tooBig matched "range" / "exceed"-like words first and halved the range. A smaller range does
+// not make a lagging node faster: every poll then needs 2-3 calls instead of 1 (more of the -rps budget, later
+// blocks) until 20 good answers double it back. It is "not yet": ask without the newest blocks, keep the range.
+func TestRangeLaggingNodeIsNotARefusedRange(t *testing.T) {
+	msg := "rpc error -32602: block range extends beyond current head block: requested 110, head 107"
+	if tooBig(errors.New(msg)) {
+		t.Errorf("%q: the node is behind, the range is not too big", msg)
+	}
+	if !notYet(errors.New(msg)) {
+		t.Errorf("%q must count as a lagging node", msg)
+	}
+	hs := rangeChain()
+	tr := chain.NewTracker(64, nil)
+	tr.Add(context.Background(), hs[100])
+	b := &blockLogs{WholeBlock: true}
+	var st rangeStats
+	calls := 0
+	node := rangeNode(hs, 110, nil, &calls, 0)
+	get := func(c context.Context, from, to uint64, addrs []string) ([]eth.Log, error) {
+		if to > 107 { // this node's head is 107
+			calls++
+			return nil, errors.New(msg)
+		}
+		return node(c, from, to, addrs)
+	}
+	out, err := b.rangeFollow(context.Background(), tr.Tip(), hs[110], 20, nil, get, &st)
+	if err != nil || len(out) == 0 {
+		t.Fatalf("the blocks the node has must still come: out %d err %v", len(out), err)
+	}
+	if st.Split != 0 || st.Chunk != 20 || st.Lagging == 0 {
+		t.Fatalf("a lagging node must not shrink the range: split %d, chunk %d (want 20), lagging %d", st.Split, st.Chunk, st.Lagging)
+	}
+}

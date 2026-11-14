@@ -145,11 +145,9 @@ type Config struct {
 
 	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
 	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
-	// nil = no check (no contract deployed: dry-run).
-	LoanOK func(ctx context.Context, loan morpho.Addr) bool
-	// LoanCheck (2026-11-14, optional, wins over LoanOK): the same answer with the reason, so an RPC error is
-	// reported as such and not as "not approved".
-	LoanCheck func(ctx context.Context, loan morpho.Addr) (bool, error)
+	// nil = no check (no contract deployed: dry-run). err != nil = the allowance could not be READ (RPC): the plan
+	// is dropped too (fail closed), but as "not readable" - the scanner hands it again, "not approved" it does not.
+	LoanOK func(ctx context.Context, loan morpho.Addr) (bool, error)
 }
 
 // ArmOf is the X2 experiment arm of a borrower: FNV-1a (32 bit) of its lowercase 0x address mod n. Python
@@ -467,6 +465,8 @@ var (
 	ErrNoMargin = errors.New("no size is profitable after gas and the slippage buffer")
 	// ErrLoanNotApproved: the OWNER must run approveSpender(loanToken, MORPHO, max) once (docs/W6_DAY1.md step 4)
 	ErrLoanNotApproved = errors.New("loan token not approved for Morpho on the Liquidator")
+	// ErrLoanUnread: the allowance read failed (RPC). Not a verdict about the market: retried
+	ErrLoanUnread = errors.New("loan approval not readable")
 )
 
 // Simulate prices every size exactly (the same share of each borrower's max), sells the total collateral
@@ -481,16 +481,13 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if !ok || loanUSD <= 0 {
 		return strategy.Plan{}, errors.New("loan token has no USD price")
 	}
-	if m.cfg.LoanCheck != nil {
-		ok, err := m.cfg.LoanCheck(ctx, mk.Params.LoanToken)
-		if err != nil {
-			return strategy.Plan{}, fmt.Errorf("loan approval check: RPC error (plan skipped, nothing sent): %w", err)
+	if m.cfg.LoanOK != nil {
+		switch ok, err := m.cfg.LoanOK(ctx, mk.Params.LoanToken); {
+		case err != nil:
+			return strategy.Plan{}, fmt.Errorf("%w (%x): %w", ErrLoanUnread, mk.Params.LoanToken, err)
+		case !ok:
+			return strategy.Plan{}, fmt.Errorf("%w: %x", ErrLoanNotApproved, mk.Params.LoanToken)
 		}
-		if !ok {
-			return strategy.Plan{}, fmt.Errorf("%w: %s", ErrLoanNotApproved, mk.Params.LoanToken.String())
-		}
-	} else if m.cfg.LoanOK != nil && !m.cfg.LoanOK(ctx, mk.Params.LoanToken) {
-		return strategy.Plan{}, fmt.Errorf("%w: %s", ErrLoanNotApproved, mk.Params.LoanToken.String())
 	}
 	type size struct {
 		bps            uint64

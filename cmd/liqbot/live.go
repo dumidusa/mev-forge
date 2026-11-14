@@ -227,10 +227,19 @@ func (p *livePrices) token(a [20]byte) (float64, uint8, bool) {
 
 func (p *livePrices) nativeUSD() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.native }
 
-// liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
-func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
-	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
-	t := time.NewTicker(2 * time.Second)
+// Live tick: every liveEvery, at most liveBudget per tick (ASSUMED 10 s: at -rps 3 that is ~30 calls = settle +
+// refill a lane + receipts, with room).
+const (
+	liveEvery  = 2 * time.Second
+	liveBudget = 10 * time.Second
+)
+
+// tickLoop runs f every `every`, each run with its own time limit. Census 2026-11-14: one live tick sat in a
+// throttled eth_getStorageAt for "20 waits" (~8 min on the bulk client): no lane was settled or refilled and no
+// receipt read meanwhile. A tick that runs out of time is cut; what it did not finish comes with the next one
+// (Settle keeps a lane whose nonce it could not read, Refill keeps a plan it could not check).
+func tickLoop(ctx context.Context, every, budget time.Duration, f func(context.Context)) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
@@ -238,6 +247,16 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 			return
 		case <-t.C:
 		}
+		c, cancel := context.WithTimeout(ctx, budget)
+		f(c)
+		cancel()
+	}
+}
+
+// liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
+func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
+	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
+	tickLoop(ctx, liveEvery, liveBudget, func(ctx context.Context) {
 		w.Add(normal.TakePending()...)
 		if vs != nil {
 			var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
@@ -276,7 +295,7 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 		if err := pnl.Append(ledger, ledgerRows(res, time.Now())); err != nil { // W6.3: `liqbot pnl` reads it
 			logf("pnl ledger %s: %v", ledger, err)
 		}
-	}
+	})
 }
 
 // ledgerRows turns finished txs into W6.3 ledger rows (one per tx).
@@ -305,13 +324,16 @@ type liveSetup struct {
 	seqURL       string
 	rpc2         string
 	hot, rpc     *eth.Client
-	minGasETH    float64
-	laneGas      uint64 // A4-4: gas limit of a one-borrower M1 tx, first + per-extra gas, the bid cap
-	gasFirst     uint64
-	gasPerExtra  uint64
-	tipCapWei    uint64
-	logf         func(string, ...any)
-	print        func(string)
+	// urgent: the client for the live loop and the validity sender (nonces, predicate reads, receipts): the bulk
+	// budget, front of its queue, short throttle waits (= M1's client). nil = rpc (tests).
+	urgent      *eth.Client
+	minGasETH   float64
+	laneGas     uint64 // A4-4: gas limit of a one-borrower M1 tx, first + per-extra gas, the bid cap
+	gasFirst    uint64
+	gasPerExtra uint64
+	tipCapWei   uint64
+	logf        func(string, ...any)
+	print       func(string)
 }
 
 type liveParts struct {
@@ -384,6 +406,12 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	if err != nil || len(owner) != 32 {
 		return liveParts{}, fmt.Errorf("read OWNER(): %v", err)
 	}
+	// census 2026-11-14: the live loop and the validity sender read through the BULK client (30 s pauses, 20
+	// throttle waits, behind every drift check): one storage read held the loop ~8 min
+	liveRPC := s.rpc
+	if s.urgent != nil {
+		liveRPC = s.urgent
+	}
 	seq := eth.NewClient(s.seqURL)
 	seq.MaxRetries = 0 // a refused tx is an answer; the other endpoints still get it
 	eps := []sender.RPC{s.hot, seq}
@@ -397,7 +425,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	var vs *validity.Sender
 	rt := router{normal: normal}
 	if s.validityLive {
-		if vs, err = validity.NewSender(seq, s.rpc, lanes); err != nil {
+		if vs, err = validity.NewSender(seq, liveRPC, lanes); err != nil {
 			return liveParts{}, err
 		}
 		vs.BlockMs = ms          // A4-5: bounds and deadlines in real seconds (Base: 200 ms blocks)
@@ -405,7 +433,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		rt.validity = vs
 	}
 	px := &livePrices{}
-	w := &sender.Watcher{RPC: s.rpc, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD}
+	w := &sender.Watcher{RPC: liveRPC, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD}
 	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH}
 	if vs != nil {
 		parts.waiting, parts.laneCount = vs.Waiting, len(lanes)
@@ -440,7 +468,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 			vs.Allow = allow // A4-1: re-parks ask the Runner (kill switch, day limits, cooldown)
 		}
 		head := func(c context.Context) (chain.Header, error) {
-			return chain.HeaderBy(c, s.rpc, "eth_getBlockByNumber", "latest")
+			return chain.HeaderBy(c, liveRPC, "eth_getBlockByNumber", "latest")
 		}
 		go liveLoop(loopCtx, head, normal, vs, w, pnlPath(s.cfg.Chain), s.logf, s.print)
 	}

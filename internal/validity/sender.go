@@ -349,6 +349,10 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		release()
 		return fmt.Errorf("validity: %d predicates > 64", len(preds))
 	}
+	if err := ctx.Err(); err != nil { // out of time BEFORE anything went out: the lane is free (no 20 s hold for nothing)
+		release()
+		return fmt.Errorf("not sent: %w", err)
+	}
 	var got string
 	err = s.Sequencer.Call(ctx, "base_sendRawTransactionValidity",
 		[]any{"0x" + hex.EncodeToString(raw), map[string]any{"validity": preds}}, &got)
@@ -510,6 +514,9 @@ func (s *Sender) Waiting() []Parked {
 	return out
 }
 
+// unread starts stillValid's reason when a predicate could not be READ (RPC error): the plan was not judged.
+const unread = "storage read: "
+
 // stillValid: can this waiting tx still fire if parked again at head? Not when:
 //   - the contract deadline would pass before the new bound (the tx would revert Expired)
 //   - an "=" predicate no longer holds (the position changed: liquidated / repaid by someone else)
@@ -530,7 +537,7 @@ func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.
 		}
 		var h string
 		if err := s.Chain.Call(ctx, "eth_getStorageAt", []any{p.Params["address"], p.Params["slot"], "latest"}, &h); err != nil {
-			return false, "storage read: " + err.Error()
+			return false, unread + err.Error()
 		}
 		cur := new(uint256.Int)
 		if err := cur.SetFromHex(trimHex(h)); err != nil {
@@ -682,7 +689,19 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		}
 	}
 	s.mu.Unlock()
-	for _, c := range cs {
+	// keep: the RPC did not answer (census 2026-11-14: "not parked: storage read: … still rate-limited after 20
+	// waits" threw the plan away; the scanner hands a position again only after 1500 blocks). Nothing is parked
+	// blind, but this plan and the ones behind it stay candidates; the lane stays free for the BEST plan at the
+	// next tick instead of going to a worse one now.
+	keep := func(i int, why string) {
+		s.mu.Lock()
+		for _, c := range cs[i:] {
+			s.enqueue(c.module, c.tx, c.tx.Cond.(*Cond))
+		}
+		s.mu.Unlock()
+		notes = append(notes, fmt.Sprintf("%s not parked now: %s (kept: %d plan(s) wait for the next tick)", cs[i].key, why, len(cs)-i))
+	}
+	for i, c := range cs {
 		if free == 0 {
 			s.mu.Lock() // no lane left: keep it as a candidate for the next free one
 			s.enqueue(c.module, c.tx, c.tx.Cond.(*Cond))
@@ -698,6 +717,10 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			c.tx.Cond = s.rollPassed(ctx, cc)
 		}
 		if ok, why := s.stillValid(ctx, head, c.tx); !ok {
+			if strings.HasPrefix(why, unread) {
+				keep(i, why)
+				break
+			}
 			drop(c.key)
 			if why != "contract deadline" {
 				notes = append(notes, fmt.Sprintf("%s not parked: %s", c.key, why))
@@ -713,6 +736,9 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			free = 0
 		case errors.Is(err, ErrParked):
 			drop(c.key)
+		case strings.HasPrefix(err.Error(), "nonce: ") || strings.HasPrefix(err.Error(), "not sent: "): // a read failed / out of time: nothing was sent
+			keep(i, err.Error())
+			return notes
 		default:
 			drop(c.key)
 			notes = append(notes, fmt.Sprintf("%s not parked: %v", c.key, err))

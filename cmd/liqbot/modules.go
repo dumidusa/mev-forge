@@ -234,6 +234,12 @@ type modRunner struct {
 
 	live bool // decisions really send (DECIDE line wording)
 
+	// census 2026-11-14 (1,480 waiting plans lost on RPC timeouts):
+	eventTimeout time.Duration           // one event's whole time (0 = 20 s); each plan has Runner.PlanTimeout inside it
+	staleAfter   time.Duration           // a waiting event older than this when its turn comes is not priced (0 = never)
+	retry        func(k []morpho.PosKey) // gives positions without a plan back to the scanner (nil = off)
+	stale        atomic.Int64            // events skipped as too old
+
 	racesMu sync.Mutex
 	races   map[morpho.PosKey]planSeen // W6.1 shadow race report: what M1 decided per position
 }
@@ -284,7 +290,33 @@ func (m *modRunner) submit(ev strategy.Event) {
 	case m.ch <- ev:
 	default:
 		m.dropped.Add(1)
+		m.giveBack(ev) // a dropped event must not leave its positions "handed" for 1500 blocks
 	}
+}
+
+// giveBack: the waiting positions of an event that will not be priced go back to the scanner.
+func (m *modRunner) giveBack(ev strategy.Event) {
+	a, ok := ev.Payload.(*liquidation.Anticipated)
+	if !ok || a == nil || m.retry == nil || len(a.Hits) == 0 {
+		return
+	}
+	keys := make([]morpho.PosKey, len(a.Hits))
+	for i := range a.Hits {
+		keys[i] = a.Hits[i].Key
+	}
+	m.retry(keys)
+}
+
+// retryable: the decision says "no plan exists because the RPC did not answer" (quote, gas price, loan approval,
+// nonce), not a real answer about the plan. Only these are handed again: a refusal (no margin, not approved, a
+// sequencer answer) would come back the same, and a plan queued for a lane exists.
+func retryable(action string) bool {
+	for _, p := range []string{"simulate: quote:", "simulate: gas:", "simulate: loan approval not readable", "send: nonce:"} {
+		if strings.HasPrefix(action, p) {
+			return true
+		}
+	}
+	return strings.Contains(action, "context deadline exceeded")
 }
 
 func (m *modRunner) run(ctx context.Context) {
@@ -295,10 +327,31 @@ func (m *modRunner) run(ctx context.Context) {
 			return
 		case ev := <-m.ch:
 			t0 := time.Now()
-			c, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if m.staleAfter > 0 && !ev.Seen.IsZero() && t0.Sub(ev.Seen) > m.staleAfter {
+				// the queue is behind (RPC outage: every plan burns its deadline): pricing a block this old only
+				// keeps it behind. The scanner hands the positions again with the state of that moment.
+				if _, waiting := ev.Payload.(*liquidation.Anticipated); waiting {
+					if m.stale.Add(1)%50 == 1 {
+						m.out.Printf("STALE  M1 event of block %d waited %s in the module queue: not priced, its positions are handed again (%d so far)\n",
+							ev.Block, t0.Sub(ev.Seen).Round(time.Second), m.stale.Load())
+					}
+					m.giveBack(ev)
+					continue
+				}
+			}
+			evT := m.eventTimeout
+			if evT <= 0 {
+				evT = 20 * time.Second
+			}
+			c, cancel := context.WithTimeout(ctx, evT)
 			ds := m.r.Handle(c, ev)
 			cancel()
 			for _, d := range ds {
+				if m.retry != nil && retryable(d.Action) {
+					if keys, _, waiting, ok := liquidation.PlanInfo(d.Plan); ok && waiting {
+						m.retry(keys)
+					}
+				}
 				act := d.Action
 				if i := len(act); i > 60 {
 					act = act[:60]

@@ -41,8 +41,9 @@ func (g *loanGate) OK(ctx context.Context, loan [20]byte) bool {
 	return ok
 }
 
-// Check is OK with the reason: err != nil = the allowance could not be read (RPC), not "not approved"
-// (2026-11-14: RPC errors were reported as "not approved" for WETH, which is approved).
+// Check is OK plus WHY it is not ok: err != nil = the allowance could not be read (RPC), nil = a clear answer.
+// Census 2026-11-14: both printed "loan token not approved" (7 x): a lost plan on an approved market looked the
+// same as a market the OWNER never approved.
 func (g *loanGate) Check(ctx context.Context, loan [20]byte) (bool, error) {
 	now := time.Now
 	if g.now != nil {

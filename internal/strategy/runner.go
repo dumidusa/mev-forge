@@ -99,6 +99,12 @@ type Runner struct {
 	// StatePath (W5.3): when set, every Record / Reset saves the kill state + P&L there, so a restart
 	// never forgets a kill. Call LoadState after Add.
 	StatePath string
+
+	// PlanTimeout (census 2026-11-14): each opportunity gets its own time for Simulate -> Build -> send, inside
+	// the event's context. One deadline for a whole event let a slow plan use it up: every plan behind it failed
+	// "context deadline exceeded" without being tried (1,462 waiting plans in 3 live days). 0 = the event's
+	// context alone. Set it before the first Handle.
+	PlanTimeout time.Duration
 }
 
 // NewRunner: sender may be nil while every module is in dry-run. now / alert may be nil.
@@ -161,7 +167,12 @@ func (r *Runner) Handle(ctx context.Context, ev Event) []Decision {
 				continue
 			}
 			seen[o.Key] = true
-			out = append(out, r.one(ctx, m, n, o))
+			pctx, cancel := ctx, context.CancelFunc(func() {})
+			if r.PlanTimeout > 0 {
+				pctx, cancel = context.WithTimeout(ctx, r.PlanTimeout)
+			}
+			out = append(out, r.one(pctx, m, n, o))
+			cancel()
 		}
 	}
 	return out

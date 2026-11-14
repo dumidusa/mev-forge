@@ -163,3 +163,64 @@ func TestEffGapAndSymbols(t *testing.T) {
 		t.Fatalf("symbols %s (event feeds only, unique, sorted)", got)
 	}
 }
+
+// handOnce: earlyDetector with a proven slot, one waiting plan handed at block 100 (re-price every 1500 blocks).
+func handOnce(t *testing.T) (*detector, morpho.PosKey) {
+	t.Helper()
+	d, agg, _ := earlyDetector(t)
+	d.cfg = &chainconf.Config{Chain: "base"}
+	d.mod = &modRunner{ch: make(chan strategy.Event, 8)}
+	d.wait = newWaitState(0.02, 20, 1500)
+	d.wait.slotCh <- slotFound{agg: agg, base: 43, round: 7}
+	d.anticipate(chain.Header{Number: 100, Timestamp: 1_700_000_000})
+	if len(d.mod.ch) != 1 {
+		t.Fatalf("setup: want 1 event, got %d", len(d.mod.ch))
+	}
+	ev := <-d.mod.ch
+	return d, ev.Payload.(*liquidation.Anticipated).Hits[0].Key
+}
+
+// Live census 2026-11-14: 1,480 waiting plans failed on an RPC timeout ("simulate: quote: / gas: L1 fee: context
+// deadline exceeded"). The scanner had already marked each position "handed" and did not hand it again for
+// 1500 blocks (5 min) unless a new oracle round came: that position had NO waiting tx while the price moved.
+// A plan M1 could not price is handed again after a short pause (every / 30 = 50 blocks = 10 s on Base; not at
+// once: 2026-10-29 showed that re-pricing every scan drives the RPC into 429s).
+func TestAnticipateHandsAFailedPlanAgainSoon(t *testing.T) {
+	d, k := handOnce(t)
+	d.anticipate(chain.Header{Number: 160, Timestamp: 1_700_000_012})
+	if len(d.mod.ch) != 0 {
+		t.Fatal("same round, priced fine: not handed again before 1500 blocks")
+	}
+	d.wait.retry([]morpho.PosKey{k}) // M1: the quote timed out, no plan exists
+	d.anticipate(chain.Header{Number: 161, Timestamp: 1_700_000_012})
+	d.anticipate(chain.Header{Number: 210, Timestamp: 1_700_000_022})
+	if len(d.mod.ch) != 0 {
+		t.Fatal("inside the 50-block pause: not handed yet (no retry storm)")
+	}
+	d.anticipate(chain.Header{Number: 211, Timestamp: 1_700_000_022})
+	if len(d.mod.ch) != 1 {
+		t.Fatalf("after the pause the failed plan must be handed again, got %d events", len(d.mod.ch))
+	}
+	<-d.mod.ch
+	d.anticipate(chain.Header{Number: 300, Timestamp: 1_700_000_040})
+	if len(d.mod.ch) != 0 {
+		t.Fatal("handed once after the failure, then the normal 1500-block rule again")
+	}
+}
+
+// Live census 2026-11-14: "validity: v:… not parked: position changed". The parked tx carries "position word ==
+// the value at pricing time"; after the borrower (or a partial liquidation) changes the position that tx can
+// never fire, but the scanner kept the position as "handed" for 1500 blocks or until the next round - and the
+// next round is exactly the update that liquidates it. A changed position is handed again at the next scan.
+func TestAnticipateHandsAChangedPositionAgain(t *testing.T) {
+	d, k := handOnce(t)
+	d.anticipate(chain.Header{Number: 105, Timestamp: 1_700_000_001})
+	if len(d.mod.ch) != 0 {
+		t.Fatal("unchanged position: not handed again")
+	}
+	d.ms.S.Positions[k].Collateral = u256("10010000000000000000") // +0.01 WETH: still 1.3 % from liquidation
+	d.anticipate(chain.Header{Number: 106, Timestamp: 1_700_000_001})
+	if len(d.mod.ch) != 1 {
+		t.Fatalf("a changed position needs a new plan now (the parked one is dead), got %d events", len(d.mod.ch))
+	}
+}
