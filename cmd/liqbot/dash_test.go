@@ -117,3 +117,16 @@ func TestClassOfLine(t *testing.T) {
 		}
 	}
 }
+
+func TestBlocksHaveTheirOwnRing(t *testing.T) {
+	h := newHub(5)
+	h.push("PRICE  block 1  CBETH / USD 1 -> 2")
+	for n := uint64(0); n < 1000; n++ {
+		h.pushBlock(n, 1_700_000_000, 5_000_000)
+	}
+	back, _, cancel := h.subscribe()
+	defer cancel()
+	if len(back) != 1+blockRing || back[0].Line[:5] != "PRICE" || back[len(back)-1].Line != "BLOCK 999 1700000000 5000000" {
+		t.Fatalf("backlog %d first %q last %q", len(back), back[0].Line, back[len(back)-1].Line)
+	}
+}

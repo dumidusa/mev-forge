@@ -34,10 +34,33 @@ type dashEvent struct {
 // hub keeps the last `size` lines and fans new ones out to the open pages. Push never blocks the bot:
 // a page that cannot keep up misses lines (it still has /state).
 type hub struct {
-	mu   sync.Mutex
-	ring []dashEvent
-	size int
-	subs map[chan dashEvent]struct{}
+	mu     sync.Mutex
+	ring   []dashEvent
+	size   int
+	blocks []dashEvent // BLOCK lines (5 per second) have their own small ring: they never push the events out
+	subs   map[chan dashEvent]struct{}
+}
+
+const blockRing = 300 // 60 s of Base blocks
+
+// pushBlock streams one applied block ("BLOCK <number> <unix s> <base fee wei>"); not printed to the log.
+func (h *hub) pushBlock(number, ts, baseFee uint64) {
+	if h == nil {
+		return
+	}
+	e := dashEvent{T: time.Now().UnixMilli(), Line: fmt.Sprintf("BLOCK %d %d %d", number, ts, baseFee)}
+	h.mu.Lock()
+	h.blocks = append(h.blocks, e)
+	if len(h.blocks) > blockRing {
+		h.blocks = append(h.blocks[:0:0], h.blocks[len(h.blocks)-blockRing:]...)
+	}
+	for c := range h.subs {
+		select {
+		case c <- e:
+		default:
+		}
+	}
+	h.mu.Unlock()
 }
 
 func newHub(size int) *hub { return &hub{size: size, subs: map[chan dashEvent]struct{}{}} }
@@ -64,7 +87,7 @@ func (h *hub) push(line string) {
 func (h *hub) subscribe() (backlog []dashEvent, c chan dashEvent, cancel func()) {
 	c = make(chan dashEvent, 256)
 	h.mu.Lock()
-	backlog = append([]dashEvent(nil), h.ring...)
+	backlog = append(append([]dashEvent(nil), h.ring...), h.blocks...)
 	h.subs[c] = struct{}{}
 	h.mu.Unlock()
 	return backlog, c, func() { h.mu.Lock(); delete(h.subs, c); h.mu.Unlock() }

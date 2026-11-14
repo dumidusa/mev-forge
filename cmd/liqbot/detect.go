@@ -964,6 +964,9 @@ loop:
 				}
 				continue
 			}
+			for _, b := range applied { // dashboard block stream: data we already have, no RPC
+				dsh.hub.pushBlock(b.Number, b.Timestamp, b.BaseFee)
+			}
 			tip := applied[len(applied)-1]
 			lastApplied = tip
 			if !caughtUp && len(applied) > 2 {

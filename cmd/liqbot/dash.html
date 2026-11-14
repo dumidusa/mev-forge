@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>liqbot</title>
 <style>
-:root{--bg:#0b0c0e;--fg:#ececea;--mut:#80848b;--faint:#3a3d43;--line:#1a1c20;--pos:#7fd1a8;--neg:#e5848a;--warn:#e0b36a;--blue:#8fb3e6}
+:root{--bg:#0a0b0d;--fg:#ececea;--mut:#80848b;--faint:#3a3d43;--line:#191b1f;--pos:#7fd1a8;--neg:#e5848a;--warn:#e0b36a;--blue:#8fb3e6}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg)}
 body{font:14px/1.5 ui-sans-serif,-apple-system,"Inter","Segoe UI",system-ui,sans-serif;font-feature-settings:"tnum";-webkit-font-smoothing:antialiased}
-.wrap{max-width:1280px;margin:0 auto;padding:30px 28px 60px}
+.wrap{max-width:1320px;margin:0 auto;padding:30px 28px 60px}
 .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 .mut{color:var(--mut)}.faint{color:var(--faint)}.pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}.blue{color:var(--blue)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
@@ -18,26 +18,21 @@ header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;
 .dot.on{background:var(--pos);animation:b 2.4s ease-in-out infinite}@keyframes b{50%{opacity:.3}}
 .nums{display:grid;grid-template-columns:repeat(5,1fr);margin:28px 0 0;border-top:1px solid var(--line)}
 .num{padding:16px 0 0}.num .v{font-size:28px;font-weight:300}.num .l{color:var(--mut);font-size:12px}
-.radar{margin-top:30px;border-top:1px solid var(--line);padding-top:16px}
-.rhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
-.feed{font-size:13px;color:var(--mut)}.feed b{color:var(--fg);font-weight:500;font-size:22px;margin-right:10px;font-weight:300}
-.ctl{display:flex;gap:14px;font-size:12px}.ctl a{color:var(--faint);cursor:pointer}.ctl a.on{color:var(--fg)}
-canvas{display:block;width:100%}
-#main{height:330px;margin-top:8px}#lanesC{height:62px;margin-top:2px}
-.sparks{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:0;margin-top:22px;border-top:1px solid var(--line)}
-.sp{padding:10px 12px 10px 0;cursor:pointer;border-bottom:1px solid var(--line)}.sp:hover .n{color:var(--fg)}
-.sp .n{font-size:11px;color:var(--mut)}.sp .p{font-size:13px}.sp.on .n{color:var(--fg)}
-.sp canvas{height:26px;margin-top:4px}
-.grid{display:grid;grid-template-columns:2fr 1fr;gap:56px;margin-top:36px}
+.hero{margin-top:30px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:relative}
+#chain{display:block;width:100%;height:270px;cursor:crosshair}
+.legend{display:flex;gap:20px;flex-wrap:wrap;font-size:12px;color:var(--mut);padding:10px 0 12px}
+.legend i{display:inline-block;width:8px;height:8px;margin-right:7px;vertical-align:middle;border-radius:1px}
+#tip{position:absolute;pointer-events:none;background:#121418;border:1px solid #262930;padding:8px 10px;font-size:12px;border-radius:4px;display:none;min-width:200px;z-index:3}
+#tip .h{color:var(--fg);margin-bottom:4px}#tip div{white-space:nowrap}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:56px;margin-top:34px}
 @media(max-width:860px){.grid{grid-template-columns:1fr}.nums{grid-template-columns:repeat(2,1fr)}}
 h2{font-size:12px;font-weight:500;color:var(--mut);margin:0 0 10px;letter-spacing:.04em}
 section+section{margin-top:32px}
-#feedlog{max-height:300px;overflow:auto;font-size:12.5px}
-.ev{display:grid;grid-template-columns:66px 52px 1fr;gap:14px;padding:5px 0;border-top:1px solid var(--line);animation:f .3s}
-@keyframes f{from{opacity:0}}
+#log{max-height:320px;overflow:auto;font-size:12.5px}
+.ev{display:grid;grid-template-columns:66px 52px 1fr;gap:14px;padding:5px 0;border-top:1px solid var(--line);animation:f .3s}@keyframes f{from{opacity:0}}
 .ev .k{color:var(--mut)}.ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c4c5c7}
 .ev.liq .k{color:var(--warn)}.ev.win .k,.ev.win .m{color:var(--pos)}.ev.alert .k{color:var(--neg)}.ev.park .k{color:var(--blue)}
-.kv{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-size:13px}.kv:last-child{border-bottom:1px solid var(--line)}
+.kv span:first-child{white-space:nowrap}.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}.kv:last-child{border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -51,25 +46,21 @@ section+section{margin-top:32px}
     <div class="num"><div class="v" id="n-all">—</div><div class="l">NET since start</div></div>
     <div class="num"><div class="v" id="n-land">—</div><div class="l">landed · lost</div></div>
     <div class="num"><div class="v" id="n-park">—</div><div class="l">parked now</div></div>
-    <div class="num"><div class="v" id="n-liq">—</div><div class="l">public races seen</div></div>
+    <div class="num"><div class="v" id="n-bps">—</div><div class="l">blocks / s</div></div>
   </div>
-
-  <div class="radar">
-    <div class="rhead">
-      <div class="feed mono"><b id="fprice">—</b><span id="fname">waiting for prices</span></div>
-      <div class="ctl mono" id="zoom"></div>
-    </div>
-    <canvas id="main"></canvas>
-    <canvas id="lanesC"></canvas>
-    <div class="sparks mono" id="sparks"></div>
+  <div class="hero">
+    <canvas id="chain"></canvas>
+    <div id="tip" class="mono"></div>
+    <div class="legend"><span><i style="background:#5a5e66"></i>plan priced</span><span><i style="background:var(--fg)"></i>price update</span>
+      <span><i style="background:var(--warn)"></i>liquidation by a rival</span><span><i style="background:var(--blue)"></i>our tx, parked</span>
+      <span><i style="background:var(--pos)"></i>ours, landed</span><span class="faint">top face brightness = base fee · hover a block for its events</span></div>
   </div>
-
   <div class="grid">
-    <section><h2>Activity</h2><div id="feedlog" class="mono"></div></section>
+    <section><h2>Activity</h2><div id="log" class="mono"></div></section>
     <div>
+      <section><h2>Lanes</h2><div id="lanes" class="mono"></div></section>
       <section><h2>Wallets</h2><div id="wallets" class="mono"></div></section>
       <section><h2>Races</h2><div id="races" class="mono"></div></section>
-      <section><h2>Bot</h2><div id="m1" class="mono"></div></section>
     </div>
   </div>
 </div>
@@ -78,108 +69,101 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const usd=c=>(c<0?"−$":"$")+(Math.abs(c)/100).toFixed(2), sign=c=>c>0?"pos":c<0?"neg":"";
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const C={bg:css("--bg"),fg:css("--fg"),mut:css("--mut"),faint:css("--faint"),line:css("--line"),pos:css("--pos"),neg:css("--neg"),warn:css("--warn"),blue:css("--blue")};
+const C={bg:css("--bg"),fg:css("--fg"),mut:css("--mut"),faint:css("--faint"),line:css("--line"),pos:css("--pos"),warn:css("--warn"),blue:css("--blue"),neg:css("--neg")};
+const TILE={plan:"#5a5e66",price:C.fg,liq:C.warn,win:C.pos};
+const ORDER={win:0,liq:1,price:2,plan:3};
 const DPR=Math.max(1,window.devicePixelRatio||1);
-function fit(cv){const r=cv.getBoundingClientRect();if(cv.width!==Math.round(r.width*DPR)){cv.width=Math.round(r.width*DPR);cv.height=Math.round(r.height*DPR)}const x=cv.getContext("2d");x.setTransform(DPR,0,0,DPR,0,0);return [x,r.width,r.height]}
 
-// ---------------- data from the stream
-const feeds={};            // name -> [{t, p}]
-const liqs=[];             // {t, coll, cls, repaid, ours}
-const laneHist={1:[],2:[]};// lane -> [{key, from, to, win}]
-let focus=null, windowSec=900, publicRaces=0, lanesNow=[], laneTrig={};
-const norm=s=>s.toUpperCase().replace(/^CB/,"CB").replace(/\s+/g,"");
-function onPrice(l,t){const m=l.match(/PRICE\s+block\s+\d+\s+(.+?)\s{2,}([\d.]+)\s*->\s*([\d.]+)/);if(!m)return;
-  const name=m[1].trim(), from=+m[2], to=+m[3]; const s=feeds[name]||(feeds[name]=[]);
-  if(!s.length)s.push({t:t-1,p:from}); s.push({t,p:to}); if(s.length>3000)s.splice(0,s.length-3000);
-  if(!focus)setFocus(name); else drawSparks()}
-function onLiq(l,t){const m=l.match(/LIQ\s+morpho\s+(\S+?)\/\S+\s+\S+\s+block\s+\d+\s+by\s+\S+:\s+repaid\s+([\d.]+)\s+(\S+).*·\s+([A-Z-]+)/);if(!m)return;
-  const ours=/\bWON\b|landed/.test(l); liqs.push({t,coll:m[1],repaid:+m[2],cls:m[4],ours}); if(m[4]==="SAME-BLOCK")publicRaces++; if(liqs.length>4000)liqs.shift()}
-function feedOfColl(coll){if(!coll)return null;const c=norm(coll),bare=c.replace(/^CB/,"");
-  const names=Object.keys(feeds);return names.find(n=>norm(n).startsWith(c+"/"))||names.find(n=>norm(n).startsWith(bare+"/"))||names.find(n=>norm(n).startsWith((bare==="WETH"?"ETH":bare)+"/"))}
-function setFocus(n){focus=n;$("fname").textContent=n+" · chainlink";drawSparks()}
-const zooms={"2m":120,"15m":900,"1h":3600,"6h":21600};
-$("zoom").innerHTML=Object.keys(zooms).map(k=>`<a data-z="${k}" class="${zooms[k]===windowSec?"on":""}">${k}</a>`).join("");
-$("zoom").onclick=e=>{const z=e.target.dataset.z;if(!z)return;windowSec=zooms[z];document.querySelectorAll("#zoom a").forEach(a=>a.classList.toggle("on",a.dataset.z===z))};
+// ---------------- state of the chain
+const blocks=new Map();   // number -> {ts, fee, tiles:[{k,txt}], born}
+let target=0, shown=0, arrivals=[], lanesNow=[], laneCount=0, flights=[];
+function blockOf(n){let b=blocks.get(n);if(!b){b={ts:0,fee:0,tiles:[],born:performance.now()};blocks.set(n,b)}return b}
+function onBlock(l){const [,n,ts,fee]=l.split(" ").map(Number);const b=blockOf(n);b.ts=ts;b.fee=fee;if(n>target)target=n;if(!shown)shown=n-30;
+  arrivals.push(Date.now());if(blocks.size>400){const keys=[...blocks.keys()].sort((a,b)=>a-b);for(const k of keys.slice(0,blocks.size-400))blocks.delete(k)}}
+function tileFor(l){const m=l.match(/block (\d+)/);if(!m)return;const n=+m[1];let k=null,txt=l.replace(/\s{2,}/g," ");
+  if(l.startsWith("PRICE"))k="price";else if(l.startsWith("DECIDE"))k="plan";else if(l.startsWith("LIQ"))k=/\bWON\b|landed/.test(l)?"win":"liq";
+  if(!k)return;const b=blockOf(n);if(b.tiles.length<25)b.tiles.push({k,txt});b.tiles.sort((a,c)=>ORDER[a.k]-ORDER[c.k]);
+  if(k==="win")flights.push({n,t:0})}
 
-// ---------------- the main radar
-function draw(){
-  const [x,W,H]=fit($("main")); x.clearRect(0,0,W,H);
-  const now=Date.now(), t0=now-windowSec*1000, padL=8, padR=150, plotW=W-padL-padR, X=t=>padL+(t-t0)/(windowSec*1000)*plotW;
-  // block grid: one faint line per 5 s at 15m, per second at 2m; drifts left with time
-  const step=windowSec<=120?5000:windowSec<=900?60000:windowSec<=3600?300000:1800000;
-  x.strokeStyle=C.line;x.lineWidth=1;for(let t=Math.ceil(t0/step)*step;t<now;t+=step){const xx=Math.round(X(t))+.5;x.beginPath();x.moveTo(xx,0);x.lineTo(xx,H-18);x.stroke()}
-  x.fillStyle=C.faint;x.font="10px ui-monospace,Menlo,monospace";const lab=windowSec<=120?10000:windowSec<=900?120000:windowSec<=3600?600000:3600000;
-  for(let t=Math.ceil(t0/lab)*lab;t<now;t+=lab){x.fillText(new Date(t).toLocaleTimeString("en-GB",{hour12:false}).slice(0,windowSec>3600?5:8),X(t)+3,H-5)}
-  const s=feeds[focus]; if(!s||!s.length){x.fillStyle=C.mut;x.font="13px ui-sans-serif,system-ui";x.fillText("waiting for the first price update…",padL+4,H/2);return}
-  // visible points + range (include trigger lines of parked plans on this feed)
-  let pts=s.filter(p=>p.t>=t0); const before=s.filter(p=>p.t<t0).pop(); if(before)pts=[{t:t0,p:before.p},...pts]; if(!pts.length)pts=[{t:t0,p:s[s.length-1].p}];
-  const cur=s[s.length-1].p; pts.push({t:now,p:cur});
-  const trig=lanesNow.filter(l=>feedOfColl(l.coll)===focus&&laneTrig[l.key]).map(l=>({l,p:laneTrig[l.key]}));
-  let lo=Math.min(...pts.map(p=>p.p),...trig.map(z=>z.p)), hi=Math.max(...pts.map(p=>p.p),...trig.map(z=>z.p));
-  const pad=Math.max((hi-lo)*.18,cur*.0012); lo-=pad; hi+=pad; const Y=p=>12+(hi-p)/(hi-lo)*(H-42);
-  // price scale ticks on the right
-  x.fillStyle=C.faint;x.textAlign="left";for(let i=0;i<=4;i++){const p=lo+(hi-lo)*i/4;x.fillText(p.toFixed(p>100?2:4),W-padR+12,Y(p)+3)}
-  // liquidation hairlines on this feed
-  const fc=focus.split("/")[0].trim();
-  let lastLX=-1e9,lane=0;
-  for(const q of liqs){if(q.t<t0)continue;const cn=norm(q.coll),f=norm(fc);if(!(cn===f||cn.replace(/^CB/,"")===f.replace(/^CB/,"")||(cn==="WETH"&&f==="ETH")))continue;
-    const xx=X(q.t),col=q.ours?C.pos:q.cls==="SAME-BLOCK"?C.warn:C.faint;x.strokeStyle=col;x.globalAlpha=q.ours?1:.6;x.beginPath();x.moveTo(xx,10);x.lineTo(xx,H-20);x.stroke();x.globalAlpha=1;
-    if(q.repaid>=100||q.ours){lane=xx-lastLX<70?(lane+1)%4:0;lastLX=xx;x.fillStyle=col;x.fillText((q.ours?"won ":"")+"$"+Math.round(q.repaid).toLocaleString(),xx+3,22+lane*12)}}
-  // trigger lines of our parked plans
-  for(const z of trig){const y=Y(z.p),l=z.l;x.strokeStyle=C.blue;x.setLineDash([4,5]);x.lineDashOffset=-(now/60)%9;x.beginPath();x.moveTo(padL,y);x.lineTo(W-padR,y);x.stroke();x.setLineDash([]);
-    const dist=(cur-z.p)/cur*100;x.fillStyle=C.blue;x.fillText(`lane ${l.lane} · ${usd(l.net_cents)} · ${Math.abs(dist).toFixed(2)}% away${l.p20>=0?" · P20 "+Math.round(l.p20*100)+"%":""}`,padL+6,y-6)}
-  // the price: step line (Chainlink answers hold until the next round)
-  x.strokeStyle=C.fg;x.lineWidth=1.4;x.beginPath();pts.forEach((p,i)=>{const xx=X(p.t),yy=Y(p.p);if(!i)x.moveTo(xx,yy);else{x.lineTo(xx,Y(pts[i-1].p));x.lineTo(xx,yy)}});x.stroke();x.lineWidth=1;
-  // soft fill under the line
-  const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,"rgba(236,236,234,.07)");g.addColorStop(1,"rgba(236,236,234,0)");x.fillStyle=g;
-  x.beginPath();pts.forEach((p,i)=>{const xx=X(p.t),yy=Y(p.p);if(!i)x.moveTo(xx,yy);else{x.lineTo(xx,Y(pts[i-1].p));x.lineTo(xx,yy)}});x.lineTo(X(now),H-20);x.lineTo(X(pts[0].t),H-20);x.closePath();x.fill();
-  // the live head: a pulse at "now"
-  const hx=X(now),hy=Y(cur),r=3+2*(1+Math.sin(now/260));x.fillStyle=C.fg;x.beginPath();x.arc(hx,hy,2.6,0,7);x.fill();x.strokeStyle="rgba(236,236,234,.35)";x.beginPath();x.arc(hx,hy,r+2,0,7);x.stroke();
-  x.fillStyle=C.fg;x.font="12px ui-monospace,Menlo,monospace";x.fillText(cur.toFixed(cur>100?2:4),hx+10,hy+4);
-  $("fprice").textContent=cur.toFixed(cur>100?2:4);
-}
-// lanes timeline under the radar: what each lane held over the same window
-function drawLanes(){const [x,W,H]=fit($("lanesC"));x.clearRect(0,0,W,H);const now=Date.now(),t0=now-windowSec*1000,padL=8,padR=150,plotW=W-padL-padR,X=t=>padL+Math.max(0,(t-t0))/(windowSec*1000)*plotW;
-  x.font="10px ui-monospace,Menlo,monospace";
-  [1,2].forEach((ln,i)=>{const y=10+i*26;x.fillStyle=C.faint;x.fillText("lane "+ln,W-padR+12,y+9);x.fillStyle=C.line;x.fillRect(padL,y+3,plotW,1);
-    for(const seg of laneHist[ln]){const to=seg.to||now;if(to<t0)continue;x.fillStyle=seg.win?C.pos:C.blue;x.globalAlpha=seg.to?.45:.9;x.fillRect(X(seg.from),y,Math.max(2,X(to)-X(seg.from)),7);x.globalAlpha=1}})}
-function loop(){draw();drawLanes();requestAnimationFrame(loop)} requestAnimationFrame(loop);
-
-// small sparklines for every feed: click to focus
-function drawSparks(){const names=Object.keys(feeds).sort((a,b)=>feeds[b].length-feeds[a].length).slice(0,12);
-  const box=$("sparks"); box.innerHTML=names.map(n=>{const s=feeds[n],p=s[s.length-1].p,first=s[0].p,ch=(p-first)/first*100;
-    return `<div class="sp ${n===focus?"on":""}" data-n="${esc(n)}"><div class="n">${esc(n)}</div><div class="p">${p.toFixed(p>100?2:4)} <span class="${ch<0?"neg":ch>0?"pos":"faint"}" style="font-size:11px">${ch>=0?"+":""}${ch.toFixed(2)}%</span></div><canvas></canvas></div>`}).join("");
-  box.querySelectorAll(".sp").forEach(d=>{d.onclick=()=>setFocus(d.dataset.n);const s=feeds[d.dataset.n],[x,W,H]=fit(d.querySelector("canvas"));
-    const ps=s.slice(-120),lo=Math.min(...ps.map(p=>p.p)),hi=Math.max(...ps.map(p=>p.p)),t0=ps[0].t,t1=Date.now();x.strokeStyle=d.dataset.n===focus?C.fg:C.mut;x.lineWidth=1;x.beginPath();
-    ps.forEach((p,i)=>{const xx=(p.t-t0)/Math.max(1,t1-t0)*W,yy=hi===lo?H/2:2+(hi-p.p)/(hi-lo)*(H-4);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.lineTo(W,hi===lo?H/2:2+(hi-ps[ps.length-1].p)/(hi-lo)*(H-4));x.stroke()})}
+// ---------------- drawing
+const cv=$("chain"),S=66,D=18,GAP=14,STEP=S+GAP+D;
+let hover=null;
+function fit(){const r=cv.getBoundingClientRect();if(cv.width!==Math.round(r.width*DPR)){cv.width=Math.round(r.width*DPR);cv.height=Math.round(r.height*DPR)}const x=cv.getContext("2d");x.setTransform(DPR,0,0,DPR,0,0);return [x,r.width,r.height]}
+function cube(x,X,Y,fee,maxFee,alpha,outline){
+  const top=fee&&maxFee?0.08+0.22*Math.min(1,fee/maxFee):0.1;
+  x.globalAlpha=alpha;
+  if(outline){x.setLineDash([3,4]);x.strokeStyle=C.mut}else x.setLineDash([]);
+  // top face
+  x.beginPath();x.moveTo(X,Y);x.lineTo(X+D,Y-D);x.lineTo(X+S+D,Y-D);x.lineTo(X+S,Y);x.closePath();
+  x.fillStyle=outline?"transparent":`rgba(236,236,234,${top.toFixed(3)})`;x.fill();if(outline)x.stroke();
+  // side face
+  x.beginPath();x.moveTo(X+S,Y);x.lineTo(X+S+D,Y-D);x.lineTo(X+S+D,Y+S-D);x.lineTo(X+S,Y+S);x.closePath();
+  x.fillStyle=outline?"transparent":"#0f1013";x.fill();if(outline)x.stroke();
+  // front face
+  x.fillStyle=outline?"transparent":"#15171b";x.fillRect(X,Y,S,S);
+  x.strokeStyle=outline?C.mut:"#24272d";x.lineWidth=1;x.strokeRect(X+.5,Y+.5,S-1,S-1);
+  x.setLineDash([]);x.globalAlpha=1}
+function tiles(x,X,Y,list,a){const n=5,ts=9,g=3,pad=(S-(n*ts+(n-1)*g))/2;
+  list.slice(0,25).forEach((tl,i)=>{const cx=X+pad+(i%n)*(ts+g),cy=Y+pad+Math.floor(i/n)*(ts+g);
+    x.fillStyle=TILE[tl.k];x.globalAlpha=(tl.k==="plan"?.8:1)*a;
+    if(tl.k==="win"||tl.k==="liq"){x.shadowColor=TILE[tl.k];x.shadowBlur=tl.k==="win"?10:6}
+    x.fillRect(cx,cy,ts,ts);x.shadowBlur=0;x.globalAlpha=1})}
+let last=performance.now();
+function frame(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+  // the conveyor moves at the chain's pace and catches up smoothly after a burst of blocks
+  const lag=target-shown;shown+=Math.min(lag,dt*(5+Math.max(0,lag-6)*1.2));
+  const [x,W,H]=fit();x.clearRect(0,0,W,H);
+  const seqW=270,rightX=W-seqW-S-D-30,baseY=H/2-S/2+14;
+  // floor line + block numbers
+  x.strokeStyle=C.line;x.beginPath();x.moveTo(0,baseY+S+26.5);x.lineTo(rightX+S+D,baseY+S+26.5);x.stroke();
+  const fees=[...blocks.values()].map(b=>b.fee).filter(Boolean),maxFee=fees.length?Math.max(...fees):0;
+  hover=null;x.font="10px ui-monospace,Menlo,monospace";
+  for(const [n,b] of blocks){const X=rightX-(shown-n)*STEP;if(X<-STEP||X>rightX+1)continue;
+    const fadeIn=Math.min(1,(now-b.born)/350),edge=Math.min(1,X/160);const a=Math.max(0,Math.min(fadeIn,edge));
+    cube(x,X,baseY,b.fee,maxFee,a,false);tiles(x,X,baseY,b.tiles,a);
+    if(n%5===0){x.fillStyle=C.faint;x.globalAlpha=a;x.fillText("#"+n.toLocaleString(),X,baseY+S+20);x.globalAlpha=1}
+    const big=b.tiles.find(t=>t.k==="win"||t.k==="liq");if(big){const m=big.txt.match(/repaid ([\d.]+)/);if(m&&+m[1]>=100){x.fillStyle=TILE[big.k];x.globalAlpha=a;x.fillText("$"+Math.round(+m[1]).toLocaleString(),X,baseY-D-8);x.globalAlpha=1}}
+    if(mouse&&mouse.x>=X&&mouse.x<=X+S+D&&mouse.y>=baseY-D&&mouse.y<=baseY+S)hover={n,b,X}}
+  // sequencer: the "next block" where our validity txs wait
+  const SX=W-seqW+20;x.strokeStyle=C.line;x.beginPath();x.moveTo(SX-34.5,baseY-D-30);x.lineTo(SX-34.5,baseY+S+40);x.stroke();x.fillStyle=C.mut;x.font="11px ui-monospace,Menlo,monospace";x.fillText("sequencer · next block",SX,baseY-D-12);
+  cube(x,SX,baseY,0,0,1,true);
+  const parked=lanesNow.length;for(let i=0;i<Math.max(laneCount,parked);i++){const p=lanesNow.find(l=>l.lane===i+1);
+    const tx=SX+10+i*20,ty=baseY+S/2-7;x.fillStyle=p?C.blue:"#1d2026";if(p){x.shadowColor=C.blue;x.shadowBlur=8+6*Math.sin(now/400+i);x.globalAlpha=.75+.25*Math.sin(now/400+i)}
+    x.fillRect(tx,ty,13,13);x.shadowBlur=0;x.globalAlpha=1}
+  x.font="11px ui-monospace,Menlo,monospace";lanesNow.slice(0,3).forEach((p,i)=>{x.fillStyle=C.blue;x.fillText(`lane ${p.lane}`,SX,baseY+S+28+i*16);x.fillStyle=C.mut;x.fillText(`${p.coll||""} ${usd(p.net_cents)}${p.gap_pct?" · "+p.gap_pct.toFixed(2)+"% away":""}`,SX+52,baseY+S+28+i*16)});if(!lanesNow.length){x.fillStyle=C.faint;x.fillText("no parked tx",SX,baseY+S+28)}x.font="10px ui-monospace,Menlo,monospace";
+  // a win flies from the sequencer into its block
+  for(let i=flights.length-1;i>=0;i--){const f=flights[i];f.t+=dt*.9;const toX=rightX-(shown-f.n)*STEP+S/2,fx=SX+S/2,p=Math.min(1,f.t),e=1-Math.pow(1-p,3);
+    const px=fx+(toX-fx)*e,py=baseY+S/2-Math.sin(p*Math.PI)*60;x.fillStyle=C.pos;x.shadowColor=C.pos;x.shadowBlur=16;x.fillRect(px-5,py-5,10,10);x.shadowBlur=0;if(f.t>=1)flights.splice(i,1)}
+  // hover tooltip
+  const tip=$("tip");if(hover){const b=hover.b,lines=b.tiles.map(t=>`<div class="${t.k==="liq"?"warn":t.k==="win"?"pos":t.k==="price"?"":"mut"}">${esc(t.txt.slice(0,96))}</div>`).join("")||'<div class="faint">no events of ours in this block</div>';
+    tip.innerHTML=`<div class="h">block ${hover.n.toLocaleString()}</div><div class="mut">base fee ${(b.fee/1e9).toFixed(4)} gwei${b.ts?" · "+new Date(b.ts*1000).toLocaleTimeString("en-GB",{hour12:false}):""}</div>${lines}`;
+    tip.style.display="block";tip.style.left=Math.min(hover.X+S+D+10,W-260)+"px";tip.style.top=(baseY-20)+"px"}else tip.style.display="none";
+  const nowMs=Date.now();arrivals=arrivals.filter(t=>nowMs-t<10000);$("n-bps").textContent=(arrivals.length/10).toFixed(1);
+  requestAnimationFrame(frame)}
+let mouse=null;cv.addEventListener("mousemove",e=>{const r=cv.getBoundingClientRect();mouse={x:e.clientX-r.left,y:e.clientY-r.top}});cv.addEventListener("mouseleave",()=>mouse=null);
+requestAnimationFrame(frame);
 
 // ---------------- activity log
-function kindOf(l){if(l.startsWith("PRICE"))return"price";if(l.startsWith("DECIDE"))return"decide";if(l.startsWith("validity:")&&l.includes(" parked ("))return"park";
+function kindOf(l){if(l.startsWith("BLOCK"))return"block";if(l.startsWith("PRICE"))return"price";if(l.startsWith("DECIDE"))return"decide";if(l.startsWith("validity:")&&l.includes(" parked ("))return"park";
   if(l.startsWith("LIQ"))return"liq";if(l.includes("ALERT"))return"alert";if(/\b(landed|WON)\b/.test(l)&&!l.includes("watchdog"))return"win";if(l.startsWith("status")||l.startsWith("SLOW"))return"";return"note"}
-function add(e){const l=e.line,k=kindOf(l);if(k==="price")onPrice(l,e.t);if(k==="liq")onLiq(l,e.t);if(!k||k==="decide")return;
+function add(e){const l=e.line,k=kindOf(l);if(k==="block"){onBlock(l);return}tileFor(l);if(!k||k==="decide")return;
   const msg=l.replace(/^(liqbot\s+)?ALERT\s+/,"").replace(/^(PRICE|LIQ|validity:)\s+/,"").replace(/\s{2,}/g," ");
   const d=document.createElement("div");d.className="ev "+k;d.innerHTML=`<span class="faint">${new Date(e.t).toLocaleTimeString("en-GB",{hour12:false})}</span><span class="k">${k}</span><span class="m" title="${esc(l)}">${esc(msg)}</span>`;
-  const f=$("feedlog");f.prepend(d);while(f.children.length>250)f.lastChild.remove()}
+  const f=$("log");f.prepend(d);while(f.children.length>250)f.lastChild.remove()}
 
 // ---------------- state
 const kv=o=>{const e=Object.entries(o||{}).sort((a,b)=>b[1]-a[1]);return e.length?e.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span>${typeof v==="number"?v.toLocaleString():v}</span></div>`).join(""):'<div class="kv"><span class="faint">none yet</span><span></span></div>'};
-async function poll(){try{const s=await (await fetch("state")).json(),now=Date.now();
+async function poll(){try{const s=await (await fetch("state")).json();
   const age=s.head_age_sec;$("dot").classList.toggle("on",age>0&&age<30);
   $("st").innerHTML=`${s.live?"live":"dry-run"} · block ${s.block?Math.round(s.block).toLocaleString():"—"} · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+" s":"—"}</span>`;
   if(s.m1){const m=s.m1;$("n-net").innerHTML=`<span class="${sign(m.NetDayCents)}">${usd(m.NetDayCents)}</span>`;$("n-all").innerHTML=`<span class="${sign(m.NetAllCents)}">${usd(m.NetAllCents)}</span>`;
-    $("n-land").innerHTML=`<span class="${m.Landed>0?"pos":""}">${m.Landed}</span> <span class="faint">·</span> ${m.Lost}`;
-    $("m1").innerHTML=kv({sent:m.Sent,landed:m.Landed,reverted:m.Reverted,lost:m.Lost,"gas today":usd(m.GasDayCents),"kill switch":m.Killed?"ON":"off"})}
-  lanesNow=s.lanes||[];const n=Math.max(s.lane_count||0,lanesNow.length);$("n-park").textContent=lanesNow.length+(n?" / "+n:"");
-  $("n-liq").textContent=(s.liqs&&s.liqs["SAME-BLOCK"])||publicRaces||0;
-  // trigger price of each parked plan: the focus feed's price when we first saw it, moved by its gap
-  for(const l of lanesNow){if(!laneTrig[l.key]){const f=feedOfColl(l.coll),fs=f&&feeds[f];if(fs&&fs.length&&l.gap_pct>0){const p=fs[fs.length-1].p;laneTrig[l.key]=l.below?p*(1-l.gap_pct/100):p*(1+l.gap_pct/100)}}
-    const h=laneHist[l.lane]||(laneHist[l.lane]=[]),lastSeg=h[h.length-1];if(!lastSeg||lastSeg.key!==l.key||lastSeg.to){if(lastSeg&&!lastSeg.to)lastSeg.to=now;h.push({key:l.key,from:now-l.age_sec*1000,to:0})}}
-  for(const ln of [1,2]){const h=laneHist[ln],lastSeg=h[h.length-1];if(lastSeg&&!lastSeg.to&&!lanesNow.find(l=>l.lane===ln&&l.key===lastSeg.key))lastSeg.to=now;if(h.length>500)h.splice(0,h.length-500)}
-  if(lanesNow.length&&lanesNow[0].coll){const f=feedOfColl(lanesNow[0].coll);if(f&&f!==focus&&!window.userFocus)setFocus(f)}
+    $("n-land").innerHTML=`<span class="${m.Landed>0?"pos":""}">${m.Landed}</span> <span class="faint">·</span> ${m.Lost}`}
+  lanesNow=s.lanes||[];laneCount=s.lane_count||0;$("n-park").textContent=lanesNow.length+(laneCount?" / "+laneCount:"");
+  $("lanes").innerHTML=Array.from({length:Math.max(laneCount,lanesNow.length)},(_,i)=>{const p=lanesNow.find(l=>l.lane===i+1);
+    return p?`<div class="kv"><span class="blue">lane ${i+1}</span><span>${esc(p.pair||"")} ${usd(p.net_cents)} · ${p.tip_gwei.toFixed(1)} gwei${p.gap_pct?" · "+p.gap_pct.toFixed(2)+"% away":""}${p.p20>=0?" · P20 "+Math.round(p.p20*100)+"%":""}</span></div>`:`<div class="kv"><span class="mut">lane ${i+1}</span><span class="faint">free</span></div>`}).join("")||'<div class="kv"><span class="faint">no validity lanes</span><span></span></div>';
   $("wallets").innerHTML=(s.wallets||[]).map(w=>`<div class="kv"><span class="mut">${esc(w.label.toLowerCase())}</span><span>${w.eth>=0?w.eth.toFixed(5)+" ETH":'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</span></div>`).join("")||'<div class="kv"><span class="faint">—</span><span></span></div>';
   $("races").innerHTML=kv(s.races);
 }catch(e){$("dot").classList.remove("on");$("st").textContent="no connection"}}
-$("sparks").addEventListener("click",()=>window.userFocus=true);
 const es=new EventSource("events");es.onmessage=m=>add(JSON.parse(m.data));es.onerror=()=>$("dot").classList.remove("on");
 poll();setInterval(poll,3000);
 </script>
