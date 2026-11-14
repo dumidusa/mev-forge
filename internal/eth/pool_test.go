@@ -57,3 +57,25 @@ func TestSiblingKeepsThePool(t *testing.T) {
 		t.Fatalf("sibling pool %v", s.Pool)
 	}
 }
+
+// 2026-11-14 live: a pool member out of free quota answered HTTP 402 with a text body ("Out of ..."); the client
+// failed the call ("decode response: invalid character 'O'") instead of moving on: 14 in-time races lost.
+func TestPoolSkipsAMemberThatAnswers402OrNonJSON(t *testing.T) {
+	ok := `{"jsonrpc":"2.0","id":1,"result":"0x3"}`
+	var a, b, c atomic.Int64
+	paid, html, good := node(402, "Out of credits", &a), node(200, "<html>oops</html>", &b), node(200, ok, &c)
+	defer paid.Close()
+	defer html.Close()
+	defer good.Close()
+	cl := NewClient(paid.URL)
+	cl.Pool = []string{html.URL, good.URL}
+	var out string
+	for i := 0; i < 6; i++ {
+		if err := cl.Call(context.Background(), "eth_blockNumber", nil, &out); err != nil || out != "0x3" {
+			t.Fatalf("call %d: %v %q", i, err, out)
+		}
+	}
+	if c.Load() != 6 {
+		t.Fatalf("every call must end on the good member: %d", c.Load())
+	}
+}

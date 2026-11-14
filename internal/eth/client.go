@@ -407,8 +407,17 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			continue
 		}
 		var r response
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return fmt.Errorf("%s: decode response: %w (http %d)", method, err, resp.StatusCode)
+		if err := json.Unmarshal(raw, &r); err != nil || resp.StatusCode == 402 || resp.StatusCode == 403 {
+			// 2026-11-14: a free provider out of quota answers 402 / 403 or a text page, not JSON-RPC: that endpoint
+			// is out, not the call -> the next one at once (14 in-time races were lost failing here instead)
+			if err == nil {
+				err = fmt.Errorf("http %d", resp.StatusCode)
+			}
+			lastErr = fmt.Errorf("%s: decode response: %w (http %d)", method, err, resp.StatusCode)
+			if next() {
+				continue
+			}
+			return lastErr
 		}
 		if r.Error != nil {
 			if IsThrottle(r.Error) {
