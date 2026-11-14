@@ -110,7 +110,43 @@ func TestPoolOverflowKeepsThePrimaryFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if d.Load() != 6 || e.Load() != 3 || f.Load() != 3 {
-		t.Fatalf("main %d, overflow %d / %d (want 6, 3 / 3)", d.Load(), e.Load(), f.Load())
+	if d.Load() != 1 || e.Load() != 3 || f.Load() != 3 {
+		t.Fatalf("main %d, overflow %d / %d (want 1: benched after its 429, then 3 / 3)", d.Load(), e.Load(), f.Load())
+	}
+}
+
+// 2026-11-14: the pool remembers refusals. A 429 benches that endpoint 2 s (a burst goes straight to the others,
+// no wasted round-trip per call); a 402 / 403 (quota gone) benches it 30 min. A benched one is still tried last.
+func TestPoolBenchesRefusingEndpoints(t *testing.T) {
+	ok := `{"jsonrpc":"2.0","id":1,"result":"0x1"}`
+	var a, b, c atomic.Int64
+	busy, dry, good := node(429, "", &a), node(402, "Out of credits", &b), node(200, ok, &c)
+	defer busy.Close()
+	defer dry.Close()
+	defer good.Close()
+	cl := NewClient(busy.URL)
+	cl.Pool, cl.PoolOverflow = []string{dry.URL, good.URL}, true
+	var out string
+	for i := 0; i < 10; i++ {
+		if err := cl.Call(context.Background(), "eth_blockNumber", nil, &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.Load() != 10 {
+		t.Fatalf("every call must end on the good member: %d", c.Load())
+	}
+	if a.Load() > 1 || b.Load() > 1 {
+		t.Fatalf("benched endpoints must not be asked again soon: 429 one %d, 402 one %d", a.Load(), b.Load())
+	}
+	// all benched -> still tried (never zero endpoints)
+	var d atomic.Int64
+	only := node(429, "", &d)
+	defer only.Close()
+	cl2 := NewClient(only.URL)
+	cl2.MaxThrottleRetries = 0
+	_ = cl2.Call(context.Background(), "eth_blockNumber", nil, &out)
+	_ = cl2.Call(context.Background(), "eth_blockNumber", nil, &out)
+	if d.Load() != 2 {
+		t.Fatalf("a lone benched endpoint is still used: %d", d.Load())
 	}
 }

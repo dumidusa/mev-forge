@@ -33,10 +33,15 @@ func TestFallbackOnThrottle(t *testing.T) {
 	if a.Load() != 1 || b.Load() != 1 || c.Stats.Fallbacks.Load() != 1 || c.Stats.Throttled.Load() != 0 || time.Since(t0) > 500*time.Millisecond {
 		t.Fatalf("primary %d secondary %d fallbacks %d throttled %d", a.Load(), b.Load(), c.Stats.Fallbacks.Load(), c.Stats.Throttled.Load())
 	}
-	// the next call starts at the primary again
+	// 2026-11-14: a throttled primary is benched 2 s (the next calls skip it), then it is the primary again
+	_ = c.Call(context.Background(), "eth_blockNumber", nil, &out)
+	if a.Load() != 1 {
+		t.Fatal("a primary that just answered 429 is skipped while benched")
+	}
+	c.bench.Store(pri.URL, time.Now().Add(-time.Second)) // the bench ran out
 	_ = c.Call(context.Background(), "eth_blockNumber", nil, &out)
 	if a.Load() != 2 {
-		t.Fatal("each call starts at the primary")
+		t.Fatal("after the bench each call starts at the primary again")
 	}
 }
 

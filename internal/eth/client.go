@@ -103,6 +103,7 @@ type Client struct {
 	// last much longer this way (round-robin used up a pool member's daily quota -> HTTP 402).
 	PoolOverflow bool
 	rr           atomic.Uint64
+	bench        sync.Map // url -> time.Time: refused recently, tried after the others until then (2026-11-14)
 	HTTP         *http.Client
 	MaxRetries   int // transport / 5xx errors
 	// MaxThrottleRetries: attempts after a 429 / capacity error. Waits grow
@@ -264,6 +265,37 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 // order: the endpoints for one call. Without a Pool: URL, then Fallback (the primary stays the primary). With a
 // Pool: URL + Pool rotated by one per call (round-robin), then Fallback.
 func (c *Client) order() []string {
+	return c.benchLast(c.rawOrder())
+}
+
+// Bench times (2026-11-14): a 429 = busy right now; a 402 / 403 / non-JSON page = this endpoint's free quota is gone.
+const (
+	benchBusy = 2 * time.Second
+	benchDry  = 30 * time.Minute
+)
+
+func (c *Client) benchURL(u string, d time.Duration) { c.bench.Store(u, time.Now().Add(d)) }
+
+// benchLast keeps the order but moves endpoints that refused recently to the end: a burst skips a busy main RPC
+// without a wasted round-trip per call, and a dry quota is not asked again for 30 min. They stay in the list
+// (tried last), so a client never runs out of endpoints.
+func (c *Client) benchLast(urls []string) []string {
+	if len(urls) < 2 {
+		return urls
+	}
+	now := time.Now()
+	ok, later := make([]string, 0, len(urls)), []string(nil)
+	for _, u := range urls {
+		if t, b := c.bench.Load(u); b && now.Before(t.(time.Time)) {
+			later = append(later, u)
+			continue
+		}
+		ok = append(ok, u)
+	}
+	return append(ok, later...)
+}
+
+func (c *Client) rawOrder() []string {
 	if len(c.Pool) == 0 {
 		return append([]string{c.URL}, c.Fallback...)
 	}
@@ -404,6 +436,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			continue
 		}
 		if resp.StatusCode == 429 {
+			c.benchURL(urls[u], benchBusy)
 			if e := retryThrottle(fmt.Errorf("%s: http 429", method), resp.Header.Get("Retry-After")); e != nil {
 				return e
 			}
@@ -422,6 +455,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			if err == nil {
 				err = fmt.Errorf("http %d", resp.StatusCode)
 			}
+			c.benchURL(urls[u], benchDry)
 			lastErr = fmt.Errorf("%s: decode response: %w (http %d)", method, err, resp.StatusCode)
 			if next() {
 				continue
@@ -430,6 +464,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 		}
 		if r.Error != nil {
 			if IsThrottle(r.Error) {
+				c.benchURL(urls[u], benchBusy)
 				if e := retryThrottle(r.Error, ""); e != nil {
 					return e
 				}
