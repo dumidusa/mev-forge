@@ -23,6 +23,7 @@ type seqFake struct {
 	mu     sync.Mutex
 	store  map[string]string
 	parked int
+	reads  int // eth_getStorageAt calls
 }
 
 func (f *seqFake) Call(_ context.Context, method string, params []any, out any) error {
@@ -30,6 +31,7 @@ func (f *seqFake) Call(_ context.Context, method string, params []any, out any) 
 	defer f.mu.Unlock()
 	switch method {
 	case "eth_getStorageAt":
+		f.reads++
 		v, ok := f.store[params[1].(string)]
 		if !ok {
 			v = "0x" + strings.Repeat("0", 64)
@@ -108,5 +110,50 @@ func TestOnePositionNeverHoldsTwoLanesAcrossRounds(t *testing.T) {
 	err = vs.Send(ctx, Name, tx9)
 	if !errors.Is(err, validity.ErrParked) || len(vs.Waiting()) != 1 || f.parked != 1 {
 		t.Fatalf("the same position took a second lane: err %v, %d waiting, %d parked (want ErrParked, 1, 1)", err, len(vs.Waiting()), f.parked)
+	}
+}
+
+// Merge of W6.6 (SVR leftovers) with the round roll + the position lane key (review 2026-11-14). An SVR leftover
+// plan waits for the write of exactly ONE round (its price is that round's answer): it must never roll to another
+// round, its park must not spend a storage read on the roll check (it has seconds before the auction tx), and its
+// lane key keeps the round (two rounds of one position can never both fire: the position word pins each).
+func TestSVRLeftoverPlanNeverRolls(t *testing.T) {
+	o, h, _ := waiting(t)
+	tr := validity.Trigger{Feed: 0, Answer: *uint256.NewInt(209_000_000_000), Below: true}
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	ctx := context.Background()
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0x57b823541ab83ecdcd0b25a23d8fd572764d4ad9", Morpho: "0xmorpho", Trigger: tr, NextRound: 2242, SVRRound: 2242}
+	ops := m.Detect(ctx, strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+	if len(ops) != 1 {
+		t.Fatalf("ops %+v", ops)
+	}
+	p, err := m.Simulate(ctx, ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := m.Build(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := tx.Cond.(*validity.Cond)
+	if c.Round != nil || !strings.HasSuffix(c.Key, ":s2242") || c.Key != ops[0].Key {
+		t.Fatalf("SVR plan: Round %+v key %s, want no Round and the round-specific key %s", c.Round, c.Key, ops[0].Key)
+	}
+	pk, _ := crypto.HexToECDSA("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") // public Anvil key #0
+	f := &seqFake{store: map[string]string{}}
+	vs, err := validity.NewSender(f, f, []*signer.Signer{signer.New(pk, 8453)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vs.Send(ctx, Name, tx); err != nil || f.parked != 1 || f.reads != 0 {
+		t.Fatalf("park: %v, parked %d, storage reads %d (want 1 park, 0 reads before it)", err, f.parked, f.reads)
+	}
+	if got := vs.Waiting()[0].Tx.Cond.(*validity.Cond).Preds[0].Params["value"]; got != "0x8c2"+strings.Repeat("0", 20) {
+		t.Fatalf("parked round value %s, want 2,242 << 80", got)
 	}
 }

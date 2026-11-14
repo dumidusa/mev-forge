@@ -1,0 +1,18 @@
+{
+  "source": "results/60-svr-slot (tools/svr_slot_check.py, blocks 56,023,520..56,623,520, 10 PASS / 0 FAIL, 2026-11-12, OBSERVED)",
+  "slot": 13,
+  "bits": "80..111",
+  "note": "W6.6 allowlist: only these aggregators get SVR leftover plans. 0x440a3800... (XRP/USD) and 0xaa768940... (HYPE/USD) had no secondary update in the window: unproven, NOT listed. Add one only after svr_slot_check.py PASSES on it.",
+  "aggregators": [
+    "0x05c84a58fe042275b37db038baacd15f410c7bb0",
+    "0x137233996b6586a110bb7a753248e26cc0307b1b",
+    "0x243d5582c12c905c939f97e66f8ee0cdec80ce02",
+    "0x43151d66d653ad888bf909f006a01792d5f33243",
+    "0x540e67a10128a32bd7dee10067fd6e9c528201d3",
+    "0x57b823541ab83ecdcd0b25a23d8fd572764d4ad9",
+    "0xb00e68fb3754ee8cc7b5f61348a2f09d53fb2e0e",
+    "0xd175aa4ed3aeccd03266c2bbbb16b0b419d005aa",
+    "0xe5ec87a39445b8d5b751b116802a53c5ae7e9df1",
+    "0xfa9ebd1fc381c5babb495bb53664ae9b6665e4e4"
+  ]
+}

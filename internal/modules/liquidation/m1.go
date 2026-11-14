@@ -118,6 +118,11 @@ type Config struct {
 	// the same calldata until the plan is re-priced: its contract deadline must outlive that (0 = 360 s).
 	// Safe: the predicates pin the price round and the position word; minProfit still guards the sale
 	WaitDeadlineSec uint64
+	// SVRDeadlineSec (W6.6): the contract deadline of an SVR leftover plan (0 = 60 s, never above WaitDeadlineSec).
+	// The auction write comes seconds after the primary round, else the price turns public by the cutoff (30 s,
+	// results/57) and the slot is never written: a short deadline frees the lane (the Sender re-parks only
+	// while the deadline is ahead).
+	SVRDeadlineSec uint64
 
 	Bid bid.Rule // W5.2 priority fee; the zero Rule = no tip (bid 0)
 	// BidWaiting: the rule for waiting (validity) plans; the zero Rule = Bid. A lost validity tx costs $0, so
@@ -142,6 +147,10 @@ type Config struct {
 	// by ArmOf(borrower): the same borrower always gets the same level, so the win rate per level can be
 	// measured live (a lost validity tx costs $0). Floor / cap of the waiting rule stay.
 	BidLevels []uint64
+
+	// WinP (W6.6 step 4, nil = off): P(win the fee race at tipWei) for a plan of this GROSS (USD), from the OBSERVED
+	// winners (bid.WinModel). A waiting plan's lane priority is multiplied by it; ok=false keeps the old priority.
+	WinP func(grossUSD float64, tipWei uint64) (p float64, ok bool)
 
 	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
 	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
@@ -206,6 +215,12 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	}
 	if cfg.WaitDeadlineSec == 0 {
 		cfg.WaitDeadlineSec = 360 // covers re-parks until the plan is re-priced (150 blocks ~ 300 s) + one 60 s bound
+	}
+	if cfg.SVRDeadlineSec == 0 {
+		cfg.SVRDeadlineSec = 60
+	}
+	if cfg.SVRDeadlineSec > cfg.WaitDeadlineSec {
+		cfg.SVRDeadlineSec = cfg.WaitDeadlineSec
 	}
 	if cfg.GasFirst == 0 {
 		cfg.GasFirst = 600_000
@@ -360,11 +375,13 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		}
 		h := g[0].h
 		return append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
-			Key:         fmt.Sprintf("v:%s:%s:r%d", h.Key.Market.String(), h.Key.User.String(), w.NextRound),
-			EstNetCents: cents(est), Payload: c, Groups: gs})
+			Key: WaitKey(h.Key, &w), EstNetCents: cents(est), Payload: c, Groups: gs})
 	}
 	var out []strategy.Opportunity
-	if !m.cfg.WaitBatch {
+	// W6.6 step 3: an SVR round's leftovers always share ONE tx per market (1 lane = 1 batch); its order is the
+	// planner's (the auction tx takes the biggest, cmd/liqbot svrRank), so the first is the likeliest left
+	svr := len(items) > 0 && items[0].w.SVRRound != 0
+	if !m.cfg.WaitBatch && !svr {
 		for _, it := range items {
 			out = emit(out, []item{it})
 		}
@@ -379,11 +396,12 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		market morpho.ID
 		agg    string
 		round  uint32
+		svr    uint32
 	}
 	groups := map[gkey][]item{}
 	var order []gkey
 	for _, it := range items {
-		k := gkey{it.h.Key.Market, it.w.Aggregator, it.w.NextRound}
+		k := gkey{it.h.Key.Market, it.w.Aggregator, it.w.NextRound, it.w.SVRRound}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
@@ -404,6 +422,15 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 	return out
 }
 
+// WaitKey is a waiting plan's decision key: "v:<market>:<user>:r<next round>", or ":s<round>" for an SVR
+// leftover plan (W6.6: waits for that round's secondary write).
+func WaitKey(k morpho.PosKey, w *Watch) string {
+	if w.SVRRound != 0 {
+		return fmt.Sprintf("v:%s:%s:s%d", k.Market.String(), k.User.String(), w.SVRRound)
+	}
+	return fmt.Sprintf("v:%s:%s:r%d", k.Market.String(), k.User.String(), w.NextRound)
+}
+
 // firstOnly (X6): the guaranteed minProfit of a waiting batch = the FIRST borrower's sale on the batch's route
 // minus its repay and the slippage buffer (loan units). ok=false: no RouteQuoter, no profit, or it cannot pay gas.
 func (m *M1) firstOnly(ctx context.Context, c *cand, l *morpho.Liq, route dexquote.Route, gasLoan *uint256.Int) (uint256.Int, bool) {
@@ -414,7 +441,7 @@ func (m *M1) firstOnly(ctx context.Context, c *cand, l *morpho.Liq, route dexquo
 	}
 	outs, err := rq.SellOn(ctx, route, []*uint256.Int{&l.SeizedAssets}, c.block.Hash)
 	if err == nil && len(outs) == 1 && c.watch != nil {
-		outs[0] = atTrigger(outs[0], c.watch.ChainGap)
+		outs[0] = c.watch.atFire(outs[0], &l.SeizedAssets, &c.hits[0].Price)
 	}
 	if err != nil || len(outs) != 1 || outs[0] == nil || !outs[0].Gt(&l.RepaidAssets) {
 		return zero, false
@@ -447,6 +474,28 @@ func atTrigger(out *uint256.Int, gap float64) *uint256.Int {
 	v := new(uint256.Int).Mul(out, uint256.NewInt(10_000-bps))
 	return v.Div(v, uint256.NewInt(10_000))
 }
+
+// atFire: what a sale of `seized` quoted NOW brings when the waiting tx fires. Event feeds: cut by the gap
+// still to go (atTrigger). SVR leftovers (W6.6): round r's answer IS today's market price (Chainlink's nodes
+// observed it before the transmit; only the secondary proxy hides it), so the A4-2 cut would count the move
+// twice; instead the sale is capped at the oracle value at round r, seized x price_r / 1e36 (EXACT, floored):
+// a DEX still above it (lagging) is assumed to fall to it by the fire (ASSUMED), one below keeps its quote.
+// Never above today's quote.
+func (w *Watch) atFire(out, seized, price *uint256.Int) *uint256.Int {
+	if w.SVRRound == 0 {
+		return atTrigger(out, w.ChainGap)
+	}
+	if out == nil {
+		return nil
+	}
+	var v uint256.Int
+	if _, over := v.MulDivOverflow(seized, price, oracleScale); over || !v.Lt(out) {
+		return out
+	}
+	return &v
+}
+
+var oracleScale = new(uint256.Int).Exp(uint256.NewInt(10), uint256.NewInt(36)) // Morpho ORACLE_PRICE_SCALE
 
 // alone: the same opportunity with only its first borrower (the batch fallback).
 func alone(o strategy.Opportunity) strategy.Opportunity {
@@ -532,7 +581,9 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	}
 	if c.watch != nil { // AUDIT A4-2: the sale happens AFTER the price fell to the trigger
 		for i := range sales {
-			sales[i].Out = atTrigger(sales[i].Out, c.watch.ChainGap)
+			if i < len(sizes) {
+				sales[i].Out = c.watch.atFire(sales[i].Out, &sizes[i].seized, &c.hits[0].Price)
+			}
 		}
 	}
 	n := len(c.hits)
@@ -669,6 +720,9 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	deadline := pl.c.block.Timestamp + m.cfg.DeadlineSec
 	if pl.c.watch != nil {
 		deadline = pl.c.block.Timestamp + m.cfg.WaitDeadlineSec
+		if pl.c.watch.SVRRound != 0 {
+			deadline = pl.c.block.Timestamp + m.cfg.SVRDeadlineSec
+		}
 	}
 	mp := &pl.c.hits[0].Market.Params
 	if len(pl.liqs) == 1 {
@@ -690,13 +744,25 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	}
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
-		// the lane key is the POSITION, not the round (review 2026-11-14): the scanner hands a position again on every
-		// new round (Opp.Key ...:r<N>), and a parked tx now rolls to the next round by itself, so a key with the round
-		// let one position take two lanes on the same round. Opp.Key keeps the round (logs, races.csv, the journal)
-		tx.Cond = &validity.Cond{Key: "v:" + PosGroup(pl.c.hits[0].Key), Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
-			Priority: m.lanePriority(p.NetCents, w),
+		prio := m.lanePriority(p.NetCents, w)
+		if m.cfg.WinP != nil {
+			if pw, ok := m.cfg.WinP(float64(p.Opp.EstNetCents)/100, pl.tipWei); ok && pw >= 0 && pw <= 1 {
+				prio = int64(float64(prio) * pw)
+			}
+		}
+		c := &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]), Priority: prio}
+		if w.SVRRound == 0 {
+			// an event-feed plan: the lane key is the POSITION, not the round (review 2026-11-14): the scanner hands a
+			// position again on every new round (Opp.Key ...:r<N>), and a parked tx now rolls to the next round by
+			// itself, so a key with the round let one position take two lanes on the same round. Opp.Key keeps the
+			// round (logs, races.csv, the journal)
+			c.Key = "v:" + PosGroup(pl.c.hits[0].Key)
 			// 2026-11-13: lets the sender move this same tx to the next round when round NextRound passes uncrossed
-			Round: &validity.Round{Aggregator: w.Aggregator, Base: w.TxSlotBase, R: w.NextRound}}
+			c.Round = &validity.Round{Aggregator: w.Aggregator, Base: w.TxSlotBase, R: w.NextRound}
+		}
+		// an SVR leftover plan (W6.6) keeps its round in the key and never rolls: it waits for the write of exactly
+		// round SVRRound (its price), and two rounds of one position cannot both fire (the position word pins it)
+		tx.Cond = c
 	}
 	return tx, nil
 }

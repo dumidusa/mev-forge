@@ -59,6 +59,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/rpctape"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/dumidu/mev-sim/internal/validity"
 )
 
 // btTap sits between the Runner and M1 and writes down every plan the Runner lets through (Build is only
@@ -93,7 +94,16 @@ func (t *btTap) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error)
 	t.seq++
 	t.n.Add(1)
 	s := btSend{Seq: t.seq, Block: t.block, Key: p.Opp.Key, Waiting: waiting, Liqs: len(keys), NetCents: p.NetCents, SizeCents: p.SizeCents,
-		GasCents: p.GasCostCents, TipCents: p.TipCents, TipWei: tip, GasUnits: p.GasUnits}
+		GasCents: p.GasCostCents, TipCents: p.TipCents, TipWei: tip, GasUnits: p.GasUnits, Deadline: tx.Deadline}
+	if agg, r, ok := liquidation.SVRInfo(p); ok {
+		s.SVRKey = svrFireKey(agg, r)
+	}
+	if c, ok := tx.Cond.(*validity.Cond); ok && c != nil {
+		s.Priority, s.PlanTs = c.Priority, c.Head.Timestamp
+	}
+	if len(keys) > 0 {
+		s.FirstPos = raceKey(keys[0])
+	}
 	for _, k := range keys {
 		pk := raceKey(k)
 		if len(t.sends[pk]) < 4096 { // bounded: a position re-planned for hours
@@ -289,6 +299,13 @@ func cmdBacktest(args []string) int {
 	m1WaitEvery := fs.Uint64("m1-wait-every", 1500, "M1 waiting plans: re-price an unchanged plan after this many blocks")
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation")
+	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6: also plan SVR leftover txs (park on slot13[80..111] == the new primary round, proven aggregators only)")
+	lanes := fs.Int("lanes", 0, "W6.6: model this many validity lanes (W6 = 1): a waiting win counts only for a plan holding a lane at its fire block (0 = not modelled)")
+	blockMs := fs.Uint64("block-ms", 200, "block time for -lanes (plan life = deadline - plan time; Base 200 ms, OBSERVED 2026-11-07)")
+	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
+	svrSkip := fs.Int("m1-svr-skip-top", svrAuctionTakes, "W6.6: per market and round, skip this many biggest-GROSS positions (the auction tx takes them; results/61: <= 30, OBSERVED)")
+	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
+	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
 	modulesCfg := fs.String("modules-config", "", "module limits file (default config/<chain>_modules.json; its \"live\" flag is ignored: a backtest never sends)")
 	bidFloor := fs.Float64("bid-floor-gwei", -1, "override the file's bid floor (gwei); -1 = keep")
 	bidCap := fs.Float64("bid-cap-gwei", -1, "override the file's bid cap (gwei); -1 = keep")
@@ -322,7 +339,7 @@ func cmdBacktest(args []string) int {
 		*step = 1
 	}
 	if !cfg.Validity() {
-		*m1Wait = false
+		*m1Wait, *m1SVR = false, false
 	}
 	if *useAave && !cfg.HasAave() {
 		*useAave = false
@@ -492,6 +509,24 @@ func cmdBacktest(args []string) int {
 	}
 	fmt.Printf("svr feeds %d known SVR aggregators -> %d of our feeds polled from the start (new ones found in the replay are NOT saved)\n", len(svrFeeds), nSVR)
 	logs.addrs = append(logs.addrs, osy.S.Aggregators)
+	var svrLeft *svrLeftState
+	if *m1SVR {
+		if *svrProvenPath == "" {
+			*svrProvenPath = filepath.Join("config", cfg.Chain+"_svr_slot_proven.json")
+		}
+		allow, src, err := loadSVRProven(*svrProvenPath)
+		if err != nil {
+			return fail("-m1-svr-leftovers allowlist", err)
+		}
+		if *svrMax <= 0 {
+			*svrMax = *m1WaitMax
+		}
+		svrLeft = newSVRLeftState(allow, *svrMax)
+		svrLeft.skipTop = max(*svrSkip, 0)
+		logs.addrs = append(logs.addrs, svrLeft.addrs) // their primary rounds + secondary writes
+		fmt.Printf("svr left  W6.6 ON: %d proven SVR aggregators (%s, %s): leftover plans park on slot13[80..111] == the primary round\n",
+			len(allow), *svrProvenPath, src)
+	}
 	osy.Logs = func(c context.Context, hash string) ([]eth.Log, error) {
 		aggs := osy.S.Aggregators()
 		if len(aggs) == 0 {
@@ -536,7 +571,7 @@ func cmdBacktest(args []string) int {
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
-		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
+		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei", "gross_usd"},
 		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
 		"waits":        {"block", "key", "gap", "sigma", "cex_move", "eff_gap"},
 	})
@@ -585,7 +620,12 @@ func cmdBacktest(args []string) int {
 	}
 	pools := &dexquote.PoolRouter{RPC: rpc, Multicall: mc}
 	// LoanOK (audit A1-1) reads TODAY's allowance of the deployed Liquidator: not a fact of the replayed night -> off
-	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps,
+	winP, winNote, err := winPFrom(*winPaths)
+	if err != nil {
+		return fail("-m1-winp", err)
+	}
+	fmt.Println("winp      " + winNote)
+	m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP,
 		GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 		WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents},
 		nil, m1Quoter{q: &dexquote.Quoter{RPC: rpc, Multicall: mc, Venues: venues, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3}}, g, pools)
@@ -618,6 +658,7 @@ func cmdBacktest(args []string) int {
 		kindCh: make(chan [2]string, 4096), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
 		gasCh: make(chan winnerInfo, 4096), gasSeen: map[string]bool{}, rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	d.ctx = ctx
+	d.svr = svrLeft
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
 	for _, a := range svrFeeds {
 		d.svrAlerted[strings.ToLower(a.String())] = true
@@ -862,6 +903,10 @@ func cmdBacktest(args []string) int {
 		}
 		aggsOf[morpho.ID(id).String()[:10]] = set
 	}
+	var svrFires map[string]svrFire
+	if d.svr != nil {
+		svrFires = d.svr.fires
+	}
 	for _, row := range raceRows {
 		b, _ := strconv.ParseUint(row["block"], 10, 64)
 		rc := btRace{Block: b, Tx: row["tx"], Key: row["key"], Class: row["class"], Race: row["race"], LastAction: row["our_last_action"], Pair: pairOf[row["tx"]+"|"+row["key"]]}
@@ -879,9 +924,44 @@ func cmdBacktest(args []string) int {
 		tap.mu.Lock()
 		sends := append([]btSend(nil), tap.sends[rc.Key]...)
 		tap.mu.Unlock()
-		results = append(results, judge(rc, sends, w, *delay))
+		results = append(results, judge(rc, sends, w, *delay, svrFires))
 	}
 	sort.SliceStable(results, func(i, j int) bool { return results[i].Race.Block < results[j].Race.Block })
+	var laneLost []string
+	if *lanes > 0 { // every plan the Runner let through competes for the lanes, not only the ones a race picked
+		first := map[string]uint64{}
+		for _, x := range results {
+			if b := first[x.Race.Key]; b == 0 || x.Race.Block < b {
+				first[x.Race.Key] = x.Race.Block
+			}
+		}
+		bySeq := map[int]btSend{}
+		tap.mu.Lock()
+		for _, ss := range tap.sends {
+			for _, x := range ss {
+				x.GoneBlock = first[x.FirstPos]
+				bySeq[x.Seq] = x
+			}
+		}
+		tap.mu.Unlock()
+		all := make([]btSend, 0, len(bySeq))
+		for _, x := range bySeq {
+			all = append(all, x)
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].Seq < all[j].Seq })
+		before := results
+		results = applyLanes(results, all, *lanes, *delay, *blockMs, svrFires)
+		for i := range results { // who held the lane instead (report)
+			if results[i].Verdict != vNoLane || before[i].Verdict == vNoLane {
+				continue
+			}
+			f := laneBlock(&results[i], *delay, svrFires)
+			for _, h := range laneHolders(all, *lanes, *delay, *blockMs, f) {
+				laneLost = append(laneLost, fmt.Sprintf("block %d %s (would win %s, prio %d) lost the lane to %s (prio %d, NET %s, planned @%d, gone %d)",
+					f, results[i].Race.Key, usdCents(results[i].Plan.NetCents), results[i].Plan.Priority, h.Key, h.Priority, usdCents(h.NetCents), h.Block, h.GoneBlock))
+			}
+		}
+	}
 	tape.Flush()
 
 	repPath := filepath.Join(*outDir, "backtest_"+stamp+"_report.txt")
@@ -906,7 +986,7 @@ func cmdBacktest(args []string) int {
 	if cf, err := os.Create(filepath.Join(*outDir, "backtest_"+stamp+"_races.csv")); err == nil {
 		cw := csv.NewWriter(cf)
 		cw.Write([]string{"block", "tx", "key", "pair", "class", "race", "verdict", "would_win", "plan_block", "plan_waiting", "plan_liqs", "plan_seq",
-			"our_tip_wei", "winner_prio_wei", "winner", "winner_liqs", "winner_gas", "winner_svr", "net_cents", "size_cents", "gas_cents", "tip_cents"})
+			"our_tip_wei", "winner_prio_wei", "winner", "winner_liqs", "winner_gas", "winner_svr", "net_cents", "size_cents", "gas_cents", "tip_cents", "plan_svr"})
 		for _, x := range results {
 			p := btSend{}
 			if x.Plan != nil {
@@ -918,7 +998,7 @@ func cmdBacktest(args []string) int {
 			}
 			cw.Write([]string{fmt.Sprint(x.Race.Block), x.Race.Tx, x.Race.Key, x.Race.Pair, x.Race.Class, x.Race.Race, x.Verdict, fmt.Sprint(x.Won),
 				fmt.Sprint(p.Block), fmt.Sprint(p.Waiting), fmt.Sprint(p.Liqs), fmt.Sprint(p.Seq), fmt.Sprint(p.TipWei), prio, x.Win.From,
-				fmt.Sprint(x.Win.Liqs), fmt.Sprint(x.Win.Gas), fmt.Sprint(x.Win.SVR), fmt.Sprint(p.NetCents), fmt.Sprint(p.SizeCents), fmt.Sprint(p.GasCents), fmt.Sprint(p.TipCents)})
+				fmt.Sprint(x.Win.Liqs), fmt.Sprint(x.Win.Gas), fmt.Sprint(x.Win.SVR), fmt.Sprint(p.NetCents), fmt.Sprint(p.SizeCents), fmt.Sprint(p.GasCents), fmt.Sprint(p.TipCents), p.SVRKey})
 		}
 		cw.Flush()
 		cf.Close()
@@ -936,14 +1016,38 @@ func cmdBacktest(args []string) int {
 	if d.wait != nil {
 		row("waiting plans", d.wait.summary())
 	}
+	if d.svr != nil {
+		row("SVR leftovers", d.svr.summary())
+		svrPlans, svrWon, svrNet := 0, 0, int64(0)
+		seenSVR := map[int]bool{}
+		for _, x := range results {
+			if x.Plan == nil || x.Plan.SVRKey == "" {
+				continue
+			}
+			svrPlans++
+			if x.Won && !seenSVR[x.Plan.Seq] {
+				seenSVR[x.Plan.Seq] = true
+				svrWon++
+				svrNet += x.Plan.NetCents
+			}
+		}
+		row("  of the races", fmt.Sprintf("%d judged on an SVR leftover plan · %d won by one (%s NET, in the totals below)", svrPlans, svrWon, usdCents(svrNet)))
+	}
 	var vs []string
-	for _, v := range []string{vWinFirst, vWinBid, vTie, vOutbid, vSVR, vUnknown, vLate, vDropped, vNoPlan} {
+	for _, v := range []string{vWinFirst, vWinBid, vTie, vOutbid, vSVR, vSVRNoFire, vNoLane, vUnknown, vLate, vDropped, vNoPlan} {
 		if n := s.ByVerdict[v]; n > 0 {
 			vs = append(vs, fmt.Sprintf("%s %d", v, n))
 		}
 	}
 	row("verdicts", strings.Join(vs, " · "))
-	row("WOULD WIN", fmt.Sprintf("%d of %d races (%.1f %%) with %d plans (ESTIMATED, UPPER bound; our delay %d blocks ASSUMED)", s.Won, s.Races, pc(s.Won, s.Races), s.Plans, *delay))
+	for _, l := range laneLost {
+		row("  no lane", l)
+	}
+	laneNote := "lanes not modelled"
+	if *lanes > 0 {
+		laneNote = fmt.Sprintf("%d lane(s) modelled", *lanes)
+	}
+	row("WOULD WIN", fmt.Sprintf("%d of %d races (%.1f %%) with %d plans (ESTIMATED, UPPER bound; our delay %d blocks ASSUMED; %s)", s.Won, s.Races, pc(s.Won, s.Races), s.Plans, *delay, laneNote))
 	row("NET of those plans", fmt.Sprintf("%s total · per plan p10 %s / median %s / p90 %s (after the collateral sale at the plan's block, gas and our bid)",
 		usdCents(s.NetCents), usdCents(s.P10), usdCents(s.P50), usdCents(s.P90)))
 	if s.NetCents > 0 {

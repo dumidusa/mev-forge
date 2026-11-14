@@ -11,8 +11,12 @@ package main
 //	   ├─ waiting plan, winner NOT in the update's block (class SEEN)
 //	   │                                             ──► WIN first   (ours is promoted right after the update)
 //	   ├─ waiting plan, winner is an SVR auction tx  ──► svr         (the price is written inside the winner's tx: lost)
-//	   └─ waiting plan, same block as the update     ──► fee per gas decides: ours > winner's = WIN bid,
-//	                                                     equal = tie (order unknown, not counted), lower = outbid
+//	   ├─ waiting plan, same block as the update     ──► fee per gas decides: ours > winner's = WIN bid,
+//	   │                                                 equal = tie (order unknown, not counted), lower = outbid
+//	   └─ SVR leftover plan (W6.6): it fires only in block F of its round's secondary write (replayed logs)
+//	        no write, write after the race or after our deadline  ──► svr no fire (lost)
+//	        F <= our arrival (already written when parked)          ──► WIN first (it lands at once, like a normal tx)
+//	        race in F: the auction winner itself = svr · another tx = fee per gas · race after F = WIN first
 //
 // Labels: winner's fee / gas / batch = OBSERVED (its receipt) · our plan, bid, NET = EXACT at the plan's block
 // (the real M1 on the replayed state) · delay = ASSUMED · "would win" = ESTIMATED and an UPPER bound: a winner
@@ -38,6 +42,12 @@ type btSend struct {
 	TipCents  int64
 	TipWei    uint64
 	GasUnits  uint64
+	SVRKey    string // W6.6: "aggregator:round" an SVR leftover plan waits for ("" = not one)
+	Deadline  uint64 // the tx's contract deadline (unix s)
+	Priority  int64  // validity.Cond.Priority: who gets the lanes (-lanes)
+	PlanTs    uint64 // the plan block's timestamp (its life = Deadline - PlanTs)
+	FirstPos  string // raceKey of its first position (a validity tx pins only that position's word)
+	GoneBlock uint64 // first block where its FIRST position was liquidated by anyone (0 = never in the range)
 }
 
 // btRace is one real Morpho liquidation as the replayed detector classified it (a races.csv row).
@@ -64,15 +74,17 @@ type btWinner struct {
 }
 
 const (
-	vWinFirst = "WIN first"
-	vWinBid   = "WIN bid"
-	vTie      = "tie"
-	vOutbid   = "outbid"
-	vSVR      = "svr"
-	vUnknown  = "fee unknown"
-	vLate     = "late"
-	vDropped  = "dropped"
-	vNoPlan   = "no-plan"
+	vWinFirst  = "WIN first"
+	vWinBid    = "WIN bid"
+	vTie       = "tie"
+	vOutbid    = "outbid"
+	vSVR       = "svr"
+	vUnknown   = "fee unknown"
+	vLate      = "late"
+	vDropped   = "dropped"
+	vNoPlan    = "no-plan"
+	vSVRNoFire = "svr no fire" // W6.6: the awaited secondary write never came in time (fallback / later round)
+	vNoLane    = "no lane"     // -lanes: a better plan held every lane at the fire block
 )
 
 // btResult is the answer for one race.
@@ -96,8 +108,9 @@ func pickPlan(sends []btSend, raceBlock, delay uint64) *btSend {
 	return best
 }
 
-// judge is the decision tree in the header comment. Pure.
-func judge(r btRace, sends []btSend, w btWinner, delay uint64) btResult {
+// judge is the decision tree in the header comment. fires: the replay's secondary writes ("agg:round" -> block),
+// only SVR leftover plans read it. Pure.
+func judge(r btRace, sends []btSend, w btWinner, delay uint64, fires map[string]svrFire) btResult {
 	out := btResult{Race: r, Win: w}
 	p := pickPlan(sends, r.Block, delay)
 	if p == nil {
@@ -112,12 +125,26 @@ func judge(r btRace, sends []btSend, w btWinner, delay uint64) btResult {
 		return out
 	}
 	out.Plan = p
+	if p.SVRKey != "" {
+		f, ok := fires[p.SVRKey]
+		switch {
+		case !ok || f.Block > r.Block || (p.Deadline > 0 && f.Ts > p.Deadline):
+			out.Verdict = vSVRNoFire
+			return out
+		case f.Block <= p.Block+delay || f.Block < r.Block: // promoted at F (or at once when parked), before the race
+			out.Verdict, out.Won = vWinFirst, true
+			return out
+		}
+		// race in block F: our tx sits right behind the auction tx; a public price before F (class SEEN) does
+		// not put it earlier, so the fee decides even then
+	}
+	svrInF := p.SVRKey != ""
 	switch {
 	case !p.Waiting:
 		out.Verdict, out.Won = vWinFirst, true
 	case w.Known && w.SVR:
 		out.Verdict = vSVR
-	case r.Class == ClsSeen:
+	case r.Class == ClsSeen && !svrInF:
 		out.Verdict, out.Won = vWinFirst, true
 	case !w.Known || !w.PrioOK:
 		out.Verdict = vUnknown
@@ -129,6 +156,85 @@ func judge(r btRace, sends []btSend, w btWinner, delay uint64) btResult {
 		out.Verdict = vOutbid
 	}
 	return out
+}
+
+// applyLanes (W6.6 step 3, -lanes N; 0 = not modelled): a waiting plan's win counts only if it held one of the N
+// lanes at its fire block F (SVR: its round's secondary write, or its arrival if written earlier; else the race
+// block). Holders at F = the N highest-priority waiting plans (newest per key, ties: newer block, then key - the
+// Sender's Refill order) that are in the sequencer (block + delay < F), inside their life (deadline - plan time,
+// in blocks of blockMs) and whose positions nobody liquidated before F (re-park drops those). Pure: tested.
+func applyLanes(rs []btResult, all []btSend, lanes int, delay, blockMs uint64, fires map[string]svrFire) []btResult {
+	if lanes <= 0 || blockMs == 0 {
+		return rs
+	}
+	cache := map[uint64]map[string]bool{}
+	out := append([]btResult(nil), rs...)
+	for i := range out {
+		r := &out[i]
+		if !r.Won || r.Plan == nil || !r.Plan.Waiting {
+			continue
+		}
+		f := laneBlock(r, delay, fires)
+		h, ok := cache[f]
+		if !ok {
+			h = map[string]bool{}
+			for _, x := range laneHolders(all, lanes, delay, blockMs, f) {
+				h[x.Key] = true
+			}
+			cache[f] = h
+		}
+		if !h[r.Plan.Key] {
+			r.Verdict, r.Won = vNoLane, false
+		}
+	}
+	return out
+}
+
+// laneBlock: the block where a waiting plan needs its lane (SVR: its round's write, or its arrival if earlier).
+func laneBlock(r *btResult, delay uint64, fires map[string]svrFire) uint64 {
+	f := r.Race.Block
+	if r.Plan.SVRKey != "" {
+		if fr, ok := fires[r.Plan.SVRKey]; ok {
+			f = max(fr.Block, r.Plan.Block+delay+1)
+		}
+	}
+	return f
+}
+
+// laneHolders: the `lanes` plans holding a lane at block f (applyLanes). Pure.
+func laneHolders(all []btSend, lanes int, delay, blockMs, f uint64) []*btSend {
+	newest := map[string]*btSend{}
+	for i := range all {
+		x := &all[i]
+		if !x.Waiting || x.Block+delay >= f {
+			continue
+		}
+		if o := newest[x.Key]; o == nil || x.Block > o.Block {
+			newest[x.Key] = x
+		}
+	}
+	var live []*btSend
+	for _, x := range newest {
+		life := uint64(0)
+		if x.Deadline > x.PlanTs {
+			life = (x.Deadline - x.PlanTs) * 1000 / blockMs
+		}
+		if f > x.Block+life || (x.GoneBlock > 0 && x.GoneBlock < f) {
+			continue
+		}
+		live = append(live, x)
+	}
+	sort.Slice(live, func(i, j int) bool {
+		a, b := live[i], live[j]
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
+		}
+		if a.Block != b.Block {
+			return a.Block > b.Block
+		}
+		return a.Key < b.Key
+	})
+	return live[:min(lanes, len(live))]
 }
 
 // btSummary is the run's money answer.

@@ -104,6 +104,11 @@ func cmdDetect(args []string) int {
 	m1WaitEvery := fs.Uint64("m1-wait-every", 1500, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; 1500 = 5 min of 200 ms Base blocks)")
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
+	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
+	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
+	svrSkip := fs.Int("m1-svr-skip-top", svrAuctionTakes, "W6.6: per market and round, skip this many biggest-GROSS positions (the auction tx takes them; results/61: <= 30, OBSERVED)")
+	svrMax := fs.Int("m1-svr-max", 0, "W6.6: SVR leftover plans per primary round, biggest GROSS first (0 = -m1-wait-max)")
+	svrProvenPath := fs.String("svr-proven", "", "W6.6 allowlist of SVR aggregators with a proven slot (default config/<chain>_svr_slot_proven.json)")
 	metricsAddr := fs.String("metrics-addr", "127.0.0.1:9108", "W5.5 Prometheus /metrics address (\"\" = off)")
 	missMin := fs.Float64("alert-missed-min-usd", 500, "MISSED alerts only for liquidations with at least this repaid (USD); smaller ones could not pay our gas + tip (0 = all)")
 	hookEnv := fs.String("alert-webhook-env", "ALERT_WEBHOOK", "W5.5 env variable with a Discord / Slack webhook URL for alerts (unset = terminal only)")
@@ -146,7 +151,7 @@ func cmdDetect(args []string) int {
 		if *m1Wait {
 			fmt.Printf("chain     %s: no validity txs -> no waiting plans (normal txs only)\n", cfg.Chain)
 		}
-		*m1Wait = false
+		*m1Wait, *m1SVR = false, false
 	}
 	if !cfg.Flashblocks() && *flashblocks {
 		fmt.Printf("chain     %s: no Flashblocks -> block-level detection only\n", cfg.Chain)
@@ -399,6 +404,23 @@ func cmdDetect(args []string) int {
 	fmt.Printf("svr feeds %d known Chainlink SVR aggregators -> %d of our feeds polled from the start (%s + %s)\n",
 		len(svrFeeds), nSVR, filepath.Join("config", cfg.Chain+"_svr_feeds.json"), svrPath)
 	logs.addrs = append(logs.addrs, osy.S.Aggregators)
+	var svrLeft *svrLeftState
+	if *m1SVR && *m1Wait {
+		if *svrProvenPath == "" {
+			*svrProvenPath = filepath.Join("config", cfg.Chain+"_svr_slot_proven.json")
+		}
+		allow, src, err := loadSVRProven(*svrProvenPath)
+		if err != nil {
+			return fail("-m1-svr-leftovers allowlist", err)
+		}
+		if *svrMax <= 0 {
+			*svrMax = *m1WaitMax
+		}
+		svrLeft = newSVRLeftState(allow, *svrMax)
+		svrLeft.skipTop = max(*svrSkip, 0)
+		logs.addrs = append(logs.addrs, svrLeft.addrs) // their primary rounds + secondary writes
+		fmt.Printf("svr left  W6.6 ON: %d proven SVR aggregators (%s, %s)\n", len(allow), *svrProvenPath, src)
+	}
 	osy.Logs = func(c context.Context, hash string) ([]eth.Log, error) {
 		aggs := osy.S.Aggregators()
 		if len(aggs) == 0 {
@@ -467,7 +489,7 @@ func cmdDetect(args []string) int {
 		"liquidations": {"proto", "block", "tx", "key", "pair", "class", "lead_blocks", "lead_ms", "repaid", "seized", "caller"},
 		"alerts":       {"kind", "block", "what"},
 		"decisions":    {"module", "block", "key", "action", "net_cents", "size_cents", "gas_cents", "ms"},
-		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei"},
+		"races":        {"block", "tx", "key", "class", "race", "our_first_block", "waiting", "our_last_action", "our_net_cents", "our_tip_wei", "gross_usd"},
 		"winners":      {"tx", "block", "gas_used", "liqs", "gas_per_liq", "prio_wei"},
 		"waits":        {"block", "key", "gap", "sigma", "cex_move", "eff_gap"},
 	})
@@ -570,7 +592,12 @@ func cmdDetect(args []string) int {
 			lg := &loanGate{rpc: rpc, liquidator: liquidator, morpho: mustAddr(morphoAddr)}
 			loanOK = func(c context.Context, loan morpho.Addr) bool { return lg.OK(c, loan) }
 		}
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, LoanOK: loanOK,
+		winP, winNote, err := winPFrom(*winPaths)
+		if err != nil {
+			return fail("-m1-winp", err)
+		}
+		fmt.Println("winp      " + winNote)
+		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
@@ -763,6 +790,10 @@ func cmdDetect(args []string) int {
 		fmt.Println("flashblks pendingLogs (AnswerUpdated) on: price updates are previewed ~200 ms before the block is sealed (W5.1c)")
 	}
 	if mod != nil && *m1Wait {
+		d.svr = svrLeft
+		if svrLeft != nil {
+			fmt.Println("svr left  leftover plans park on slot13[80..111] == the primary round + the position word (same bid rule, caps, lane clamp)")
+		}
 		d.wait = newWaitState(*m1Near, *m1WaitMax, *m1WaitEvery) // per scan (ASSUMED: each plan costs ~3 RPC calls)
 		aggs := eventAggs(osy.Markets)
 		go d.wait.findSlots(ctx, rpc, aggs)
@@ -1165,6 +1196,9 @@ loop:
 	if d.wait != nil {
 		fmt.Fprintf(w, "%-34s %s\n", "waiting plans (W5.1b, dry-run)", d.wait.summary())
 	}
+	if d.svr != nil {
+		fmt.Fprintf(w, "%-34s %s\n", "SVR leftovers (W6.6)", d.svr.summary())
+	}
 	if d.spec != nil {
 		fmt.Fprintf(w, "%-34s %d pending pool logs · %d sale quotes at the pending block (OBSERVED)\n", "spec dex (X9)", d.specN, d.bq.Spec.Load())
 	}
@@ -1378,10 +1412,11 @@ type detector struct {
 	// W5.0c: strategy modules (dry-run); the block's NEW verified hits are handed off after the scan
 	mod    *modRunner
 	m1Hits []liq.MorphoHit
-	fb     *earlyState // W5.1c Flashblocks (nil = off)
-	wait   *waitState  // W5.1b(b) waiting (validity) plans for near positions (nil = off)
-	mon    *mon        // W5.5 metrics + alerts (nil = off: tests)
-	livePx *livePrices // W6 live: token prices for the receipt watcher (nil = dry-run)
+	fb     *earlyState   // W5.1c Flashblocks (nil = off)
+	wait   *waitState    // W5.1b(b) waiting (validity) plans for near positions (nil = off)
+	svr    *svrLeftState // W6.6 SVR leftover plans (-m1-svr-leftovers; nil = off)
+	mon    *mon          // W5.5 metrics + alerts (nil = off: tests)
+	livePx *livePrices   // W6 live: token prices for the receipt watcher (nil = dry-run)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -1656,6 +1691,9 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 	d.followIRM(all)
 	d.rules(ctx, all, b)
 	d.checkUpdateKinds(ctx, all)
+	if d.svr != nil {
+		d.svr.collect(all, b) // W6.6: primary rounds + secondary writes of the proven SVR aggregators
+	}
 
 	if err := d.ms.ApplyBlock(ctx, b); err != nil {
 		return err
@@ -2101,6 +2139,9 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 	if d.wait != nil && d.mod != nil && live {
 		d.anticipate(tip) // after the stamps: not on the decision path of real hits
 	}
+	if d.svr != nil && d.mod != nil && live {
+		d.anticipateSVR(tip) // W6.6: leftover plans for the primary rounds of this scan
+	}
 	return s
 }
 
@@ -2434,12 +2475,15 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 	if cls == ClsMissed && m != nil && d.dustMiss(m.Params.LoanToken, x.repaid) {
 		cls = ClsMissedDust
 	}
-	d.race(x.key, b, x.tx, cls)
-	d.classes[cls]++
-	repUSD := -1.0
+	repUSD, gross := -1.0, -1.0
 	if m != nil {
 		repUSD = d.amountUSD(m.Params.LoanToken, x.repaid)
+		if lif, err := morpho.LIF(&m.Params.LLTV); err == nil && repUSD >= 0 { // GROSS = repaid x (LIF - 1), ESTIMATED USD
+			gross = repUSD * (liq.Float(lif)/1e18 - 1)
+		}
 	}
+	d.race(x.key, b, x.tx, cls, gross)
+	d.classes[cls]++
 	d.mon.liq("morpho", cls, live, fmt.Sprintf("morpho %s %s block %d tx %s ($%.0f repaid)", pair, short(x.key.User), b.Number, x.tx, repUSD), repUSD)
 	var loan, coll tokenMeta
 	if m != nil {
@@ -2554,7 +2598,7 @@ func (d *detector) dustMiss(debtToken [20]byte, amount uint256.Int) bool {
 //	late      M1's first would-send decision was in the same block or after
 //	dropped   M1 saw it but never would have sent (size cap, no route, no margin ... see our_last_action)
 //	no-plan   M1 never saw this position (dust, unverified market, not detected)
-func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
+func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUSD float64) {
 	if d.mod == nil || cls == ClsEarly {
 		return
 	}
@@ -2581,7 +2625,15 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string) {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
 	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
-		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip))
+		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip), grossCell(grossUSD))
+}
+
+// grossCell: races.csv gross_usd ("" = unknown: no market or no USD price).
+func grossCell(g float64) string {
+	if !(g >= 0) {
+		return ""
+	}
+	return strconv.FormatFloat(g, 'f', 4, 64)
 }
 
 // raceBid is one in-time race: the tip per gas our dry-run plan would have paid.
