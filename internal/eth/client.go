@@ -459,6 +459,10 @@ func hideURL(err error) error {
 func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls []string, out any) error {
 	var lastErr error
 	transport, throttles := 0, 0
+	// busy / down (review 2026-11-14): an endpoint of THIS call was only throttled / unreachable. A dry endpoint
+	// (402 / 403 / non-JSON) is benched = tried last, so without these a 429 on the main RPC ended the call on the dry
+	// one's error instead of the short wait + retry the call gets when the dry endpoint is not in the list.
+	busy, down := false, false
 	u := 0                // index into urls for this call
 	next := func() bool { // move this call to the next URL, if any is left
 		if u+1 >= len(urls) {
@@ -487,7 +491,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			return ctx.Err()
 		}
 		retryTransport := func(e error) error {
-			lastErr = e
+			lastErr, down = e, true
 			if next() {
 				return nil
 			}
@@ -499,7 +503,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			return sleep(ctx, time.Duration(200<<transport)*time.Millisecond)
 		}
 		retryThrottle := func(e error, retryAfter string) error {
-			lastErr = e
+			lastErr, busy = e, true
 			if next() {
 				return nil // another endpoint answers at once
 			}
@@ -541,7 +545,29 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			if next() {
 				continue
 			}
-			return lastErr
+			// the last endpoint is dry, but an earlier one was only busy or unreachable: wait as for that one and
+			// go round again from the first endpoint (bounded by the same retry limits)
+			switch {
+			case busy:
+				if throttles >= c.MaxThrottleRetries {
+					return fmt.Errorf("%s: still rate-limited after %d waits, the other endpoints are out of quota: %w", method, throttles, lastErr)
+				}
+				c.throttled(method, throttles, "")
+				throttles++
+			case down:
+				transport++
+				if transport > c.MaxRetries {
+					return fmt.Errorf("%s: retries exhausted, the other endpoints are out of quota: %w", method, lastErr)
+				}
+				c.Stats.Retried.Add(1)
+				if err := sleep(ctx, time.Duration(200<<transport)*time.Millisecond); err != nil {
+					return err
+				}
+			default:
+				return lastErr
+			}
+			u = 0
+			continue
 		}
 		if r.Error != nil {
 			if IsThrottle(r.Error) {

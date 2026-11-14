@@ -431,6 +431,7 @@ func TestRefillAndReparkAskTheGate(t *testing.T) {
 		t.Fatalf("settle: %v %+v", err, rs)
 	}
 	head := chain.Header{Number: 111, BaseFee: 5_000_000, Timestamp: 10}
+	s.now = func() time.Time { return time.Unix(10, 0) } // a fresh head (the deadline guard counts from the clock)
 	notes := s.Refill(ctx, head, rs)
 	if len(f.sent) != 1 || s.Queued() != 0 || len(s.Waiting()) != 0 || asked != 2 {
 		t.Fatalf("a refused plan must not be parked: sent %d queued %d asked %d notes %v", len(f.sent), s.Queued(), asked, notes)

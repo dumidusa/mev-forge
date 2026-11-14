@@ -82,7 +82,8 @@ func TestWaitingTx(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, ok := tx.Cond.(*validity.Cond)
-	if !ok || c.Key != ops[0].Key || c.Head.Number != 500 || len(c.Preds) != 3 || tx.Deadline != 1_360 {
+	// the lane key is the position without the round (one position = one lane across rounds)
+	if !ok || c.Key != strings.TrimSuffix(ops[0].Key, ":r8") || c.Head.Number != 500 || len(c.Preds) != 3 || tx.Deadline != 1_360 {
 		t.Fatalf("cond %+v deadline %d", tx.Cond, tx.Deadline)
 	}
 	// predicate 2 = "answer of round 8 <= X"; predicate 3 = the position word as it is now
