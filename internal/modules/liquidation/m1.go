@@ -690,7 +690,10 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 	}
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
 	if w := pl.c.watch; w != nil {
-		tx.Cond = &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
+		// the lane key is the POSITION, not the round (review 2026-11-14): the scanner hands a position again on every
+		// new round (Opp.Key ...:r<N>), and a parked tx now rolls to the next round by itself, so a key with the round
+		// let one position take two lanes on the same round. Opp.Key keeps the round (logs, races.csv, the journal)
+		tx.Cond = &validity.Cond{Key: "v:" + PosGroup(pl.c.hits[0].Key), Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]),
 			Priority: m.lanePriority(p.NetCents, w),
 			// 2026-11-13: lets the sender move this same tx to the next round when round NextRound passes uncrossed
 			Round: &validity.Round{Aggregator: w.Aggregator, Base: w.TxSlotBase, R: w.NextRound}}

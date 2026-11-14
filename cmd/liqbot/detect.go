@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -633,7 +634,7 @@ func cmdDetect(args []string) int {
 		kindCh: make(chan [2]string, 256), kindSeen: map[string]bool{}, kinds: map[string]int{}, svrAlerted: map[string]bool{},
 		gasCh: make(chan winnerInfo, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
-	dsh.sym = func(a morpho.Addr) string { return d.sym(a) }
+	dsh.sym = d.dashSym
 	for _, a := range svrFeeds { // already known: no new RULE alert for them
 		d.svrAlerted[strings.ToLower(a.String())] = true
 	}
@@ -1314,6 +1315,7 @@ type detector struct {
 	osy                *oraclesync.Syncer
 	idx                *liq.Index
 	meta               map[oracle.Addr]tokenMeta
+	metaMu             sync.RWMutex // guards meta against the dashboard's reads (learnMeta / dashSym)
 	emodes             map[uint8]liq.EMode
 	pool, aaveOracle   string
 	morphoAddr         string
@@ -1471,6 +1473,36 @@ func (d *detector) sym(a [20]byte) string {
 		return m.symbol
 	}
 	return short(a)
+}
+
+// learnMeta reads symbol + decimals of tokens the scanner meets while it runs (a new market) into d.meta.
+// Review 2026-11-14: the dashboard reads d.meta from its HTTP goroutine (dashSym), so the write is locked. The
+// scanner is the only writer: its own reads need no lock. The RPC runs outside the lock (into a fresh map).
+func (d *detector) learnMeta(ctx context.Context, read func(context.Context, []multicall.Call, string) ([]multicall.Result, error),
+	toks []oracle.Addr, blockHash string) {
+	var todo []oracle.Addr
+	for _, t := range toks {
+		if _, ok := d.meta[t]; !ok {
+			todo = append(todo, t)
+		}
+	}
+	if len(todo) == 0 {
+		return
+	}
+	fresh := map[oracle.Addr]tokenMeta{}
+	_ = readMeta(ctx, read, todo, blockHash, fresh) // a failed read keeps the address as the symbol (as before)
+	d.metaMu.Lock()
+	for t, m := range fresh {
+		d.meta[t] = m
+	}
+	d.metaMu.Unlock()
+}
+
+// dashSym is sym for the dashboard's HTTP goroutine (never the scanner's map without the lock).
+func (d *detector) dashSym(a morpho.Addr) string {
+	d.metaMu.RLock()
+	defer d.metaMu.RUnlock()
+	return d.sym(a)
 }
 
 func (d *detector) pair(m *morpho.Market) string {
@@ -1794,7 +1826,7 @@ func (d *detector) trackMarket(ctx context.Context, id morpho.ID, b chain.Header
 		d.tried = map[morpho.ID]bool{}
 	}
 	d.tried[id] = true // one try per market: a broken oracle must not cost a call every block
-	readMeta(ctx, d.osy.Read, []oracle.Addr{oracle.Addr(m.Params.CollateralToken), oracle.Addr(m.Params.LoanToken)}, b.Hash, d.meta)
+	d.learnMeta(ctx, d.osy.Read, []oracle.Addr{oracle.Addr(m.Params.CollateralToken), oracle.Addr(m.Params.LoanToken)}, b.Hash)
 	o, err := d.osy.Track(ctx, oraclesync.MarketRef{ID: id, Oracle: oracle.Addr(m.Params.Oracle)}, b.Hash)
 	price := "no oracle"
 	if err == nil {

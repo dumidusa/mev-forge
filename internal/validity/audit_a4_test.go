@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/strategy"
@@ -37,6 +38,7 @@ func TestRefillAsksTheRunnerFirst(t *testing.T) {
 		asked = append(asked, module)
 		return "killed: loss today above the limit"
 	}
+	s.now = func() time.Time { return time.Unix(1_022, 0) } // the head is fresh (the deadline guard counts from the clock)
 	notes := s.Refill(ctx, chain.Header{Number: 111, Timestamp: 1_022, BaseFee: 5_000_000}, rs)
 	if len(f.sent) != 1 || len(s.Waiting()) != 0 {
 		t.Fatalf("a killed module must park nothing again: %d txs sent, %d waiting", len(f.sent), len(s.Waiting()))
@@ -93,6 +95,7 @@ func TestExpiryFollowsTheBlockTime(t *testing.T) {
 		t.Fatalf("bound %+v, want head + 100 blocks (20 s)", p)
 	}
 	// 20 s + 2 s spare before the contract deadline: 1,000 + 22 = 1,022 is too late, 1,023 is not
+	s.now = func() time.Time { return time.Unix(1_000, 0) } // a fresh head
 	tx := vtx("m:u1", 1_000)
 	tx.Deadline = 1_022
 	if !s.tooLate(chain.Header{Timestamp: 1_000}, tx) {

@@ -62,6 +62,12 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 | stale tx lands late | deadline (10 s normal, 360 s waiting) | `test_revert_expired` |
 | waiting tx fires on a moved position | predicates: round > 0, answer ≤ X, position word = | `validity` tests + `ValidityReplay.t.sol` |
 | a lane blocked by a low-value plan | priority refill | `TestRefillGivesTheLaneToTheBestPlan` |
+| one position takes 2 lanes (round roll × 2 lanes) | lane key = the position, not the round | `TestOnePositionNeverHoldsTwoLanesAcrossRounds` |
+| first free lane is poor, the other could pay (clamp × 2 lanes) | `pickLane`: the free lane that affords the bid | `TestClampUsesTheLaneThatAffordsTheBid` |
+| a lagging RPC answers an old lane nonce after a win | per-lane nonce floor (a nonce never goes back) | `TestParkAfterAWinNeverSignsTheSpentNonce` |
+| a stale head lets a re-park end after the contract deadline | deadline guard counts from the clock, like the block bound | `TestDeadlineGuardCountsFromNowNotFromAStaleHead` |
+| a dry pool RPC (402) turns a 429 on the main RPC into a failed call | wait + retry from the first endpoint (bounded) | `TestDryPoolMemberDoesNotFailACallTheBusyMainCanStillServe` |
+| the dashboard reads the scanner's token map (data race, can stop the bot) | `metaMu` (`learnMeta` / `dashSym`) | `TestDashboardSymbolsDoNotRaceWithANewMarket` (`-race`) |
 | mock token / broken oracle | DefiLlama price check, verified markets only | `pricecheck`, `detect` verdict |
 | keys in the repo / printed | signer refuses repo paths, world-readable files; prints the address only | `internal/signer` tests |
 

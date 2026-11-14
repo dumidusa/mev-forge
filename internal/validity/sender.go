@@ -158,6 +158,9 @@ type lane struct {
 	s      *signer.Signer
 	addr   string
 	parked *Parked
+	// seen (review 2026-11-14): the highest next-nonce any read gave for this wallet. A nonce never goes back, so
+	// a lower "latest" answer comes from an endpoint that lags (RPC pool / fallback): never sign with it.
+	seen uint64
 }
 
 // queued is a plan refused for lack of a lane: a candidate for the next free one (Refill). It leaves when
@@ -314,23 +317,28 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		s.mu.Unlock()
 		return ErrNoLane
 	}
-	ln := &s.lanes[li]
-	ln.parked = &Parked{Key: c.Key, Lane: li} // reserve the lane while we sign and send
+	s.lanes[li].parked = &Parked{Key: c.Key, Lane: li} // reserve the lane while we sign and send
 	s.mu.Unlock()
-	release := func() { s.mu.Lock(); ln.parked = nil; s.mu.Unlock() }
 
+	tipWei := tx.MaxPriorityWei
+	if s.ClampToBalance { // the free lane that affords the bid (not simply the first free one)
+		if li, tipWei, err = s.pickLane(ctx, li, c.Key, tx.GasLimit, c.Head.BaseFee, tipWei); err != nil {
+			return err
+		}
+	}
+	ln := &s.lanes[li]
+	release := func() { s.free(li) }
 	nonce, err := s.nonce(ctx, ln.addr)
 	if err != nil {
 		release()
 		return err
 	}
-	tipWei := tx.MaxPriorityWei
-	if s.ClampToBalance {
-		if tipWei, err = s.affordableTip(ctx, ln.addr, tx.GasLimit, c.Head.BaseFee, tipWei); err != nil {
-			release()
-			return err
-		}
+	s.mu.Lock()
+	if nonce < ln.seen { // a lagging endpoint answered "latest": the nonce Settle saw is the truth
+		nonce = ln.seen
 	}
+	ln.seen = nonce
+	s.mu.Unlock()
 	tip := new(big.Int).SetUint64(tipWei)
 	maxFee := MaxFeeWei(c.Head.BaseFee, s.FeeCapMul, tipWei)
 	raw, hash, err := ln.s.Sign(ctx, signer.TxParams{Nonce: nonce, To: tx.To, Data: tx.Data, GasLimit: tx.GasLimit,
@@ -391,6 +399,55 @@ func (s *Sender) affordableTip(ctx context.Context, addr string, gasLimit, baseF
 	return want, nil
 }
 
+// free drops a lane's reservation (or its waiting tx).
+func (s *Sender) free(li int) { s.mu.Lock(); s.lanes[li].parked = nil; s.mu.Unlock() }
+
+// reserveAfter reserves the next free lane after index li for key (-1 = none).
+func (s *Sender) reserveAfter(li int, key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := li + 1; i < len(s.lanes); i++ {
+		if s.lanes[i].parked == nil {
+			s.lanes[i].parked = &Parked{Key: key, Lane: i}
+			return i
+		}
+	}
+	return -1
+}
+
+// pickLane (review 2026-11-14, 2 lanes x clamp): the first free lane is not always the one that can pay. From
+// `first` (already reserved) on: the first free lane that affords the whole bid, else the one that affords the
+// highest tip. Lanes it looked at and does not use are freed. ErrLanePoor only when no free lane can pay the base
+// fee part. One balance read when the first lane affords the bid (as before).
+func (s *Sender) pickLane(ctx context.Context, first int, key string, gasLimit, baseFee, want uint64) (int, uint64, error) {
+	best, bestTip := -1, uint64(0)
+	var lastErr error
+	for li := first; li >= 0; li = s.reserveAfter(li, key) {
+		tip, err := s.affordableTip(ctx, s.lanes[li].addr, gasLimit, baseFee, want)
+		switch {
+		case err != nil:
+			lastErr = err
+			s.free(li)
+		case tip >= want: // the whole bid (or the balance cannot be read: sent as planned)
+			if best >= 0 {
+				s.free(best)
+			}
+			return li, tip, nil
+		case best < 0 || tip > bestTip:
+			if best >= 0 {
+				s.free(best)
+			}
+			best, bestTip = li, tip
+		default:
+			s.free(li)
+		}
+	}
+	if best < 0 {
+		return -1, 0, lastErr
+	}
+	return best, bestTip, nil
+}
+
 // built is the block a plan was priced at: its quotes and calldata are from then. Not Cond.Head, which a
 // re-park moves forward with the same (old) calldata.
 func built(tx strategy.Tx) uint64 {
@@ -449,6 +506,9 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 		}
 		out = append(out, Result{Parked: p, Included: n > p.Nonce})
 		s.mu.Lock()
+		if n > s.lanes[p.Lane].seen {
+			s.lanes[p.Lane].seen = n
+		}
 		if cur := s.lanes[p.Lane].parked; cur != nil && cur.Hash == p.Hash {
 			s.lanes[p.Lane].parked = nil
 		}
@@ -522,13 +582,16 @@ func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.
 }
 
 // tooLate: a new block bound from head would end after the contract deadline (bound in seconds, rounded up,
-// + 2 s spare): the tx would revert Expired. No RPC.
+// + 2 s spare): the tx would revert Expired. No RPC. The bound counts from the CLOCK (Send: head + the blocks since
+// its timestamp), so the guard does too (review 2026-11-14): a head that is seconds old (a lagging pool endpoint,
+// a throttled tick) no longer passes a park that ends after the deadline.
 func (s *Sender) tooLate(head chain.Header, tx strategy.Tx) bool {
 	exp, err := s.expiry()
 	if err != nil {
 		return true
 	}
-	return head.Timestamp+(exp*s.blockMs()+999)/1000+2 >= tx.Deadline
+	from := head.Timestamp + s.blocksSince(head.Timestamp)*s.blockMs()/1000
+	return from+(exp*s.blockMs()+999)/1000+2 >= tx.Deadline
 }
 
 // allowed asks the Runner (Allow) whether a plan may be parked AGAIN ("" = yes).
