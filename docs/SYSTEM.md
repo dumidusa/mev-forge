@@ -126,7 +126,7 @@ with debt, OBSERVED). The expensive exact math only runs on the few survivors of
 | slot finder | proves each Chainlink aggregator's storage slot once | → scanner (channel) |
 | watchdog | alert rules every 15 s | reads atomics only |
 | metrics server | `/metrics` | reads atomics only |
-| **live loop** (live only) | every 2 s: settle validity lanes, refill free lanes with the best plans (priority), poll receipts → `Runner.Record` + PnL ledger | sender, watcher, Runner (mutex) |
+| **live loop** (live only) | every 2 s: settle validity lanes, refill free lanes with the best plans (priority), poll receipts; a plan that finds every lane busy and is clearly better (aged priority ≥ 1.5×) replaces the weakest parked tx at once (preemption: same nonce, tip ≥ 1.1×, never above the bid cap) → `Runner.Record` + PnL ledger | sender, watcher, Runner (mutex) |
 
 Rule: **one owner per piece of state**. Other goroutines receive copies (`envSnap`, copied hits) or read atomics.
 `go test -race ./...` runs on every change.

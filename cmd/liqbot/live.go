@@ -227,6 +227,17 @@ func (p *livePrices) token(a [20]byte) (float64, uint8, bool) {
 
 func (p *livePrices) nativeUSD() float64 { p.mu.Lock(); defer p.mu.Unlock(); return p.native }
 
+// pendingsOf: the tx(s) of one lane for the journal / the receipt watcher. One, except after a preemption the
+// sequencer never answered (p.Old set): then the pool holds the new tx OR the one it replaced (same nonce), so both
+// hashes are kept; the receipt says which one landed, the other is booked "not-included" ($0).
+func pendingsOf(p validity.Parked) []sender.Pending {
+	out := []sender.Pending{{Hash: p.Hash, Nonce: p.Nonce, Module: p.Plan.Opp.Module, SentAt: p.SentAt, Plan: p.Plan}}
+	if p.Old != nil {
+		out = append(out, pendingsOf(*p.Old)...)
+	}
+	return out
+}
+
 // liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
 func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
 	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
@@ -242,7 +253,7 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 		if vs != nil {
 			var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
 			for _, p := range vs.Waiting() {
-				parked = append(parked, sender.Pending{Hash: p.Hash, Nonce: p.Nonce, Module: p.Plan.Opp.Module, SentAt: p.SentAt, Plan: p.Plan})
+				parked = append(parked, pendingsOf(p)...)
 			}
 			w.SetParked(parked)
 			if h, err := head(ctx); err == nil {
@@ -253,7 +264,7 @@ func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, err
 				var expired []validity.Result
 				for _, r := range rs {
 					if r.Included {
-						w.Add(sender.Pending{Hash: r.Hash, Nonce: r.Nonce, Module: r.Plan.Opp.Module, SentAt: r.SentAt, Plan: r.Plan})
+						w.Add(pendingsOf(r.Parked)...)
 						continue
 					}
 					expired = append(expired, r)
@@ -402,6 +413,9 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		}
 		vs.BlockMs = ms          // A4-5: bounds and deadlines in real seconds (Base: 200 ms blocks)
 		vs.ClampToBalance = true // W6.7 step 3: never bid more than the lane affords (the sequencer would refuse it)
+		// preemption (2026-11-14): every lane busy + a clearly better plan -> it replaces the weakest parked tx at once
+		// (same nonce, tip >= 1.1 x the old one, never above the bid cap; no cap in the config = off)
+		vs.TipCapWei, vs.Logf = s.tipCapWei, s.logf
 		rt.validity = vs
 	}
 	px := &livePrices{}

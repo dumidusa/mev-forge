@@ -17,6 +17,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/sender"
 	"github.com/dumidu/mev-sim/internal/signer"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/dumidu/mev-sim/internal/validity"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
@@ -246,5 +247,19 @@ func TestBlockMs(t *testing.T) {
 	}
 	if blockMs(chain.Header{Number: 5}, chain.Header{Number: 5}) != 0 || blockMs(chain.Header{Number: 9, Timestamp: 1}, chain.Header{Number: 5, Timestamp: 1}) != 0 {
 		t.Fatal("no span / no time = unknown (0)")
+	}
+}
+
+// Preemption journal: a lane normally has ONE tx. After a replacement the sequencer never answered, the pool holds
+// the new tx or the old one (same nonce): both hashes must reach the journal and the receipt watcher.
+func TestPendingsOfKeepsBothHashesOfAnUnansweredReplacement(t *testing.T) {
+	old := validity.Parked{Key: "weak", Nonce: 7, Hash: [32]byte{0xaa}}
+	one := pendingsOf(validity.Parked{Key: "strong", Nonce: 7, Hash: [32]byte{0xbb}})
+	if len(one) != 1 || one[0].Hash != ([32]byte{0xbb}) || one[0].Nonce != 7 {
+		t.Fatalf("a normal lane = one pending tx: %+v", one)
+	}
+	two := pendingsOf(validity.Parked{Key: "strong", Nonce: 7, Hash: [32]byte{0xbb}, Old: &old})
+	if len(two) != 2 || two[0].Hash != ([32]byte{0xbb}) || two[1].Hash != ([32]byte{0xaa}) || two[1].Nonce != 7 {
+		t.Fatalf("an unanswered replacement = both hashes: %+v", two)
 	}
 }

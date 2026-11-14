@@ -35,6 +35,11 @@ type fake struct {
 	store       map[string]string // eth_getStorageAt: slot -> 32-byte hex value
 	bal         map[string]string // eth_getBalance: address -> hex wei (missing = the read fails)
 	failStorage bool              // only eth_getStorageAt fails
+	// the pool's replacement rule (bumpPct > 0): a tx on a wallet + nonce that already has one must carry
+	// tip AND max fee >= old x bumpPct / 100 (110 = the 10 % rule), else "replacement transaction underpriced"
+	bumpPct  int64
+	pool     map[string]*types.Transaction // wallet:nonce -> the tx the sequencer holds
+	replaced []string                      // hashes thrown out by a replacement
 }
 
 func (f *fake) Call(_ context.Context, method string, params []any, out any) error {
@@ -81,6 +86,29 @@ func (f *fake) Call(_ context.Context, method string, params []any, out any) err
 		var v struct{ Validity []Predicate }
 		if err := json.Unmarshal(j, &v); err != nil || !strings.HasPrefix(string(j), `{"validity":[`) {
 			return fmt.Errorf("bad validity param %s", j)
+		}
+		if f.bumpPct > 0 {
+			from, err := types.Sender(types.LatestSignerForChainID(big.NewInt(8453)), &tx)
+			if err != nil {
+				return err
+			}
+			slot := fmt.Sprintf("%s:%d", strings.ToLower(from.Hex()), tx.Nonce())
+			if tx.Nonce() < f.nonces[strings.ToLower(from.Hex())] {
+				return &eth.RPCError{Code: -32000, Message: "nonce too low"}
+			}
+			if old := f.pool[slot]; old != nil {
+				need := func(v *big.Int) *big.Int {
+					return new(big.Int).Div(new(big.Int).Mul(v, big.NewInt(f.bumpPct)), big.NewInt(100))
+				}
+				if tx.GasTipCap().Cmp(need(old.GasTipCap())) < 0 || tx.GasFeeCap().Cmp(need(old.GasFeeCap())) < 0 {
+					return &eth.RPCError{Code: -32000, Message: "replacement transaction underpriced"}
+				}
+				f.replaced = append(f.replaced, old.Hash().Hex())
+			}
+			if f.pool == nil {
+				f.pool = map[string]*types.Transaction{}
+			}
+			f.pool[slot] = &tx
 		}
 		f.sent, f.preds = append(f.sent, &tx), append(f.preds, v.Validity)
 		if f.hang {
