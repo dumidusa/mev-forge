@@ -231,10 +231,11 @@ type Sender struct {
 	// nil = no check (tests, the e2e tool). Set it before the first Refill.
 	Allow func(module string, p strategy.Plan) string
 
-	mu    sync.Mutex
-	lanes []lane
-	queue map[string]queued
-	Sent  int
+	mu        sync.Mutex
+	lanes     []lane
+	queue     map[string]queued
+	firstPark map[string]time.Time // key -> its first park: lane priority ages from here (2026-11-14), reset when it fires or dies
+	Sent      int
 }
 
 // MaxFeeWei is the maxFeePerGas Send signs: mul x base fee + tip (mul 0 = 4). The sequencer only takes a tx
@@ -364,6 +365,12 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		Module: module, Tx: tx, Reparks: c.reparks}
 	s.Sent++
 	delete(s.queue, c.Key)
+	if s.firstPark == nil {
+		s.firstPark = map[string]time.Time{}
+	}
+	if _, ok := s.firstPark[c.Key]; !ok {
+		s.firstPark[c.Key] = time.Now()
+	}
 	s.mu.Unlock()
 	return nil
 }
@@ -389,6 +396,36 @@ func (s *Sender) affordableTip(ctx context.Context, addr string, gasLimit, baseF
 		return room.Uint64(), nil
 	}
 	return want, nil
+}
+
+// agedPriority (2026-11-14): a position's lane priority halves after staleAfter of holding lanes without firing
+// (counted from its first park, across M1's re-pricings), so a plan that sits near its trigger for hours yields
+// the lane to fresh plans.
+const staleAfter = 10 * time.Minute
+
+func agedPriority(prio int64, held time.Duration) int64 {
+	if held <= 0 || prio <= 0 {
+		return prio
+	}
+	return prio * int64(staleAfter/time.Second) / (int64(staleAfter/time.Second) + int64(held/time.Second))
+}
+
+// heldSince: a copy of the first-park times (Refill reads it while it holds s.mu for the queue: no second lock).
+func (s *Sender) heldSince() map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]time.Time, len(s.firstPark))
+	for k, t := range s.firstPark {
+		out[k] = t
+	}
+	return out
+}
+
+func heldFor(since map[string]time.Time, key string) time.Duration {
+	if t, ok := since[key]; ok {
+		return time.Since(t)
+	}
+	return 0
 }
 
 // built is the block a plan was priced at: its quotes and calldata are from then. Not Cond.Head, which a
@@ -449,6 +486,9 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 		}
 		out = append(out, Result{Parked: p, Included: n > p.Nonce})
 		s.mu.Lock()
+		if n > p.Nonce {
+			delete(s.firstPark, p.Key) // it fired: a later plan of this position starts fresh
+		}
 		if cur := s.lanes[p.Lane].parked; cur != nil && cur.Hash == p.Hash {
 			s.lanes[p.Lane].parked = nil
 		}
@@ -586,6 +626,7 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		reparked bool // it was parked before (expired unused)
 	}
 	byKey := map[string]cand{}
+	since := s.heldSince() // before s.mu is taken below
 	add := func(tx strategy.Tx, module string, reparked bool) {
 		c, ok := tx.Cond.(*Cond)
 		if !ok || c == nil {
@@ -594,7 +635,7 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		if old, ok := byKey[c.Key]; ok && old.built >= built(tx) {
 			return // keep the newest plan of a key (a re-priced one beats a re-park of old calldata)
 		}
-		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: c.Priority, built: built(tx), reparked: reparked}
+		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: agedPriority(c.Priority, heldFor(since, c.Key)), built: built(tx), reparked: reparked}
 	}
 	s.mu.Lock()
 	free := 0
@@ -633,7 +674,14 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		return cs[i].key < cs[j].key
 	})
 	var notes []string
-	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); s.mu.Unlock() }
+	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); delete(s.firstPark, key); s.mu.Unlock() }
+	s.mu.Lock() // forget positions not parked for 6 h (bounded map)
+	for k, t := range s.firstPark {
+		if time.Since(t) > 6*time.Hour {
+			delete(s.firstPark, k)
+		}
+	}
+	s.mu.Unlock()
 	for _, c := range cs {
 		if free == 0 {
 			s.mu.Lock() // no lane left: keep it as a candidate for the next free one

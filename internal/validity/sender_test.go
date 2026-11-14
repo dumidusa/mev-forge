@@ -515,3 +515,43 @@ func TestTipClampedToTheLaneBalance(t *testing.T) {
 		t.Fatalf("unknown balance: %v", err)
 	}
 }
+
+// 2026-11-14 live: two ~$11 plans stayed parked for days (never fired) while 12 in-time race plans waited in the
+// queue ("every lane has a waiting tx"). A position's lane priority halves after 10 min of holding lanes without
+// firing (from its first park, across re-pricings), so fresh plans take the lane at the next refill.
+func TestStaleRepeatedReparksYieldTheLane(t *testing.T) {
+	if got := agedPriority(600, 0); got != 600 {
+		t.Fatalf("fresh plan: %d", got)
+	}
+	if got := agedPriority(600, 10*time.Minute); got != 300 {
+		t.Fatalf("10 min held: %d, want half (300)", got)
+	}
+	if got := agedPriority(1000, 30*time.Minute); got >= 300 {
+		t.Fatalf("a stale plan with a higher base (1000, 30 min = %d) must yield to a fresh 300", got)
+	}
+	f := &fake{nonces: map[string]uint64{a0: 7}, store: map[string]string{}}
+	s, _ := NewSender(f, f, signers(t, k0))
+	if err := s.Send(context.Background(), "M1", ptx("old", 100, 500)); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.firstPark["old"] = time.Now().Add(-30 * time.Minute) // it has held lanes for 30 min
+	s.mu.Unlock()
+	if err := s.Send(context.Background(), "M1", ptx("fresh", 101, 300)); !errors.Is(err, ErrNoLane) {
+		t.Fatal(err)
+	}
+	rs, _ := s.Settle(context.Background(), 111) // "old" expired unused
+	s.Refill(context.Background(), chain.Header{Number: 111, BaseFee: 5_000_000}, rs)
+	if got := parkedKeys(s); len(got) != 1 || got[0] != "fresh" {
+		t.Fatalf("the fresh plan must take the lane from the 30-min-old one: %v", got)
+	}
+	// a position that fires starts fresh again
+	f.nonces[a0] = 8
+	s.Settle(context.Background(), 200)
+	s.mu.Lock()
+	_, kept := s.firstPark["fresh"]
+	s.mu.Unlock()
+	if kept {
+		t.Fatal("an included plan's age must be reset")
+	}
+}
