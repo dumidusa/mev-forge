@@ -98,10 +98,13 @@ type Client struct {
 	// Pool (2026-11-13): more endpoints of the same chain that SHARE the load with URL: each call starts at the
 	// next one (round-robin over URL + Pool), then tries the others and Fallback. N free providers ≈ N x the
 	// requests per second (one free provider at -rps 2 timed out 25 % of M1 decisions in a liquidation burst).
-	Pool       []string
-	rr         atomic.Uint64
-	HTTP       *http.Client
-	MaxRetries int // transport / 5xx errors
+	Pool []string
+	// PoolOverflow (2026-11-14): URL always first, the Pool (rotated) only for what URL refuses. Free pool plans
+	// last much longer this way (round-robin used up a pool member's daily quota -> HTTP 402).
+	PoolOverflow bool
+	rr           atomic.Uint64
+	HTTP         *http.Client
+	MaxRetries   int // transport / 5xx errors
 	// MaxThrottleRetries: attempts after a 429 / capacity error. Waits grow
 	// 1s, 2s, 4s ... capped at MaxThrottleWait, or follow Retry-After.
 	MaxThrottleRetries int
@@ -263,6 +266,12 @@ func (c *Client) Call(ctx context.Context, method string, params []any, out any)
 func (c *Client) order() []string {
 	if len(c.Pool) == 0 {
 		return append([]string{c.URL}, c.Fallback...)
+	}
+	if c.PoolOverflow {
+		k := int(c.rr.Add(1)-1) % len(c.Pool)
+		out := make([]string, 0, 1+len(c.Pool)+len(c.Fallback))
+		out = append(append(append(out, c.URL), c.Pool[k:]...), c.Pool[:k]...)
+		return append(out, c.Fallback...)
 	}
 	base := append([]string{c.URL}, c.Pool...)
 	k := int(c.rr.Add(1)-1) % len(base)
@@ -706,6 +715,6 @@ func (c *Client) LogsByBlockHash(ctx context.Context, hash string, addresses []s
 // Fallback are set; the caller sets the sibling's own retry fields.
 func (c *Client) Sibling() *Client {
 	s := NewClient(c.URL)
-	s.HTTP, s.Fallback, s.Pool, s.limiter = c.HTTP, c.Fallback, c.Pool, c.limiter
+	s.HTTP, s.Fallback, s.Pool, s.PoolOverflow, s.limiter = c.HTTP, c.Fallback, c.Pool, c.PoolOverflow, c.limiter
 	return s
 }

@@ -67,6 +67,7 @@ func cmdDetect(args []string) int {
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
 	// 2026-11-10: OUR contract, single liquidation, cold, 32 fork replays (ValidityReplay): p10 655k p50 734k p90 794k
 	// max 872k (OBSERVED). Was 600k ASSUMED -> our gas cost, tip and loss gates were ~20 % too low
+	poolOverflow := fs.Bool("rpc-pool-overflow", true, "<CHAIN>_RPC_POOL as overflow only: the main RPC takes every call it can, the pool what it refuses (false = round-robin over all)")
 	gasBase := fs.Uint64("gas-base", 0, "W6.7: our gas WITHOUT the swap (Morpho + oracle + transfers + checks); on = each plan priced at gas-base + the quoter's swap gas estimate, limit x1.5 (0 = off: flat -gas-used)")
 	gasUsed := fs.Uint64("gas-used", 750_000, "gas of OUR liquidate + swap (750k = fork-replay p50 734k OBSERVED, rounded up)")
 	txBytes := fs.Uint64("tx-bytes", 600, "ASSUMED signed tx size, for the L1 data fee")
@@ -218,12 +219,13 @@ func cmdDetect(args []string) int {
 		}
 	}
 	rpc.Pool, hot.Pool = pool, pool
+	rpc.PoolOverflow, hot.PoolOverflow = *poolOverflow, *poolOverflow
 	if *rpcRPS > 0 { // a free plan's per-second cap: stay under it instead of storming into 429s (2026-11-07)
 		per := *rpcRPS * float64(1+len(pool))
 		rpc.SetRPS(per)
 		hot.SetRPS(per)
-		fmt.Printf("rps       each RPC client limited to %.0f requests/s (bulk + hot = %.0f/s; %d provider(s), %.0f/s each)\n",
-			per, 2*per, 1+len(pool), *rpcRPS)
+		fmt.Printf("rps       each RPC client limited to %.0f requests/s (bulk + hot = %.0f/s; %d provider(s), %.0f/s each; pool %s)\n",
+			per, 2*per, 1+len(pool), *rpcRPS, map[bool]string{true: "= overflow (main first)", false: "= round-robin"}[*poolOverflow])
 	}
 	if rpc2 != "" { // W5.5: never printed (it may hold a key); only its host
 		rpc.Fallback, hot.Fallback = []string{rpc2}, []string{rpc2}
