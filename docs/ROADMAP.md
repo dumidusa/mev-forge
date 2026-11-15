@@ -161,6 +161,26 @@ M4  ─────────────────────────�
   one rival 40 %). Part (b) fallback: ❌ not built
   🟡 2026-11-12 step 1 ✅ slot proof: 10 / 12 SVR aggregators PASS, 0 FAIL (results/60-svr-slot); design = park on
   `slot13[80..111] == r` (round r's price is in storage before the auction). Next: step 2 build (own session)
+  🟡 2026-11-12 step 2 ✅ code, OFF by default: `-m1-svr-leftovers` on detect + backtest (allowlist
+  config/base_svr_slot_proven.json = the 10 PASS). New primary round r → positions healthy now, liquidatable at r's
+  answer → parked on slot13 bits 80..111 "=" r<<80 + position word + block bound; same bid rule / caps / lane clamp;
+  deadline 60 s; sale capped at the oracle value at r. Re-park keeps it only while the round is not written yet.
+  Backtest (results/61-svr-leftovers, blocks 56,493,000–300, ESTIMATED upper bound): OFF 3 wins $51.60 · ON (cap 10/round)
+  0 SVR wins (all 42 taken by the auction tx: biggest-GROSS-first = what the auction takes) · ON cap 300 (`-m1-svr-max`)
+  25 SVR wins $489 but 24 in ONE round; with our 1 lane ≈ $38. Next: step 3 = leftover-aware ranking (skip what the
+  auction takes) + dry run with the flag (detect) 1 week, then on
+  🟡 2026-11-13 step 3 ✅ code: skip top 30 by GROSS per market (`-m1-svr-skip-top`), one batch per market per round,
+  backtest `-lanes N` (results/62). With 1 lane: OFF 0 wins · ON 0 · ON + wait-batch 1 win $75.74. The lane decides:
+  a $115 cbETH plan holds it ~230 blocks and loses its fee race. Batching is useless under the $2k size cap.
+  Next: lane priority = NET × P(win at our bid), re-run with -lanes 1; flag stays OFF
+  🟡 2026-11-13 step 4 ✅ code (results/63): `-m1-winp` = lane priority × P(win at our tip) from winners' fees per GROSS
+  bucket (trained out of sample on the wave night, 149 fee races). Test window: 1 lane 0 / 0 / 0 / 1 win (OFF / ON /
+  OFF+wb / ON+wb), 2 lanes ON = 1 win $75.74. P changes the holder, not the result: a plan waiting 230 blocks for its
+  round still holds the lane. Next: add time-to-fire to the lane priority (a plan far from its round's next update
+  yields the lane); collect races.csv gross_usd from the live W6 run
+  2026-11-13 lane models on 2 windows (results/64, no new code): baseline / first-passage / fp + winp × SVR on/off ×
+  1–2 lanes. No config wins on BOTH windows → keep the baseline. first-passage = baseline (feeds need 5 live updates
+  for a volatility: a short replay never gets there). Re-test X4 + winp on the live W6 data after ~1 week
 - [ ] W6.7 **per-plan gas + NET-scaled bid** (results/59-race-gas, 2026-11-12): our real gas 320k (small) … 1M (giant
   sale), not a flat 750k; at real gas the $600–3k races are profitable at the winners' bids and affordable with LANE1.
   Build: gas from the sale size · bid = share of NET capped by lane balance ÷ gas limit · gas limit = plan gas × 1.5 →

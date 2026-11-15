@@ -1,6 +1,7 @@
 package liquidation
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"github.com/dumidu/mev-sim/internal/bid"
@@ -11,6 +12,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/liq"
+	"github.com/dumidu/mev-sim/internal/liqtx"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
@@ -444,5 +446,195 @@ func TestWaitViewOnlyForWaitingPlans(t *testing.T) {
 	pl.c.watch.Sigma = 0
 	if _, _, _, p20, _ := WaitView(strategy.Plan{Payload: pl}); p20 != -1 {
 		t.Fatal("no volatility yet = -1")
+	}
+}
+
+// W6.6 step 2: an SVR leftover plan. The primary round 2242 of an SVR feed answered 209,000,000,000 ($2,090)
+// while the oracle still shows $2,200 (hidden until the auction tx writes latestSecondaryRoundId = 2242).
+// 209,000,000,000 <= X = 209,302,325,589 (waiting(): the hand trigger) -> liquidatable at that answer.
+// The tx waits on slot 13 bits 80..111 == 2242 << 80 + the position word; deadline = block time + 60 s (SVR default).
+func TestSVRLeftoverTx(t *testing.T) {
+	o, h, _ := waiting(t)
+	tr := validity.Trigger{Feed: 0, Answer: *uint256.NewInt(209_000_000_000), Below: true}
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agg := "0x57b823541ab83ecdcd0b25a23d8fd572764d4ad9"
+	w := Watch{Aggregator: agg, Morpho: "0xmorpho", Trigger: tr, NextRound: 2242, SVRRound: 2242, ChainGap: 0.05}
+	m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1, Bid: bid.Rule{ShareBps: 1000, CapWei: 17e9},
+		BidWaiting: bid.Rule{ShareBps: 4000, CapWei: 23e9}}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	blk := chain.Header{Number: 56_493_100, Timestamp: 1_000, BaseFee: 5_000_000}
+	ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+	want := "v:" + h.Key.Market.String() + ":" + h.Key.User.String() + ":s2242"
+	if len(ops) != 1 || ops[0].Key != want {
+		t.Fatalf("ops %+v, want key %s", ops, want)
+	}
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Waiting {
+		t.Fatal("an SVR leftover plan is a waiting (validity) plan")
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := tx.Cond.(*validity.Cond)
+	if !ok || c.Key != want || len(c.Preds) != 2 || tx.Deadline != 1_060 {
+		t.Fatalf("cond %+v deadline %d", tx.Cond, tx.Deadline)
+	}
+	r := c.Preds[0].Params
+	if r["address"] != agg || r["slot"] != "0xd" || r["op"] != "=" || r["value"] != "0x8c2"+strings.Repeat("0", 20) || !c.Preds[0].Await {
+		t.Fatalf("round predicate %+v", r)
+	}
+	pw := validity.MorphoPositionWord(&h.Pos)
+	if c.Preds[1].Params["value"] != pw.Hex() || c.Preds[1].Params["address"] != "0xmorpho" {
+		t.Fatalf("position predicate %+v", c.Preds[1])
+	}
+	// the WAITING bid rule (40 % of NET, cap 23 gwei), not the normal one: same as every waiting plan
+	_, tip, waitingPlan, _ := PlanInfo(p)
+	if !waitingPlan || tip == 0 || tip > 23e9 {
+		t.Fatalf("tip %d", tip)
+	}
+	if a, round, ok := SVRInfo(p); !ok || a != agg || round != 2242 {
+		t.Fatalf("SVRInfo %q %d %v", a, round, ok)
+	}
+	// a plain waiting plan is not an SVR plan; its deadline stays 360 s
+	if _, _, ok := SVRInfo(strategy.Plan{Opp: strategy.Opportunity{Payload: &cand{watch: &Watch{NextRound: 8}}}}); ok {
+		t.Fatal("not an SVR plan")
+	}
+	// a shorter configured deadline wins; a LONGER SVR deadline never exceeds WaitDeadlineSec
+	m2 := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1, SVRDeadlineSec: 500, WaitDeadlineSec: 360}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+	p2, _ := m2.Simulate(context.Background(), ops[0])
+	if tx2, _ := m2.Build(context.Background(), p2); tx2.Deadline != 1_360 {
+		t.Fatalf("deadline %d: never above WaitDeadlineSec", tx2.Deadline)
+	}
+}
+
+// W6.6: the SVR sale is capped at the ORACLE value at round r (seized x price_r / 1e36), not cut by the
+// visible -> r gap: round r already is the market price (the nodes saw it before the transmit), so the A4-2 cut
+// would count the move twice. Hand numbers (TestSVRLeftoverTx): repay all 18,000 USDC seizes 18,000 x 1.04384 /
+// 2,090 = 8.990 WETH; at $2,090 the sale is 18,789 USDC -> profit ~$789.
+//
+//	DEX $2,200 (lagging, still at the old price)  -> capped at $2,090: the same NET as a DEX at $2,090
+//	DEX $2,000 (below the oracle)                  -> the quote holds: 17,980 < 18,000 repaid -> no margin
+func TestSVRSaleCappedAtTheOracle(t *testing.T) {
+	o, h, _ := waiting(t)
+	tr := validity.Trigger{Feed: 0, Answer: *uint256.NewInt(209_000_000_000), Below: true}
+	v, err := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := Watch{Aggregator: "0xagg", Morpho: "0xmorpho", Trigger: tr, NextRound: 2242, SVRRound: 2242, ChainGap: 0.05}
+	blk := chain.Header{Number: 7, Timestamp: 1_000, BaseFee: 5_000_000}
+	net := func(px uint64) (int64, error) {
+		m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1}, env{}, quoter{px: px}, gas{wei: 1e14}, router{})
+		ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+		p, err := m.Simulate(context.Background(), ops[0])
+		return p.NetCents, err
+	}
+	n2090, err := net(2090)
+	if err != nil || n2090 < 78_000 || n2090 > 79_500 {
+		t.Fatalf("NET at $2,090 = %d cents (%v), hand ~$789 minus $0.20 gas", n2090, err)
+	}
+	if n2200, err := net(2200); err != nil || n2200 != n2090 {
+		t.Fatalf("a DEX above the oracle is capped: NET %d vs %d (%v)", n2200, n2090, err)
+	}
+	if _, err := net(2000); err != ErrNoMargin {
+		t.Fatalf("a DEX below the oracle keeps its quote: want ErrNoMargin, got %v", err)
+	}
+}
+
+// W6.6 step 3: one round's SVR leftovers of one market = ONE batch tx, even with -m1-wait-batch off (1 lane =
+// 1 batch). Gas = GasBase + the quoter's swap gas + GasPerExtra per extra borrower; hand: 175,000 + 146,413 +
+// 2 x 150,000 = 621,413, limit x 1.5 = 932,119. Predicates = the round write + the FIRST borrower's position word.
+func TestSVRLeftoversBatch(t *testing.T) {
+	ev := batchEvent(t)
+	tr := validity.Trigger{Feed: 0, Answer: *uint256.NewInt(209_000_000_000), Below: true}
+	o, _, _ := waiting(t)
+	for i := range ev.Hits {
+		v, err := VirtualHit(o, tr, ev.Hits[i].Key, &ev.Hits[i].Pos, &ev.Hits[i].Market)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev.Hits[i] = v
+		ev.Watches[i] = Watch{Aggregator: "0xagg", Morpho: "0xmorpho", Trigger: tr, NextRound: 2242, SVRRound: 2242, ChainGap: 0.05}
+	}
+	cfg := Config{MinGrossUSD: 1, Liquidator: morpho.Addr{0x77}, GasBase: 175_000, GasPerExtra: 150_000}
+	m := New(cfg, env{}, rquoter{quoter{px: 2090, swapGas: 146_413}}, gasFor{gas{wei: 1e14}}, router{})
+	ops := m.Detect(context.Background(), strategy.Event{Payload: ev})
+	if len(ops) != 1 || len(ops[0].Payload.(*cand).hits) != 3 || len(ops[0].Groups) != 3 || !strings.HasSuffix(ops[0].Key, ":s2242") {
+		t.Fatalf("one batch for the round, got %d ops", len(ops))
+	}
+	if ops[0].Payload.(*cand).hits[0].Key.User != ev.Hits[0].Key.User {
+		t.Fatal("the batch keeps the planner's order: its first = the planner's first")
+	}
+	p, err := m.Simulate(context.Background(), ops[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Payload.(*plan).liqs) != 3 || p.GasUnits != 621_413 {
+		t.Fatalf("liqs %d gas %d, hand 621,413", len(p.Payload.(*plan).liqs), p.GasUnits)
+	}
+	tx, err := m.Build(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := tx.Cond.(*validity.Cond)
+	pw := validity.MorphoPositionWord(&ev.Hits[0].Pos)
+	ps := validity.MorphoPositionSlot(ev.Hits[0].Key.Market, ev.Hits[0].Key.User)
+	if tx.GasLimit != 932_119 || !bytes.Equal(tx.Data[:4], liqtx.SelLiquidateMorphoBatch[:]) || len(c.Preds) != 2 ||
+		c.Preds[0].Params["slot"] != "0xd" || c.Preds[1].Params["slot"] != ps.Hex() || c.Preds[1].Params["value"] != pw.Hex() {
+		t.Fatalf("limit %d preds %+v", tx.GasLimit, c.Preds)
+	}
+	// a normal waiting event with batching off stays one plan per position (unchanged)
+	if ops := New(Config{MinGrossUSD: 1}, env{}, quoter{px: 2090}, gas{wei: 1e14}, router{}).Detect(context.Background(),
+		strategy.Event{Payload: batchEvent(t)}); len(ops) != 3 {
+		t.Fatalf("normal plans: %d ops", len(ops))
+	}
+}
+
+// W6.6 step 4: lane priority = the old priority (NET x closeness) x P(win at our tip) when the model answers,
+// else unchanged. Hand: gap 0.5 % -> closeness half -> LanePriority(NET) = NET/2; x 0.25.
+func TestLanePriorityTimesWinP(t *testing.T) {
+	o, h, tr := waiting(t)
+	v, _ := VirtualHit(o, tr, h.Key, &h.Pos, &h.Market)
+	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
+	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr, Gap: 0.005, ChainGap: 0.005}
+	build := func(winP func(float64, uint64) (float64, bool)) (strategy.Plan, int64) {
+		m := New(Config{Liquidator: morpho.Addr{0x77}, MinGrossUSD: 1, BidWaiting: bid.Rule{ShareBps: 4000, CapWei: 23e9}, WinP: winP},
+			env{}, quoter{px: 2090}, gas{wei: 1e14}, router{})
+		ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
+		p, err := m.Simulate(context.Background(), ops[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := m.Build(context.Background(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, tx.Cond.(*validity.Cond).Priority
+	}
+	p, old := build(nil)
+	if want := LanePriority(p.NetCents, 0.005); old != want || old <= 0 {
+		t.Fatalf("no model: %d, want the old %d", old, want)
+	}
+	var gotGross float64
+	var gotTip uint64
+	_, quarter := build(func(g float64, tip uint64) (float64, bool) { gotGross, gotTip = g, tip; return 0.25, true })
+	if quarter != old/4 {
+		t.Fatalf("x 0.25: %d, want %d", quarter, old/4)
+	}
+	_, tip, _, _ := PlanInfo(p)
+	if gotTip != tip || gotGross != float64(p.Opp.EstNetCents)/100 || gotGross <= 0 {
+		t.Fatalf("asked with GROSS %v tip %d, want GROSS %v (the opportunity's) tip %d", gotGross, gotTip, float64(p.Opp.EstNetCents)/100, tip)
+	}
+	if _, same := build(func(float64, uint64) (float64, bool) { return 0.25, false }); same != old {
+		t.Fatal("no answer for this size: the old priority")
+	}
+	if _, zero := build(func(float64, uint64) (float64, bool) { return 0, true }); zero != 0 {
+		t.Fatal("a race we always lose: priority 0 (it may still park on a free lane)")
 	}
 }

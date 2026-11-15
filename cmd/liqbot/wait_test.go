@@ -110,9 +110,9 @@ func TestRaces(t *testing.T) {
 	}
 	b := chain.Header{Number: 100}
 	for i := byte(1); i <= 5; i++ {
-		d.race(k(i), b, "0xtx", ClsSeen)
+		d.race(k(i), b, "0xtx", ClsSeen, 12.5)
 	}
-	d.race(k(1), b, "0xtx", ClsEarly) // before our first live block: not counted
+	d.race(k(1), b, "0xtx", ClsEarly, -1) // before our first live block: not counted
 	want := map[string]int{"in-time": 1, "in-time-waiting": 1, "late": 1, "dropped": 1, "no-plan": 1}
 	for r, n := range want {
 		if d.raceN[r] != n {

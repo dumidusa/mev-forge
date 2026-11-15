@@ -68,6 +68,9 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 | a stale head lets a re-park end after the contract deadline | deadline guard counts from the clock, like the block bound | `TestDeadlineGuardCountsFromNowNotFromAStaleHead` |
 | a dry pool RPC (402) turns a 429 on the main RPC into a failed call | wait + retry from the first endpoint (bounded) | `TestDryPoolMemberDoesNotFailACallTheBusyMainCanStillServe` |
 | the dashboard reads the scanner's token map (data race, can stop the bot) | `metaMu` (`learnMeta` / `dashSym`) | `TestDashboardSymbolsDoNotRaceWithANewMarket` (`-race`) |
+| W6.6 re-park rule keeps a plan whose position word changed | the awaited `=` (SVR round) never stands in for the position `=`; also after a round roll | `TestMergedReparkNeverKeepsAChangedPosition`, `TestMergedReparkSVRPlanStillChecksThePosition` |
+| an SVR leftover plan rolls to another round / pays a roll read | no `Cond.Round` on SVR plans, round kept in the lane key | `TestSVRLeftoverPlanNeverRolls` |
+| an unproven SVR aggregator gets a plan | allowlist = exactly the PASS rows of results/60; wrong slot / bits / empty file refused | `TestSVRAllowlistIsExactlyTheProofsPassRows`, `TestSVRCollect` |
 | mock token / broken oracle | DefiLlama price check, verified markets only | `pricecheck`, `detect` verdict |
 | keys in the repo / printed | signer refuses repo paths, world-readable files; prints the address only | `internal/signer` tests |
 

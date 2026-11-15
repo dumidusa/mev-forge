@@ -580,6 +580,7 @@ const unread = "storage read: "
 // stillValid: can this waiting tx still fire if parked again at head? Not when:
 //   - the contract deadline would pass before the new bound (the tx would revert Expired)
 //   - an "=" predicate no longer holds (the position changed: liquidated / repaid by someone else)
+//   - an awaited "=" (W6.6 SVR round) is already reached or passed: the auction tx landed without us
 //   - a ">" predicate is already true (the awaited round happened and did not cross: this tx can never fire)
 //
 // One eth_getStorageAt per storage predicate; any read error = not valid (never park blind).
@@ -614,12 +615,19 @@ func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.
 		if err := want.SetFromHex(p.Params["value"]); err != nil {
 			return false, "value: " + err.Error()
 		}
-		switch p.Params["op"] {
-		case "=":
+		switch op := p.Params["op"]; {
+		case op == "=" && p.Await: // W6.6: the awaited SVR round (masked, so the order of round ids holds)
+			if cur.Eq(&want) {
+				return false, "awaited round already happened"
+			}
+			if cur.Gt(&want) {
+				return false, "awaited round passed"
+			}
+		case op == "=":
 			if !cur.Eq(&want) {
 				return false, "position changed"
 			}
-		case ">":
+		case op == ">":
 			if cur.Gt(&want) {
 				return false, "awaited round already happened"
 			}

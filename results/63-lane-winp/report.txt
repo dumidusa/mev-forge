@@ -1,0 +1,387 @@
+#### lanes 2/3, -m1-winp off (bt5)
+######## off2
+== summary (backtest 20261113-051226 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 15 (waiting plan 15) · late 0 · dropped 30 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           94 opportunities, 94 simulated, 48 would be sent, 46 dropped map[dry-run:48 simulate:40 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 12 · no lane 3 · dropped 30 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1431 answers from disk · 0 from the RPC (now recorded) · 0 missing · 7 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on2
+== summary (backtest 20261113-051228 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 16 (waiting plan 16) · late 0 · dropped 42 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           97 opportunities, 97 simulated, 49 would be sent, 48 dropped map[dry-run:49 simulate:42 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 0 won by one ($0.00 NET, in the totals below)
+verdicts                       outbid 12 · no lane 4 · dropped 42 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493282 0x9103c3b4:0x415c8090eadf8ac30fd02e4114acaff475c2640e (would win $75.74, prio 7574) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x7152767dedbc68fb728f373a5503255c04018767:r39270 (prio 10569, NET $120.49, planned @56493244, gone 0)
+  no lane                      block 56493282 0x9103c3b4:0x415c8090eadf8ac30fd02e4114acaff475c2640e (would win $75.74, prio 7574) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x61922dd0991366b09ff331e2a3dd7708c11992f6:r39270 (prio 9558, NET $120.44, planned @56493244, gone 0)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1505 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## offwb2
+== summary (backtest 20261113-051230 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 13 (waiting plan 13) · late 0 · dropped 32 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           77 opportunities, 77 simulated, 46 would be sent, 31 dropped map[dry-run:46 simulate:31] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 10 · no lane 3 · dropped 32 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         10: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1423 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## onwb2
+== summary (backtest 20261113-051232 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 14 (waiting plan 14) · late 0 · dropped 44 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           80 opportunities, 80 simulated, 47 would be sent, 33 dropped map[dry-run:47 simulate:33] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 10 · no lane 3 · dropped 44 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         11: our bid above the winner's in 1 (9 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1497 answers from disk · 0 from the RPC (now recorded) · 0 missing · 9 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## off3
+== summary (backtest 20261113-051234 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 15 (waiting plan 15) · late 0 · dropped 30 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           94 opportunities, 94 simulated, 48 would be sent, 46 dropped map[dry-run:48 simulate:40 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 12 · no lane 3 · dropped 30 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 3 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1431 answers from disk · 0 from the RPC (now recorded) · 0 missing · 7 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on3
+== summary (backtest 20261113-051236 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 16 (waiting plan 16) · late 0 · dropped 42 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           97 opportunities, 97 simulated, 49 would be sent, 48 dropped map[dry-run:49 simulate:42 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 12 · no lane 3 · dropped 42 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1562) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 5597, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5111, NET $114.50, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 112) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4232, NET $114.28, planned @56493014, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 3 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         13: our bid above the winner's in 1 (8 %) · ours p50 23.0000 gwei · winners p50 61.8353 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1505 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## offwb3
+== summary (backtest 20261113-051238 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 13 (waiting plan 13) · late 0 · dropped 32 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           77 opportunities, 77 simulated, 46 would be sent, 31 dropped map[dry-run:46 simulate:31] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 10 · no lane 3 · dropped 32 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 3 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         10: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1423 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## onwb3
+== summary (backtest 20261113-051240 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 14 (waiting plan 14) · late 0 · dropped 44 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           80 opportunities, 80 simulated, 47 would be sent, 33 dropped map[dry-run:47 simulate:33] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 10 · no lane 3 · dropped 44 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1620) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 1055) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 6088, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 5576, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 3169) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xb1bc44af7e451fcded333bb26d086dde5f9da3fd:r39269 (prio 4653, NET $125.65, planned @56493014, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 3 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         11: our bid above the winner's in 1 (9 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1497 answers from disk · 0 from the RPC (now recorded) · 0 missing · 9 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+#### -m1-winp wave night (bt6)
+######## off1
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060025 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 15 (waiting plan 15) · late 0 · dropped 30 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           94 opportunities, 94 simulated, 48 would be sent, 46 dropped map[dry-run:48 simulate:40 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 12 · no lane 3 · dropped 30 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 1 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1431 answers from disk · 0 from the RPC (now recorded) · 0 missing · 7 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on1
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060027 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 16 (waiting plan 16) · late 0 · dropped 42 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           97 opportunities, 97 simulated, 49 would be sent, 48 dropped map[dry-run:49 simulate:42 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 0 won by one ($0.00 NET, in the totals below)
+verdicts                       outbid 12 · no lane 4 · dropped 42 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493282 0x9103c3b4:0x415c8090eadf8ac30fd02e4114acaff475c2640e (would win $75.74, prio 4544) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x61922dd0991366b09ff331e2a3dd7708c11992f6:r39270 (prio 5734, NET $120.44, planned @56493244, gone 0)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 1 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1505 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## offwb1
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060029 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 13 (waiting plan 13) · late 0 · dropped 32 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           77 opportunities, 77 simulated, 46 would be sent, 31 dropped map[dry-run:46 simulate:31] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 10 · no lane 3 · dropped 32 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 1 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         10: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1423 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## onwb1
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060032 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 14 (waiting plan 14) · late 0 · dropped 44 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           80 opportunities, 80 simulated, 47 would be sent, 33 dropped map[dry-run:47 simulate:33] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 10 · no lane 3 · dropped 44 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 1 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         11: our bid above the winner's in 1 (9 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1497 answers from disk · 0 from the RPC (now recorded) · 0 missing · 9 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## off2
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060034 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 15 (waiting plan 15) · late 0 · dropped 30 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           94 opportunities, 94 simulated, 48 would be sent, 46 dropped map[dry-run:48 simulate:40 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 12 · no lane 3 · dropped 30 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         12: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1431 answers from disk · 0 from the RPC (now recorded) · 0 missing · 7 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## on2
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060036 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 16 (waiting plan 16) · late 0 · dropped 42 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           97 opportunities, 97 simulated, 49 would be sent, 48 dropped map[dry-run:49 simulate:42 tx:6] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 12 · no lane 3 · dropped 42 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.13, prio 1327) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe8d8000e2fec8a49cdf64538df2420128429196a:r39269 (prio 3512, NET $63.64, planned @56493004, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xc188175dc2b08f705bf0385fb31c246a04d9698c (would win $1.44, prio 92) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3358, NET $115.30, planned @56493009, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         13: our bid above the winner's in 1 (8 %) · ours p50 23.0000 gwei · winners p50 61.8353 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1505 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## offwb2
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060038 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 13 (waiting plan 13) · late 0 · dropped 32 · no-plan 362 (races.csv; OBSERVED)
+M1 (the real module)           77 opportunities, 77 simulated, 46 would be sent, 31 dropped map[dry-run:46 simulate:31] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+verdicts                       outbid 10 · no lane 3 · dropped 32 · no-plan 362
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+WOULD WIN                      0 of 407 races (0.0 %) with 0 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $0.00 total · per plan p10 $0.00 / median $0.00 / p90 $0.00 (after the collateral sale at the plan's block, gas and our bid)
+fee races (same block)         10: our bid above the winner's in 0 (0 %) · ours p50 23.0000 gwei · winners p50 68.4231 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1423 answers from disk · 0 from the RPC (now recorded) · 0 missing · 8 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+
+######## onwb2
+winp      ON: lane priority x P(win at our tip), 149 OBSERVED fee races from 1 file(s) (buckets with < 5 rows keep the old ranking)
+== summary (backtest 20261113-060039 UTC, 301 blocks replayed in 1s)
+real Morpho liquidations       407 (OBSERVED) · detector: SEEN 118 · SAME-BLOCK 83 · MISSED 1 · MISSED-DUST 10 · UNEXPLAINED 195 · UNTRACKED 0 · EARLY 0 · STUCK 0 · UNVERIFIED 0
+the bot's own race log         407 real Morpho liquidations · in-time 14 (waiting plan 14) · late 0 · dropped 44 · no-plan 349 (races.csv; OBSERVED)
+M1 (the real module)           80 opportunities, 80 simulated, 47 would be sent, 33 dropped map[dry-run:47 simulate:33] · 0 events dropped (busy)
+waiting plans                  waiting plans: 93 handed to M1 (68 different positions) · feeds proven 34, failed 1 · skipped map[dust:2320 liquidatable now (normal hit):4 over the per-block cap:183]
+SVR leftovers                  SVR leftover plans (W6.6): 13 primary rounds planned, 24 plans handed to M1 (24 positions) · 9 auction writes seen · 10 proven aggregators · skipped map[auction takes (top by GROSS):139 dust:120 over the per-round cap:77 unverified market:2]
+  of the races                 1 judged on an SVR leftover plan · 1 won by one ($75.74 NET, in the totals below)
+verdicts                       WIN bid 1 · outbid 10 · no lane 3 · dropped 44 · no-plan 349
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493216 0x1c21c59d:0xf0c78420766f5a9481c33b8d8a6e9d5a3eb02412 (would win $23.99, prio 1377) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0x862df276f61cf026f70ec90be3041a2faddcae6e (would win $27.03, prio 896) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0x761fffabd313559d71334e8f816be85ce9fba2a5:r39269 (prio 3652, NET $125.42, planned @56493009, gone 56493241)
+  no lane                      block 56493241 0x0ca10126:0xa7e114251dc50e84e75ec130c332c445c20e45d2 (would win $60.85, prio 2693) lost the lane to v:0x0ca10126f6c94cbd9cf0a48cc9516ae5e3dec5aa68303e6d988ee37c5149bf0d:0xe436cf0766f0df8b8ce4ce42203167702ab1f824:r39269 (prio 3345, NET $124.92, planned @56493009, gone 56493241)
+WOULD WIN                      1 of 407 races (0.2 %) with 1 plans (ESTIMATED, UPPER bound; our delay 2 blocks ASSUMED; 2 lane(s) modelled)
+NET of those plans             $75.74 total · per plan p10 $75.74 / median $75.74 / p90 $75.74 (after the collateral sale at the plan's block, gas and our bid)
+concentration                  top market cbBTC/USDC = 100 % of the NET · biggest single plan = 100 %  ⚠ concentrated
+fee races (same block)         11: our bid above the winner's in 1 (9 %) · ours p50 23.0000 gwei · winners p50 58.3764 / p90 611.8300 gwei (OBSERVED winners)
+winners' gas per liquidation   median 121871 (OBSERVED) vs our 400000 + 150000 per extra (ASSUMED until 5 winners are seen)
+tape                           1497 answers from disk · 0 from the RPC (now recorded) · 0 missing · 9 reads with the "latest" tag · 0 sends refused · 0 winner receipts not read
+range following                301 blocks from 61 eth_getLogs · 6 empty for us · 0 failed calls
+run                            CLEAN replay: every read from the tape, repeatable
+not modelled                   Flashblocks previews · real poll timing (blocks arrive in steps of 5) · rivals bidding higher against us · our lanes / nonce limits · day limits (dry-run never spends) · the sale price moving between plan and landing (slip guard only)
+

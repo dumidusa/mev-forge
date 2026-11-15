@@ -6,8 +6,9 @@ package liquidation
 // it like a real hit; Build adds the validity predicates, so the tx waits inside the Base sequencer and
 // is promoted right after the update that crosses X (docs/BASE_ORDERING.md §4).
 //
-// Only for Chainlink feeds that are NOT SVR: on an SVR feed the auction winner writes the price inside
-// its own liquidation tx, so the position is gone before our tx could be promoted (R2b).
+// Chainlink EVENT feeds: the tx waits for the next transmission. SVR feeds (W6.6, -m1-svr-leftovers, OFF by
+// default): the auction winner writes the price inside its own liquidation tx (R2b), so a plan there waits for
+// that write (Watch.SVRRound) and only wins the positions the winner left (results/57-svr-public part a).
 
 import (
 	"errors"
@@ -32,6 +33,10 @@ type Watch struct {
 	Gap        float64 // share the price must still move to reach the trigger (float pre-pass, ESTIMATED)
 	Sigma      float64 // X4: the feed's volatility per sqrt(second) (0 = unknown -> closeness priority)
 	ChainGap   float64 // X6: the ON-CHAIN gap (Gap may be CEX-corrected, O2); batches group on this one
+	// SVRRound (W6.6, 0 = off): an SVR leftover plan. The primary round SVRRound is already in storage with its
+	// answer (= Trigger.Answer); the tx waits for the auction winner's write latestSecondaryRoundId = SVRRound
+	// (aggregator slot 13 bits 80..111) instead of the next transmission. Aggregator = the proven DualAggregator.
+	SVRRound uint32
 }
 
 // FirstPassageProb (X4): chance a driftless random-walk log-price with volatility sigma (per sqrt second)
@@ -100,6 +105,11 @@ func VirtualHit(o *oracle.Oracle, t validity.Trigger, key morpho.PosKey, p *morp
 
 // cond is the validity part of a waiting candidate.
 func (w *Watch) preds(h *liq.MorphoHit) []validity.Predicate {
+	if w.SVRRound != 0 {
+		pl := validity.SVRLeftoverPlan{Aggregator: w.Aggregator, Round: w.SVRRound, Morpho: w.Morpho,
+			Market: h.Key.Market, User: h.Key.User, Position: h.Pos}
+		return pl.Watch()
+	}
 	pl := validity.LiquidationPlan{Aggregator: w.Aggregator, NextRound: w.NextRound, TxSlotBase: w.TxSlotBase,
 		Trigger: w.Trigger, Morpho: w.Morpho, Market: h.Key.Market, User: h.Key.User, Position: h.Pos}
 	return pl.Watch()
@@ -119,6 +129,21 @@ func WaitView(p strategy.Plan) (market morpho.MarketParams, gap float64, below b
 		p20 = FirstPassageProb(w.ChainGap, w.Sigma, 20)
 	}
 	return pl.c.hits[0].Market.Params, w.ChainGap, w.Trigger.Below, p20, true
+}
+
+// SVRInfo (W6.6): the aggregator and round an SVR leftover plan waits for (ok=false: not one). The backtest
+// needs it: such a plan fires only in the block where that round's secondary write lands.
+func SVRInfo(p strategy.Plan) (aggregator string, round uint32, ok bool) {
+	var c *cand
+	if pl, isPlan := p.Payload.(*plan); isPlan {
+		c = pl.c
+	} else if x, isCand := p.Opp.Payload.(*cand); isCand {
+		c = x
+	}
+	if c == nil || c.watch == nil || c.watch.SVRRound == 0 {
+		return "", 0, false
+	}
+	return c.watch.Aggregator, c.watch.SVRRound, true
 }
 
 // PlanInfo is what the shadow race report (W6.1) needs from an M1 plan: which positions it covers, its

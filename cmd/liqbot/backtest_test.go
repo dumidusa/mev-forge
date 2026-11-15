@@ -46,7 +46,7 @@ func TestJudge(t *testing.T) {
 		{"never seen", btRace{Block: 103, Race: "no-plan"}, nil, win15, 2, vNoPlan, false},
 	}
 	for _, c := range cases {
-		got := judge(c.race, c.sends, c.win, c.delay)
+		got := judge(c.race, c.sends, c.win, c.delay, nil)
 		if got.Verdict != c.verdict || got.Won != c.won {
 			t.Errorf("%s: got %q won=%v, want %q won=%v", c.name, got.Verdict, got.Won, c.verdict, c.won)
 		}
@@ -123,7 +123,7 @@ func TestCompareDecisions(t *testing.T) {
 func TestRaceLineHasEveryNumber(t *testing.T) {
 	r := judge(btRace{Block: 103, Pair: "cbXRP/USDC", Class: ClsSameBlock, Key: "0x12345678:0x00000000000000000000000000000000000000aa"},
 		[]btSend{{Seq: 1, Block: 100, Waiting: true, Liqs: 1, TipWei: 15*g + g/2, NetCents: 4912}},
-		btWinner{Known: true, PrioOK: true, PrioWei: 15 * g, Liqs: 27, From: "0x583dcf0000000000000000000000000000000001"}, 2)
+		btWinner{Known: true, PrioOK: true, PrioWei: 15 * g, Liqs: 27, From: "0x583dcf0000000000000000000000000000000001"}, 2, nil)
 	l := r.line()
 	for _, want := range []string{"block 103", "cbXRP/USDC", "plan waiting @100", "our bid 15.5000 gwei", "winner 15.0000 gwei", "batch 27", "WOULD WIN", "NET $49.12"} {
 		if !strings.Contains(l, want) {
