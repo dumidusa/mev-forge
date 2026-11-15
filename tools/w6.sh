@@ -54,7 +54,7 @@ restart)
 status)
 	s=$(up)
 	if [ -z "$s" ]; then echo "❌ bot is OFF  → ./tools/w6.sh start"; exit 1; fi
-	L=$(logs)
+	L=$(logs | grep -v '^monitor ')   # the startup line lists the alert NAMES it watches: not alerts
 	echo "✅ running: $s   code: $(git log --oneline -1 | cut -c1-60)"
 	echo "results : landed $(grep -c 'RESULT.* landed' <<<"$L") · reverted $(grep -c 'RESULT.* reverted' <<<"$L") · not-included \$0 $(grep -c 'RESULT.* not-included' <<<"$L")"
 	echo "lanes   : replaced (preempt) $(grep -c ' replaced ' <<<"$L") · lanes full $(grep -c 'every lane has a waiting tx' <<<"$L")"
@@ -66,9 +66,9 @@ money)
 	echo "--- last results (landed = win · reverted = loss ~\$7 · not-included = \$0)"
 	grep 'RESULT' <<<"$L" | tail -10 | clean | cut -c1-200
 	echo "--- ledger (all runs)"
-	docker run --rm -v "$PWD/data:/app/data" liqbot:latest pnl 2>&1 | clean | tail -25
+	docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data:/app/data" liqbot:latest pnl 2>&1 | clean | tail -25
 	echo "--- last daily report"
-	grep -A8 'DAILY' <<<"$L" | tail -9 | clean
+	grep -q 'DAILY' <<<"$L" && grep -A8 'DAILY' <<<"$L" | tail -9 | clean || echo "(none yet in this run: it comes at 23:55 UTC)"
 	;;
 races)
 	R=$(find $OUT -name 'races*.csv' -newer .git/HEAD 2>/dev/null | head -1)
