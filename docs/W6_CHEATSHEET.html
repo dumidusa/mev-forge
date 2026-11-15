@@ -77,7 +77,11 @@ cd ~/mev-forge
 <tr><td>lane 1 / lane 2 (Nov 15)</td><td>0.0179 / 0.0177</td></tr>
 <tr><td>one win uses (ESTIMATED)</td><td>≈ 0.010</td></tr>
 </table></div><div>
-<p>Each lane has fuel for <b>about 1 win</b>. After a win, or a <b>LOW_GAS</b> alert: send <b>0.01 ETH</b> to that lane <b>from the OWNER wallet, on the Mac</b> (the owner key never goes on the server).</p>
+<p>Each lane has fuel for <b>about 1 win</b>. After a win (profit arrives as USDC in the OWNER wallet), refill on the <b>Mac</b>:</p>
+<pre>./tools/owner_topup.sh lane1 20          # dry run: shows $20 USDC → ≈0.011 ETH
+./tools/owner_topup.sh lane1 20 --send   # does it (owner password once)
+./tools/owner_topup.sh lane1 weth --send # only if a run stopped half-way</pre>
+<p class="mut">Only to real lanes (checked on-chain) · max $200 · exact approve · gas &lt; $0.01 · owner key stays on the Mac.</p>
 </div></div>
 
 <h2>5 · When something breaks</h2>
