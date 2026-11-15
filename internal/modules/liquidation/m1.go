@@ -152,6 +152,23 @@ type Config struct {
 	// winners (bid.WinModel). A waiting plan's lane priority is multiplied by it; ok=false keeps the old priority.
 	WinP func(grossUSD float64, tipWei uint64) (p float64, ok bool)
 
+	// ---- W6.6b (results/65): four experiments on SVR leftover plans, each OFF by default ----
+	// MaxTxGasCents = the Runner's per-tx gas + tip cap (max_tx_gas_usd; 0 = unknown). Only SVRBatchAll reads it:
+	// the cap itself stays with the Runner and is never raised here.
+	MaxTxGasCents int64
+	// SVRBatchAll (flag 1): an SVR round's leftovers of one market are ONE liquidateMorphoBatch that is FITTED to
+	// the caps: the longest prefix (the planner's order) whose gas + tip stays under MaxTxGasCents and whose first
+	// borrower alone still pays for it. Off = step 3: a batch that does not fit falls back to its first borrower.
+	SVRBatchAll bool
+	// SVRSizePerBorrower (flag 2): inside an SVR batch MaxSizeCents caps EACH borrower's repay, not the tx total
+	// (the Runner must run with Limits.SizePerBorrower, else it refuses the plan). Every other per-tx cap stays.
+	SVRSizePerBorrower bool
+	// SVRShareSec (flag 3, 0 = off): an SVR plan holds a lane only until its primary round's block time + this
+	// (= the feed's cutoffTime, 30 s since 2026-11-04, OBSERVED results/57: after it the price turns public with
+	// no slot write, so the tx can never fire). Deadline = Cond.Until = that time; the Sender never re-parks it
+	// after and lets it borrow a lane from a normal waiting plan meanwhile (validity.Cond.Share).
+	SVRShareSec uint64
+
 	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
 	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
 	// nil = no check (no contract deployed: dry-run). err != nil = the allowance could not be READ (RPC): the plan
@@ -252,6 +269,10 @@ type plan struct {
 	sizeBps   uint64
 	tipWei    uint64 // priority fee per gas (W5.2)
 	gasLimit  uint64 // W6.7: this plan's own limit (0 = the flat GasLimit(n))
+	// W6.6b: bps[i] = borrower i's own share (nil = sizeBps for all); member[i] = its part of the profit before
+	// gas and bid, in cents (its share of the ONE sale by collateral, minus its repay; ESTIMATED split)
+	bps    []uint64
+	member []int64
 }
 
 func amount(x *uint256.Int, dec uint8) float64 { return liq.Float(x) / math.Pow10(int(dec)) }
@@ -499,14 +520,59 @@ func (w *Watch) atFire(out, seized, price *uint256.Int) *uint256.Int {
 var oracleScale = new(uint256.Int).Exp(uint256.NewInt(10), uint256.NewInt(36)) // Morpho ORACLE_PRICE_SCALE
 
 // alone: the same opportunity with only its first borrower (the batch fallback).
-func alone(o strategy.Opportunity) strategy.Opportunity {
+func alone(o strategy.Opportunity) strategy.Opportunity { return firstN(o, 1) }
+
+// firstN: the same opportunity with only its first n borrowers (the planner's order).
+func firstN(o strategy.Opportunity, n int) strategy.Opportunity {
 	c := *o.Payload.(*cand)
-	c.hits = c.hits[:1]
+	if n < len(c.hits) {
+		c.hits = c.hits[:n]
+	}
 	o.Payload = &c
-	if len(o.Groups) > 1 {
-		o.Groups = o.Groups[:1]
+	if len(o.Groups) > n {
+		o.Groups = o.Groups[:n]
 	}
 	return o
+}
+
+// svrBatch: an SVR round's leftovers of one market in one tx (W6.6 step 3).
+func (c *cand) svrBatch() bool { return c.watch != nil && c.watch.SVRRound != 0 && len(c.hits) > 1 }
+
+// waitRule: the bid rule of a waiting plan (BidWaiting, else Bid).
+func (m *M1) waitRule() bid.Rule {
+	if m.cfg.BidWaiting != (bid.Rule{}) {
+		return m.cfg.BidWaiting
+	}
+	return m.cfg.Bid
+}
+
+// fitGas (W6.6b flag 1): the most borrowers whose gas + tip can stay under MaxTxGasCents at all, priced with the
+// LEAST such a tx costs: gas without the swap, tip at the bid floor (no quotes, no RPC beyond the gas price).
+// The exact check (real swap gas, real tip) runs after the quote; this only saves quote passes.
+func (m *M1) fitGas(ctx context.Context, c *cand) int {
+	n := len(c.hits)
+	if m.cfg.MaxTxGasCents <= 0 {
+		return n
+	}
+	floor := m.waitRule().FloorWei
+	for ; n > 1; n-- {
+		units := m.gas.Used(n)
+		wei, err := m.gas.CostWei(ctx, c.block, n)
+		if m.cfg.GasBase > 0 {
+			units = m.cfg.GasBase + m.cfg.GasPerExtra*uint64(n-1)
+			if gf, ok := m.gas.(GasFor); ok {
+				wei, err = gf.CostWeiFor(ctx, c.block, n, units)
+			}
+		}
+		if err != nil {
+			return n // the gas price is not readable here: Simulate reports it
+		}
+		usd := (liq.Float(wei) + float64(units)*float64(floor)) / 1e18 * c.env.NativeUSD()
+		if cents(usd) <= m.cfg.MaxTxGasCents {
+			break
+		}
+	}
+	return n
 }
 
 var (
@@ -538,20 +604,54 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 			return strategy.Plan{}, fmt.Errorf("%w: %x", ErrLoanNotApproved, mk.Params.LoanToken)
 		}
 	}
+	fit := m.cfg.SVRBatchAll && c.svrBatch() // W6.6b flag 1: the batch is fitted to the tx gas cap
+	if fit {
+		if n := m.fitGas(ctx, c); n < len(c.hits) {
+			return m.Simulate(ctx, firstN(o, n))
+		}
+	}
+	// smaller: the batch fallback. Step 3 = the first borrower alone; fitted = one borrower less (the pre-trim
+	// leaves few, so few quote passes)
+	smaller := func() (strategy.Plan, error) {
+		if fit && len(c.hits) > 2 {
+			return m.Simulate(ctx, firstN(o, len(c.hits)-1))
+		}
+		return m.Simulate(ctx, alone(o))
+	}
 	type size struct {
 		bps            uint64
+		each           []uint64 // W6.6b flag 2: borrower i's own share (nil = bps for all)
 		liqs           []morpho.Liq
 		seized, repaid uint256.Int
+		biggest        int64 // cents: the largest single repay
 	}
 	var sizes []size
 	usdCents := func(r *uint256.Int) int64 { return cents(amount(r, loanDec) * loanUSD) } // = Plan.SizeCents
+	capC := m.cfg.MaxSizeCents
+	// W6.6b flag 2: the size cap is per borrower inside an SVR batch. capBps[i] = the largest share of borrower
+	// i's max liquidation whose repay stays under the cap (floored: never above it)
+	var capBps []uint64
+	if m.cfg.SVRSizePerBorrower && c.svrBatch() && capC > 0 {
+		capBps = make([]uint64, len(c.hits))
+		for i := range c.hits {
+			capBps[i] = 10000
+			if full := usdCents(&c.hits[i].Liq.RepaidAssets); full > capC {
+				capBps[i] = uint64(capC * 10000 / full)
+			}
+		}
+	}
 	grid := Sizes
 	for gi := 0; gi < len(grid); gi++ {
 		b := grid[gi]
 		sz := size{bps: b}
 		for i := range c.hits {
 			h := &c.hits[i]
-			l, err := morpho.LiqPart(&h.Pos, &h.Market, &h.Price, &h.Liq, b)
+			bi := b
+			if capBps != nil {
+				bi = min(b, capBps[i])
+				sz.each = append(sz.each, bi)
+			}
+			l, err := morpho.LiqPart(&h.Pos, &h.Market, &h.Price, &h.Liq, bi)
 			if err != nil || l.SeizedAssets.IsZero() {
 				sz.liqs = nil
 				break // every borrower at the same share, or this size is skipped
@@ -559,11 +659,18 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 			sz.liqs = append(sz.liqs, l)
 			sz.seized.Add(&sz.seized, &l.SeizedAssets)
 			sz.repaid.Add(&sz.repaid, &l.RepaidAssets)
+			sz.biggest = max(sz.biggest, usdCents(&l.RepaidAssets))
 		}
 		if len(sz.liqs) != len(c.hits) {
 			continue
 		}
-		capC := m.cfg.MaxSizeCents
+		if capBps != nil {
+			if sz.biggest > capC || (len(sizes) > 0 && sizes[len(sizes)-1].seized.Eq(&sz.seized)) {
+				continue // above the cap (never, by construction) or the same amounts as the size before (all capped)
+			}
+			sizes = append(sizes, sz)
+			continue
+		}
 		if capC > 0 && b == 10000 { // the largest share under the cap, once (floored: never above it)
 			if full := usdCents(&sz.repaid); full > capC {
 				if cb := uint64(capC * 10000 / full); cb > 0 && cb < 10000 && !slices.Contains(grid, cb) {
@@ -663,7 +770,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if batch {
 		minFirst, ok := m.firstOnly(ctx, c, &sizes[best].liqs[0], sales[best].Route, gasLoan)
 		if !ok {
-			return m.Simulate(ctx, alone(o))
+			return smaller()
 		}
 		bestMin = minFirst
 	}
@@ -686,21 +793,46 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 		floor := loanUnitsUp(float64(gasCents)/100, loanUSD, loanDec)
 		if bestMin.Lt(floor) {
 			if batch { // raising minProfit above the first's guarantee could make a partial fire revert
-				return m.Simulate(ctx, alone(o))
+				return smaller()
 			}
 			bestMin = *floor
 		}
 	}
+	if fit && m.cfg.MaxTxGasCents > 0 && gasCents > m.cfg.MaxTxGasCents {
+		return smaller() // the Runner's tx gas cap: one borrower less (down to the first alone), the bid unchanged
+	}
 	sz := &sizes[best]
+	// each borrower's part of the profit before gas and bid: its share of the one sale (by collateral) - its repay
+	member := make([]int64, len(sz.liqs))
+	for i := range sz.liqs {
+		var part uint256.Int
+		if _, over := part.MulDivOverflow(sales[best].Out, &sz.liqs[i].SeizedAssets, &sz.seized); over {
+			member = nil
+			break
+		}
+		member[i] = cents((amount(&part, loanDec) - amount(&sz.liqs[i].RepaidAssets, loanDec)) * loanUSD)
+	}
+	var biggest int64
+	if sz.each != nil {
+		biggest = sz.biggest
+	}
 	var limit uint64
 	if bestUnits != m.gas.Used(n) { // W6.7: its own gas -> its own limit (1.5x headroom, like GasLimit)
 		limit = bestUnits + bestUnits/2
 	}
 	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents, TipCents: gasCents - cents(gasUSD), Waiting: c.watch != nil,
 		GasUnits:  bestUnits,
-		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
+		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD), MaxBorrowerCents: biggest,
 		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
-			sizeBps: sz.bps, tipWei: tip, gasLimit: limit}}, nil
+			sizeBps: sz.bps, tipWei: tip, gasLimit: limit, bps: sz.each, member: member}}, nil
+}
+
+// bpsOf: borrower i's share of its max liquidation (W6.6b flag 2: its own; else the plan's).
+func (pl *plan) bpsOf(i int) uint64 {
+	if i < len(pl.bps) {
+		return pl.bps[i]
+	}
+	return pl.sizeBps
 }
 
 // args is Morpho's "exactly one of seizedAssets / repaidShares": a full repay-all passes repaidShares
@@ -726,20 +858,29 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		return strategy.Tx{}, fmt.Errorf("route: %w", err)
 	}
 	deadline := pl.c.block.Timestamp + m.cfg.DeadlineSec
+	var until uint64 // W6.6b flag 3: the end of an SVR plan's lane window (0 = none)
 	if pl.c.watch != nil {
 		deadline = pl.c.block.Timestamp + m.cfg.WaitDeadlineSec
-		if pl.c.watch.SVRRound != 0 {
+		if w := pl.c.watch; w.SVRRound != 0 {
 			deadline = pl.c.block.Timestamp + m.cfg.SVRDeadlineSec
+			if m.cfg.SVRShareSec > 0 && w.SVRRoundTs > 0 {
+				until = w.SVRRoundTs + m.cfg.SVRShareSec
+				if until <= pl.c.block.Timestamp+svrShareSpareSec {
+					return strategy.Tx{}, fmt.Errorf("SVR window over: round at %d + %d s, block time %d", w.SVRRoundTs, m.cfg.SVRShareSec, pl.c.block.Timestamp)
+				}
+				deadline = min(deadline, until) // never later than the old deadline
+				until = deadline
+			}
 		}
 	}
 	mp := &pl.c.hits[0].Market.Params
 	if len(pl.liqs) == 1 {
-		seized, shares := args(&pl.liqs[0], pl.sizeBps)
+		seized, shares := args(&pl.liqs[0], pl.bpsOf(0))
 		m.buf = liqtx.AppendLiquidateMorpho(m.buf[:0], mp, pl.c.hits[0].Key.User, seized, shares, &pl.minProfit, deadline, route)
 	} else {
 		bl := make([]liqtx.BatchLiq, len(pl.liqs))
 		for i := range pl.liqs {
-			seized, shares := args(&pl.liqs[i], pl.sizeBps)
+			seized, shares := args(&pl.liqs[i], pl.bpsOf(i))
 			bl[i] = liqtx.BatchLiq{Borrower: pl.c.hits[i].Key.User, Seized: *seized, RepaidShares: *shares}
 		}
 		m.buf = liqtx.AppendLiquidateMorphoBatch(m.buf[:0], mp, bl, FlashAssets(&pl.repaid, m.cfg.FlashBufBps),
@@ -770,10 +911,14 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		}
 		// an SVR leftover plan (W6.6) keeps its round in the key and never rolls: it waits for the write of exactly
 		// round SVRRound (its price), and two rounds of one position cannot both fire (the position word pins it)
+		c.Until, c.Share = until, until > 0
 		tx.Cond = c
 	}
 	return tx, nil
 }
+
+// svrShareSpareSec: an SVR window with less than this left is not worth a park (send + promotion need time).
+const svrShareSpareSec = 2
 
 // planGas (W6.7): GasBase + the swap's quoter estimate + GasPerExtra per extra borrower; the flat Used(n) when
 // GasBase is off or the swap has no estimate.

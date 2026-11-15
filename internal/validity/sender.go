@@ -57,6 +57,13 @@ type Cond struct {
 	// dying "awaited round already happened" (258x in the first live night): no re-pricing, no 7-20 s gap.
 	Round *Round
 
+	// W6.6b flag 3 (lane time-sharing, both zero = off). Until (unix s): the plan's lane window ends here; its
+	// block bound never reaches past it and it is never parked again after. Share: while every lane is busy it may
+	// take the lane of the weakest NON-shared parked tx without the 1.5 x priority margin (it gives the lane back
+	// at Until at the latest); the fee rules of a replacement (>= 1.1 x, <= the bid cap, the lane's balance) stay.
+	Until uint64
+	Share bool
+
 	reparks int // set by Repark / Refill
 }
 
@@ -190,6 +197,8 @@ var (
 	ErrNoLane   = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
 	ErrParked   = errors.New("validity: this key already has a waiting tx")
 	ErrExpiry   = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
+	// ErrWindow (W6.6b flag 3): the plan's lane window (Cond.Until) has no block left
+	ErrWindow   = errors.New("validity: the plan's lane window is over")
 	ErrLanePoor = errors.New("validity: the lane cannot pay even the base fee part of gas limit x max fee (refill it)")
 	maxExpiryMs = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
 	defaultMul  = uint64(4)      // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
@@ -227,6 +236,31 @@ func (s *Sender) expiry() (uint64, error) {
 	}
 	return exp, nil
 }
+
+// untilSpareMs: a windowed plan's block bound ends this long before Cond.Until (= its contract deadline): block
+// times are whole seconds and our clock can lag the chain, and a tx promoted after its deadline reverts Expired.
+const untilSpareMs = 2_000
+
+// bound: how many blocks from now a tx with these conditions may wait. A plain plan: the expiry. A windowed
+// plan (Cond.Until, W6.6b flag 3): the blocks left until Until minus the spare, inside Base's 58 s - ONE park
+// covers its whole window, so it is never parked again. ErrWindow: no block left.
+func (s *Sender) bound(c *Cond, exp uint64) (uint64, error) {
+	if c.Until == 0 {
+		return exp, nil
+	}
+	now := time.Now
+	if s.now != nil {
+		now = s.now
+	}
+	left := int64(c.Until)*1000 - untilSpareMs - now().UnixMilli()
+	if left < int64(s.blockMs()) {
+		return 0, ErrWindow
+	}
+	return min(uint64(left)/s.blockMs(), maxExpiryMs/s.blockMs()), nil
+}
+
+// shareMax: how many lanes may be lent to shared plans at one time: half of them, at least one.
+func (s *Sender) shareMax() int { return max(len(s.lanes)/2, 1) }
 
 // Sender parks validity txs on lanes. It implements strategy.Sender (Tx.Cond must be a *Cond).
 type Sender struct {
@@ -314,6 +348,9 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	}
 	exp, err := s.expiry()
 	if err != nil {
+		return err
+	}
+	if exp, err = s.bound(c, exp); err != nil {
 		return err
 	}
 	if c.Round != nil { // a round that passed without crossing: wait for the next one (same tx)
@@ -493,8 +530,14 @@ func (s *Sender) victim(c *Cond) int {
 	}
 	now := c.Head.Number + s.blocksSince(c.Head.Timestamp)
 	vi, weak := -1, int64(0)
+	ni, nweak, lent := -1, int64(0), 0 // W6.6b flag 3: the weakest NON-shared parked tx, and the lanes lent now
 	for i := range s.lanes {
 		p := s.lanes[i].parked
+		if p != nil {
+			if pc, ok := p.Tx.Cond.(*Cond); ok && pc != nil && pc.Share {
+				lent++
+			}
+		}
 		if p == nil || p.MaxBlock == 0 || s.lanes[i].incoming != "" || p.Old != nil {
 			continue
 		}
@@ -505,9 +548,16 @@ func (s *Sender) victim(c *Cond) int {
 		if !ok || pc == nil {
 			continue
 		}
-		if a := agedPriority(pc.Priority, s.heldLocked(p.Key)); vi < 0 || a < weak {
+		a := agedPriority(pc.Priority, s.heldLocked(p.Key))
+		if vi < 0 || a < weak {
 			vi, weak = i, a
 		}
+		if !pc.Share && (ni < 0 || a < nweak) {
+			ni, nweak = i, a
+		}
+	}
+	if c.Share && ni >= 0 && lent < s.shareMax() {
+		return ni // a bounded loan (until c.Until): no priority margin; replace() keeps the fee rules
 	}
 	if vi < 0 || agedPriority(c.Priority, s.heldLocked(c.Key))*100 < max(weak, 0)*preemptPct {
 		return -1
@@ -858,6 +908,10 @@ func (s *Sender) tooLate(head chain.Header, tx strategy.Tx) bool {
 	if err != nil {
 		return true
 	}
+	if c, ok := tx.Cond.(*Cond); ok && c != nil && c.Until != 0 { // a windowed plan: its own (shorter) bound decides
+		_, err := s.bound(c, exp)
+		return err != nil
+	}
 	from := head.Timestamp + s.blocksSince(head.Timestamp)*s.blockMs()/1000
 	return from+(exp*s.blockMs()+999)/1000+2 >= tx.Deadline
 }
@@ -964,6 +1018,28 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		}
 		return cs[i].key < cs[j].key
 	})
+	// W6.6b flag 3: while fewer than shareMax lanes are lent, the best shared plans go first (a bounded loan)
+	s.mu.Lock()
+	lend := s.shareMax()
+	for i := range s.lanes {
+		if p := s.lanes[i].parked; p != nil {
+			if pc, ok := p.Tx.Cond.(*Cond); ok && pc != nil && pc.Share {
+				lend--
+			}
+		}
+	}
+	s.mu.Unlock()
+	if lend > 0 {
+		var first, rest []cand
+		for _, c := range cs {
+			if cc, ok := c.tx.Cond.(*Cond); ok && cc != nil && cc.Share && len(first) < lend {
+				first = append(first, c)
+			} else {
+				rest = append(rest, c)
+			}
+		}
+		cs = append(first, rest...)
+	}
 	var notes []string
 	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); delete(s.firstPark, key); s.mu.Unlock() }
 	s.mu.Lock() // forget positions not parked for 6 h (bounded map)

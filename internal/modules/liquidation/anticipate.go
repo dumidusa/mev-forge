@@ -37,6 +37,9 @@ type Watch struct {
 	// answer (= Trigger.Answer); the tx waits for the auction winner's write latestSecondaryRoundId = SVRRound
 	// (aggregator slot 13 bits 80..111) instead of the next transmission. Aggregator = the proven DualAggregator.
 	SVRRound uint32
+	// SVRRoundTs (W6.6b flag 3): the block time of that primary round's transmit (0 = unknown). The plan's lane
+	// window ends at SVRRoundTs + Config.SVRShareSec.
+	SVRRoundTs uint64
 }
 
 // FirstPassageProb (X4): chance a driftless random-walk log-price with volatility sigma (per sqrt second)
@@ -144,6 +147,27 @@ func SVRInfo(p strategy.Plan) (aggregator string, round uint32, ok bool) {
 		return "", 0, false
 	}
 	return c.watch.Aggregator, c.watch.SVRRound, true
+}
+
+// Member is one borrower of a plan and its part of the profit BEFORE gas and bid (W6.6b: the backtest counts a
+// batch by the borrowers it really gets, not the whole batch).
+type Member struct {
+	Key         morpho.PosKey
+	ProfitCents int64
+}
+
+// Members of an M1 plan (nil: not one, or dropped before Simulate finished). ESTIMATED split: each borrower's
+// share of the ONE sale by seized collateral minus its own repay.
+func Members(p strategy.Plan) []Member {
+	pl, ok := p.Payload.(*plan)
+	if !ok || pl.c == nil || len(pl.member) != len(pl.c.hits) {
+		return nil
+	}
+	out := make([]Member, len(pl.member))
+	for i := range pl.member {
+		out[i] = Member{Key: pl.c.hits[i].Key, ProfitCents: pl.member[i]}
+	}
+	return out
 }
 
 // PlanInfo is what the shadow race report (W6.1) needs from an M1 plan: which positions it covers, its

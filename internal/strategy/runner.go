@@ -31,6 +31,12 @@ type Limits struct {
 	// batch size: a batch of 10 at the floor tip is ~$73 (ESTIMATED)
 	MaxTxGasCents int64
 
+	// SizePerBorrower (W6.6b flag 2, OFF by default): a plan that says how big its biggest single borrower is
+	// (Plan.MaxBorrowerCents > 0: an SVR batch sized per borrower) is checked on THAT against MaxSizeCents; its
+	// total may then reach MaxSizeCents x 32 borrowers (the contract's MAX_BATCH). Every other cap is unchanged:
+	// the loss of such a tx is still bounded by its gas + tip (MaxTxGasCents, the worst-case gate).
+	SizePerBorrower bool
+
 	// O5: after a revert, every position (Opportunity.Groups) of that tx is skipped for this long, doubled
 	// for each further revert of the same position (capped at maxCooldown); a landed tx clears it.
 	// 0 = no cooldown (ModuleConfig.Limits gives 10 min by default). A lost validity tx (not included,
@@ -240,8 +246,23 @@ func (r *Runner) check(m *module, p Plan) string {
 		return "killed: " + m.st.KillReason
 	case p.NetCents < m.lim.MinNetCents:
 		return fmt.Sprintf("net %d¢ below min %d¢", p.NetCents, m.lim.MinNetCents)
+	case m.lim.SizePerBorrower && p.MaxBorrowerCents > 0 && p.MaxBorrowerCents <= p.SizeCents:
+		if p.MaxBorrowerCents > m.lim.MaxSizeCents || p.SizeCents > m.lim.MaxSizeCents*maxBatchBorrowers {
+			return fmt.Sprintf("size %d¢ (biggest borrower %d¢) above cap %d¢ per borrower", p.SizeCents, p.MaxBorrowerCents, m.lim.MaxSizeCents)
+		}
+		return r.checkRest(m, p)
 	case p.SizeCents > m.lim.MaxSizeCents:
 		return fmt.Sprintf("size %d¢ above cap %d¢", p.SizeCents, m.lim.MaxSizeCents)
+	}
+	return r.checkRest(m, p)
+}
+
+// maxBatchBorrowers = Liquidator.MAX_BATCH (liqtx.MaxBatch): the most borrowers one tx can hold.
+const maxBatchBorrowers = 32
+
+// checkRest: every limit after the size cap (call with r.mu held).
+func (r *Runner) checkRest(m *module, p Plan) string {
+	switch {
 	case m.lim.ValidityOnly && !p.Waiting:
 		return "validity-only: a normal tx can lose gas on a lost race"
 	case m.st.GasDayCents+budgetGas(p) > m.lim.MaxGasDayCents:
