@@ -177,6 +177,12 @@ type dashState struct {
 	Live      bool             `json:"live"`
 	Lanes     []laneView       `json:"lanes"`
 	LaneCount int              `json:"lane_count"`
+	Queued    int              `json:"queued"`
+	RaceList  []raceView       `json:"race_list"`
+	Money     moneyView        `json:"money"`
+	RPC       []rpcView        `json:"rpc"`
+	DecideMs  [3]int64         `json:"decide_ms"` // p50 / p90 / max of the last 200 DECIDE lines
+	UptimeSec float64          `json:"uptime_sec"`
 	Wallets   []walletBal      `json:"-"`
 	WalletOut []map[string]any `json:"wallets"`
 	M1        *strategy.Stats  `json:"m1,omitempty"`
@@ -203,9 +209,20 @@ type dash struct {
 
 	cmu  sync.Mutex
 	liqs map[string]int64 // LIQ lines by class since start
+
+	// v2 (2026-11-15)
+	races   raceFeed
+	ledger  string // W6.3 ledger path ("" = none)
+	money   ledgerCache
+	limits  moneyView // caps only (loss/day, gas/day, stop, bid cap / floor, min NET)
+	clients []namedClient
+	lat     latency
+	queued  func() int
+	started time.Time
 }
 
 func (d *dash) count(line string) {
+	d.lat.add(decideMs(line))
 	cls := classOfLine(line)
 	if cls == "" {
 		return
@@ -232,6 +249,18 @@ func (d *dash) walletsNow(ctx context.Context) []walletBal {
 
 func (d *dash) state(ctx context.Context) dashState {
 	s := dashState{Now: time.Now().UnixMilli(), Live: d.live, LaneCount: d.laneCount}
+	if d.queued != nil {
+		s.Queued = d.queued()
+	}
+	s.RaceList = d.races.snapshot()
+	s.Money = d.money.get(d.ledger)
+	l := d.limits
+	s.Money.LossDay, s.Money.GasDay, s.Money.StopAt, s.Money.CapGwei, s.Money.Floor, s.Money.MinNet = l.LossDay, l.GasDay, l.StopAt, l.CapGwei, l.Floor, l.MinNet
+	s.RPC = rpcViews(d.clients)
+	s.DecideMs = d.lat.pcts()
+	if !d.started.IsZero() {
+		s.UptimeSec = time.Since(d.started).Seconds()
+	}
 	if d.mon != nil {
 		s.Block = d.mon.block.Get()
 		if t := d.mon.lastAt.Load(); t > 0 {

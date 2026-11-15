@@ -357,6 +357,19 @@ const (
 
 func (c *Client) benchURL(u string, d time.Duration) { c.bench.Store(u, time.Now().Add(d)) }
 
+// Benched: pool endpoints benched right now (the dashboard shows the count, never the URLs).
+func (c *Client) Benched() int {
+	n := 0
+	now := time.Now()
+	c.bench.Range(func(_, v any) bool {
+		if t, ok := v.(time.Time); ok && t.After(now) {
+			n++
+		}
+		return true
+	})
+	return n
+}
+
 // benchLast keeps the order but moves endpoints that refused recently to the end: a burst skips a busy main RPC
 // without a wasted round-trip per call, and a dry quota is not asked again for 30 min. They stay in the list
 // (tried last), so a client never runs out of endpoints.

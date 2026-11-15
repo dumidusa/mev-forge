@@ -498,7 +498,8 @@ func cmdDetect(args []string) int {
 	}
 	mo.print = func(x string) { out.Printf("%s\n", redact(x)) } // alerts go to the run's log too
 	// dashboard (2026-11-13): /dash, /events, /state on the metrics server; read-only, fed by the printed lines
-	dsh := &dash{hub: newHub(2000), mon: mo, rpc: rpc, usdc: cfg.Contracts["usdc"].Address}
+	dsh := &dash{hub: newHub(2000), mon: mo, rpc: rpc, usdc: cfg.Contracts["usdc"].Address, started: time.Now(), ledger: pnlPath(cfg.Chain),
+		clients: []namedClient{{"main", rpc}, {"hot", hot}}}
 	out.Tap = func(s string) {
 		for _, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
 			if l != "" {
@@ -635,6 +636,9 @@ func cmdDetect(args []string) int {
 			snd, livePx = lp.router, lp.prices
 			dailyWallets = lp.wallets
 			dsh.live, dsh.wallets, dsh.lanes, dsh.laneCount = true, lp.wallets, lp.waiting, lp.laneCount
+			if lp.vs != nil {
+				dsh.queued = lp.vs.Queued
+			}
 			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })
@@ -654,6 +658,7 @@ func cmdDetect(args []string) int {
 			fmt.Printf("modules   ⚠ M1 is KILLED since an earlier run (%s): it stays off until reset\n", st.KillReason)
 		}
 		dsh.stats = func() strategy.Stats { return r.Stats()[liquidation.Name] }
+		dsh.limits = moneyView{LossDay: mc1.MaxLossDayUSD, GasDay: mc1.MaxGasDayUSD, StopAt: -25, CapGwei: mc1.BidCapGwei, Floor: mc1.BidFloorGwei, MinNet: mc1.MinNetUSD}
 		mod = &modRunner{r: r, ch: make(chan strategy.Event, 64), out: out, stopped: make(chan struct{}), actions: map[string]int{}, mon: mo, live: *liveFlag,
 			eventTimeout: time.Minute, staleAfter: time.Minute} // ASSUMED 60 s: 3 full plan deadlines per event; older events are handed again, not priced
 		go mod.run(wctx)
@@ -685,6 +690,7 @@ func cmdDetect(args []string) int {
 		gasCh: make(chan winnerInfo, 64), rateCh: make(chan rateRefresh, 1), aaveProofCh: make(chan aaveProof, 1), rates: rates}
 	osy.HotOracle, osy.ColdEvery = d.isHot, *coldEvery
 	dsh.sym = d.dashSym
+	d.dsh = dsh
 	for _, a := range svrFeeds { // already known: no new RULE alert for them
 		d.svrAlerted[strings.ToLower(a.String())] = true
 	}
@@ -1359,6 +1365,7 @@ type aaveClass struct {
 }
 
 type detector struct {
+	dsh                *dash           // dashboard v2: race rows + winners' fees (nil = no dashboard)
 	book               *clmm.Book      // X5: local pool book (nil = off)
 	spec               map[string]bool // X9: pending pool logs seen (tx:index); nil = -spec-dex off
 	specLogs           []eth.Log
@@ -2335,6 +2342,9 @@ func (d *detector) recordWinner(w winnerInfo) {
 	if w.prioOK && len(d.winPrio) < 200_000 {
 		d.winPrio[w.tx] = w.prioWei
 	}
+	if d.dsh != nil && w.prioOK {
+		d.dsh.races.winner(w.tx, float64(w.prioWei)/1e9, w.liqs)
+	}
 	prio := ""
 	if w.prioOK {
 		prio = fmt.Sprint(w.prioWei)
@@ -2647,6 +2657,14 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 	d.mon.raceVerdict(r)
 	if (r == "in-time" || r == "in-time-waiting") && len(d.raceBids) < 200_000 {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
+	}
+	if d.dsh != nil {
+		pair := "?"
+		if m := d.ms.S.Markets[k.Market]; m != nil {
+			pair = d.pair(m)
+		}
+		d.dsh.races.add(raceView{T: time.Now().UnixMilli(), Block: b.Number, Tx: tx, Pair: pair, GrossUSD: grossUSD, Class: cls, Verdict: r,
+			Last: ps.last, OurGwei: float64(ps.tip) / 1e9, NetUSD: float64(ps.net) / 100})
 	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
 		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip), grossCell(grossUSD))
