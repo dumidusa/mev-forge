@@ -1,0 +1,115 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>W6 Bot Cheat Sheet</title>
+<style>
+@page { size: A4; margin: 12mm; }
+body { font: 10.5pt/1.4 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #1a1a1a; }
+h1 { font-size: 19pt; margin: 0 0 2px; } .sub { color: #666; margin-bottom: 10px; }
+h2 { font-size: 12.5pt; margin: 14px 0 5px; padding: 3px 8px; background: #1f2937; color: #fff; border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; margin: 4px 0 6px; }
+th, td { border: 1px solid #d1d5db; padding: 4px 7px; text-align: left; vertical-align: top; }
+th { background: #f3f4f6; }
+code, pre { font: 9.5pt Menlo, Consolas, monospace; }
+code { background: #f3f4f6; padding: 0 3px; border-radius: 3px; }
+h2 code { background: #374151; color: #fff; }
+pre { background: #0f172a; color: #e2e8f0; padding: 7px 9px; border-radius: 5px; margin: 4px 0; white-space: pre-wrap; }
+.ok { color: #047857; font-weight: 600; } .bad { color: #b91c1c; font-weight: 600; } .warn { color: #b45309; font-weight: 600; }
+.box { border: 2px solid #047857; border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.red { border-color: #b91c1c; }
+.cols { display: flex; gap: 12px; } .cols > div { flex: 1; }
+.page { page-break-before: always; }
+</style></head><body>
+
+<h1>W6 Bot Cheat Sheet</h1>
+<div class="sub">Base liquidation bot on the E5 · one script: <code>./tools/w6.sh</code> · run on the server after <code>ssh e5</code> and <code>cd ~/mev-forge</code></div>
+
+<div class="box"><b>Every day (1 minute):</b>
+<pre>ssh e5
+cd ~/mev-forge
+./tools/w6.sh status      # running? wins? losses?
+./tools/w6.sh money       # $ results + ledger + daily report</pre></div>
+
+<h2>1 · All commands</h2>
+<table>
+<tr><th>Command</th><th>What it does</th><th>When</th></tr>
+<tr><td><code>./tools/w6.sh status</code></td><td>running? · wins / reverts / not-included · lane + RPC counts · alerts</td><td>every day</td></tr>
+<tr><td><code>./tools/w6.sh money</code></td><td>last 10 results · the profit ledger (all runs) · last DAILY report</td><td>every day</td></tr>
+<tr><td><code>./tools/w6.sh races</code></td><td>races seen: class (PUBLIC / SVR) + verdict</td><td>when curious</td></tr>
+<tr><td><code>./tools/w6.sh lanes</code></td><td>what the 2 lanes did lately: park · replace · LOW_GAS</td><td>after a LOW_GAS alert</td></tr>
+<tr><td><code>./tools/w6.sh log</code></td><td>live log (Ctrl-C stops the <b>view</b> only)</td><td>watching a busy night</td></tr>
+<tr><td><code>./tools/w6.sh start</code></td><td>pull + build + start, asks the <b>bot</b> password, then checks the gates</td><td>bot is OFF</td></tr>
+<tr><td><code>./tools/w6.sh restart</code></td><td>save log + stop + pull + build + start</td><td>after Claude pushes a fix</td></tr>
+<tr><td><code>./tools/w6.sh stop</code></td><td>save the log, then stop (60 s grace)</td><td>emergency / pause</td></tr>
+<tr><td><code>./tools/w6.sh save</code></td><td>save the log to <code>~/w6-&lt;date&gt;.log</code></td><td>before sharing a problem</td></tr>
+<tr><td><code>./tools/w6.sh dash</code></td><td>how to open the dashboard</td><td>to watch it live</td></tr>
+</table>
+<b>Dashboard</b> (on the <b>Mac</b>): <code>ssh -L 9108:127.0.0.1:9108 e5</code> → open <code>http://localhost:9108/dash</code>
+
+<h2>2 · Reading <code>status</code></h2>
+<table>
+<tr><th>Line</th><th>Good</th><th>Bad → do</th></tr>
+<tr><td>✅ running / ❌ OFF</td><td class="ok">✅ running</td><td class="bad">❌ OFF → <code>./tools/w6.sh start</code></td></tr>
+<tr><td>landed</td><td class="ok">&gt; 0 = a WIN</td><td>0 is normal on calm days</td></tr>
+<tr><td>reverted</td><td class="ok">0</td><td class="warn">each ≈ −$7 gas · bot stops after 2/day by itself</td></tr>
+<tr><td>not-included</td><td>any number</td><td>lost race, costs <b>$0</b></td></tr>
+<tr><td>replaced (preempt)</td><td class="ok">&gt; 0 = working</td><td>—</td></tr>
+<tr><td>lanes full</td><td>slow growth (~100–150/h)</td><td class="warn">~400/h like before → tell Claude</td></tr>
+<tr><td>429 / 402 / timeouts</td><td>a few hundred/day</td><td class="warn">thousands → tell Claude (RPC)</td></tr>
+<tr><td>LOW_GAS</td><td class="ok">0</td><td class="warn">&gt; 0 → top up that lane (section 4)</td></tr>
+<tr><td>KILLED / panic</td><td class="ok">0</td><td class="bad">&gt; 0 → <code>./tools/w6.sh save</code>, tell Claude</td></tr>
+</table>
+
+<h2>3 · Money: can I lose?</h2>
+<table>
+<tr><th>Case</th><th>Cost</th><th>Limit</th></tr>
+<tr><td>lost race (not-included)</td><td class="ok">$0</td><td>—</td></tr>
+<tr><td>landed but reverted</td><td>≈ $7–8 gas (ESTIMATED)</td><td>stops after 2 reverts/day</td></tr>
+<tr><td>bad day</td><td>max <b>$10</b></td><td>bot stops itself</td></tr>
+<tr><td>bad total</td><td>−$25</td><td><b>you pause</b> (<code>./tools/w6.sh stop</code>)</td></tr>
+<tr><td>a WIN</td><td>pays gas + tip from the lane</td><td>only sent if NET &gt; $1 after costs; profit → OWNER</td></tr>
+</table>
+
+<div class="page"></div>
+<h2>4 · Lane fuel (top-up)</h2>
+<div class="cols"><div>
+<table>
+<tr><th></th><th>ETH</th></tr>
+<tr><td>one park needs (max)</td><td>0.0164</td></tr>
+<tr><td>lane 1 / lane 2 (Nov 15)</td><td>0.0179 / 0.0177</td></tr>
+<tr><td>one win uses (ESTIMATED)</td><td>≈ 0.010</td></tr>
+</table></div><div>
+<p>Each lane has fuel for <b>about 1 win</b>. After a win, or a <b>LOW_GAS</b> alert: send <b>0.01 ETH</b> to that lane <b>from the OWNER wallet, on the Mac</b> (the owner key never goes on the server).</p>
+</div></div>
+
+<h2>5 · When something breaks</h2>
+<table>
+<tr><th>You see</th><th>Meaning</th><th>Do</th></tr>
+<tr><td><code>refusing to go live … gate(s) failed</code></td><td>a safety check stopped the start</td><td>read the <code>- …</code> lines; send them to Claude</td></tr>
+<tr><td><code>has X ETH but ONE waiting tx needs Y</code></td><td>a lane is too poor</td><td>top up that lane (section 4)</td></tr>
+<tr><td>wrong password / decrypt</td><td>typo</td><td><code>./tools/w6.sh start</code> again (bot, lane1, lane2 = same password)</td></tr>
+<tr><td><code>Conflict … name w6-live</code></td><td>old container left over</td><td><code>./tools/w6.sh stop</code>, then <code>start</code></td></tr>
+<tr><td>Discord silent for hours</td><td>bot may be off</td><td><code>./tools/w6.sh status</code></td></tr>
+</table>
+
+<h2>6 · What to send Claude</h2>
+<div class="cols"><div>
+<p class="ok">✅ Safe to paste</p>
+<ul><li><code>status</code> / <code>money</code> / <code>races</code> / <code>lanes</code> output (hosts are hidden)</li>
+<li>the DAILY report</li><li>wallet addresses (0x…)</li></ul>
+</div><div>
+<p class="bad">❌ Never paste</p>
+<ul><li>passwords, key files, <code>.env</code></li><li><code>docker inspect</code> output (shows every secret)</li>
+<li>RPC / webhook URLs, the QuickNode host name</li></ul>
+</div></div>
+
+<h2>7 · Scale only from profit</h2>
+<table>
+<tr><th>Step</th><th>Trigger</th><th>Action</th></tr>
+<tr><td>1</td><td>first win</td><td>top up that lane (+0.01 ETH)</td></tr>
+<tr><td>2</td><td>+$25 NET total</td><td>switch to cap 50 (<code>config/base_modules_w6_cap50.json</code>) — ask Claude</td></tr>
+<tr><td>3</td><td>+$75 NET</td><td>add LANE3</td></tr>
+<tr><td>4</td><td>+$150 NET</td><td>paid RPC</td></tr>
+<tr><td>Dec 1</td><td>decision</td><td>≥ $25 → keep scaling · $0 → pause, effort to HyperEVM</td></tr>
+</table>
+
+<div class="box red"><b>Never:</b> owner key on the server · run with someone else's command · raise caps without +profit first.</div>
+</body></html>
