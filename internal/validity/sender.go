@@ -203,13 +203,22 @@ func (s *Sender) blockMs() uint64 {
 	return s.BlockMs
 }
 
+// SetClock replaces the sender's clock (nil = time.Now). For replays and drills on a fork whose block timestamps
+// are not the wall clock: the block bound, the deadline guard, SentAt and the lane ageing all read this one clock.
+// Set it before the first Send.
+func (s *Sender) SetClock(now func() time.Time) { s.now = now }
+
+// clock: the sender's "now".
+func (s *Sender) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
 // blocksSince: whole blocks between a block's timestamp (unix s) and now; 0 without a timestamp.
 func (s *Sender) blocksSince(ts uint64) uint64 {
-	now := time.Now
-	if s.now != nil {
-		now = s.now
-	}
-	n := now().UnixMilli()
+	n := s.clock().UnixMilli()
 	if ts == 0 || n <= int64(ts)*1000 {
 		return 0
 	}
@@ -407,7 +416,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		return fmt.Errorf("validity: sequencer: %w", err)
 	}
 	s.mu.Lock()
-	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: tx.Plan,
+	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: s.clock(), Plan: tx.Plan,
 		Module: module, Tx: tx, Reparks: c.reparks, TipWei: tipWei, MaxFeeWei: sat64(maxFee)}
 	s.Sent++
 	delete(s.queue, c.Key)
@@ -415,7 +424,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		s.firstPark = map[string]time.Time{}
 	}
 	if _, ok := s.firstPark[c.Key]; !ok {
-		s.firstPark[c.Key] = time.Now()
+		s.firstPark[c.Key] = s.clock()
 	}
 	s.mu.Unlock()
 	return nil
@@ -518,7 +527,7 @@ func (s *Sender) victim(c *Cond) int {
 // heldLocked: how long a key has held lanes (call with s.mu held).
 func (s *Sender) heldLocked(key string) time.Duration {
 	if t, ok := s.firstPark[key]; ok {
-		return time.Since(t)
+		return s.clock().Sub(t)
 	}
 	return 0
 }
@@ -593,7 +602,7 @@ func (s *Sender) replace(ctx context.Context, module string, tx strategy.Tx, c *
 	if err != nil && errors.As(err, &refused) && !strings.Contains(strings.ToLower(err.Error()), "already known") {
 		return "sequencer: " + err.Error() // its own answer: the old tx is still the one in the pool
 	}
-	np := &Parked{Key: c.Key, Lane: li, Nonce: old.Nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: plan,
+	np := &Parked{Key: c.Key, Lane: li, Nonce: old.Nonce, MaxBlock: maxBlock, Hash: hash, SentAt: s.clock(), Plan: plan,
 		Module: module, Tx: tx, Reparks: c.reparks, TipWei: tip, MaxFeeWei: sat64(maxFee)}
 	if err != nil { // NO answer: the pool holds old or new. Keep both until the nonce and the receipt decide (A4-6)
 		np.Old = &old
@@ -607,7 +616,7 @@ func (s *Sender) replace(ctx context.Context, module string, tx strategy.Tx, c *
 		s.firstPark = map[string]time.Time{}
 	}
 	if _, ok := s.firstPark[c.Key]; !ok {
-		s.firstPark[c.Key] = time.Now()
+		s.firstPark[c.Key] = s.clock()
 	}
 	if oc, ok := old.Tx.Cond.(*Cond); ok && oc != nil && np.Old == nil {
 		s.enqueue(old.Module, old.Tx, oc) // the replaced plan can come back on the next free lane
@@ -643,9 +652,9 @@ func (s *Sender) heldSince() map[string]time.Time {
 	return out
 }
 
-func heldFor(since map[string]time.Time, key string) time.Duration {
+func heldFor(since map[string]time.Time, key string, now time.Time) time.Duration {
 	if t, ok := since[key]; ok {
-		return time.Since(t)
+		return now.Sub(t)
 	}
 	return 0
 }
@@ -926,7 +935,7 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		if old, ok := byKey[c.Key]; ok && old.built >= built(tx) {
 			return // keep the newest plan of a key (a re-priced one beats a re-park of old calldata)
 		}
-		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: agedPriority(c.Priority, heldFor(since, c.Key)), built: built(tx), reparked: reparked}
+		byKey[c.Key] = cand{tx: tx, module: module, key: c.Key, prio: agedPriority(c.Priority, heldFor(since, c.Key, s.clock())), built: built(tx), reparked: reparked}
 	}
 	s.mu.Lock()
 	free := 0
@@ -968,7 +977,7 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); delete(s.firstPark, key); s.mu.Unlock() }
 	s.mu.Lock() // forget positions not parked for 6 h (bounded map)
 	for k, t := range s.firstPark {
-		if time.Since(t) > 6*time.Hour {
+		if s.clock().Sub(t) > 6*time.Hour {
 			delete(s.firstPark, k)
 		}
 	}

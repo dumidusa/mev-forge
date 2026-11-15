@@ -42,7 +42,11 @@ func usage() {
       M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)
   liqbot backtest (--from N --to M | --races <recorded races.csv>) [--offline] [--compare <live decisions.csv>]
       B1: replay past blocks through the real detector + M1 + Runner: per race our plan, our bid, the winner's bid,
-      would-win, NET. First run records the RPC answers (tape), later runs need no network. Never sends`)
+      would-win, NET. First run records the RPC answers (tape), later runs need no network. Never sends
+  liqbot drill [--block 56493240] [--faults=true] [--lanes 2] [--gas-base 175000] [-v]
+      fire drill of the LIVE path on a local anvil fork: a real past race through detector -> M1 -> validity sender
+      -> a stand-in sequencer -> promote -> books, with injected RPC failures. Test keys made in memory, own chain
+      id, 127.0.0.1 only: it cannot send to a real chain. A table of stage verdicts; exit 1 on FAIL`)
 	os.Exit(2)
 }
 
@@ -79,6 +83,8 @@ func main() {
 		os.Exit(cmdM3Detect(os.Args[2:]))
 	case "backtest":
 		os.Exit(cmdBacktest(os.Args[2:]))
+	case "drill":
+		os.Exit(cmdDrill(os.Args[2:]))
 	default:
 		usage()
 	}

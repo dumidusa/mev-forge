@@ -30,6 +30,7 @@ import (
 // counts it, it never blocks.
 type asyncOut struct {
 	Tap     func(string) // dashboard: every printed text, as printed (nil = off); must not block
+	Silent  bool         // `liqbot drill`: nothing goes to the terminal (the Tap still gets every line)
 	ch      chan func()
 	done    chan struct{}
 	files   map[string]*os.File
@@ -72,6 +73,9 @@ func (o *asyncOut) Printf(format string, a ...any) {
 	s := fmt.Sprintf(format, a...)
 	if o.Tap != nil {
 		o.Tap(s)
+	}
+	if o.Silent {
+		return
 	}
 	o.do(func() { fmt.Print(s) })
 }

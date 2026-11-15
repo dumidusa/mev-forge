@@ -267,46 +267,50 @@ func tickLoop(ctx context.Context, every, budget time.Duration, f func(context.C
 // liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
 func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
 	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
-	tickLoop(ctx, liveEvery, liveBudget, func(ctx context.Context) {
-		w.Add(normal.TakePending()...)
-		if vs != nil {
-			var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
-			for _, p := range vs.Waiting() {
-				parked = append(parked, pendingsOf(p)...)
+	tickLoop(ctx, liveEvery, liveBudget, func(ctx context.Context) { liveTick(ctx, head, normal, vs, w, ledger, logf, print) })
+}
+
+// liveTick is ONE tick of the live loop (also run by `liqbot drill`, step by step, on a local fork).
+func liveTick(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
+	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
+	w.Add(normal.TakePending()...)
+	if vs != nil {
+		var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
+		for _, p := range vs.Waiting() {
+			parked = append(parked, pendingsOf(p)...)
+		}
+		w.SetParked(parked)
+		if h, err := head(ctx); err == nil {
+			rs, err := vs.Settle(ctx, h.Number)
+			if err != nil {
+				logf("validity settle: %v", err)
 			}
-			w.SetParked(parked)
-			if h, err := head(ctx); err == nil {
-				rs, err := vs.Settle(ctx, h.Number)
-				if err != nil {
-					logf("validity settle: %v", err)
+			var expired []validity.Result
+			for _, r := range rs {
+				if r.Included {
+					w.Add(pendingsOf(r.Parked)...)
+					continue
 				}
-				var expired []validity.Result
-				for _, r := range rs {
-					if r.Included {
-						w.Add(pendingsOf(r.Parked)...)
-						continue
-					}
-					expired = append(expired, r)
-				}
-				// free lanes -> the most valuable plans: expired ones (same calldata, no new quotes) compete with
-				// the plans queued while every lane was busy
-				for _, n := range vs.Refill(ctx, h, expired) {
-					logf("validity: %s", n)
-				}
+				expired = append(expired, r)
+			}
+			// free lanes -> the most valuable plans: expired ones (same calldata, no new quotes) compete with
+			// the plans queued while every lane was busy
+			for _, n := range vs.Refill(ctx, h, expired) {
+				logf("validity: %s", n)
 			}
 		}
-		res, err := w.Poll(ctx)
-		if err != nil {
-			logf("receipts: %v", err)
-		}
-		for _, r := range res {
-			print(fmt.Sprintf("RESULT %s 0x%x… %s · NET %s · gas %s (tip %s) %s", r.Plan.Opp.Module, r.Hash[:6], r.Status,
-				centsUSD(r.Outcome.NetCents), centsUSD(r.Outcome.GasCostCents), centsUSD(r.TipCents), r.ProfitTx))
-		}
-		if err := pnl.Append(ledger, ledgerRows(res, time.Now())); err != nil { // W6.3: `liqbot pnl` reads it
-			logf("pnl ledger %s: %v", ledger, err)
-		}
-	})
+	}
+	res, err := w.Poll(ctx)
+	if err != nil {
+		logf("receipts: %v", err)
+	}
+	for _, r := range res {
+		print(fmt.Sprintf("RESULT %s 0x%x… %s · NET %s · gas %s (tip %s) %s", r.Plan.Opp.Module, r.Hash[:6], r.Status,
+			centsUSD(r.Outcome.NetCents), centsUSD(r.Outcome.GasCostCents), centsUSD(r.TipCents), r.ProfitTx))
+	}
+	if err := pnl.Append(ledger, ledgerRows(res, time.Now())); err != nil { // W6.3: `liqbot pnl` reads it
+		logf("pnl ledger %s: %v", ledger, err)
+	}
 }
 
 // ledgerRows turns finished txs into W6.3 ledger rows (one per tx).
@@ -345,6 +349,14 @@ type liveSetup struct {
 	tipCapWei   uint64
 	logf        func(string, ...any)
 	print       func(string)
+
+	// `liqbot drill` only (a local fork + the stand-in sequencer; never set by detect):
+	testBot   *signer.Signer   // in-memory TEST keys instead of key files
+	testLanes []*signer.Signer //
+	manual    bool             // the live loop is not started: liveParts.tick runs one tick when the drill says so
+	clock     func() time.Time // the fork's clock for the validity sender and the receipt watcher (nil = wall clock)
+	journal   string           // pending journal path ("" = data/pending_<chain>.json)
+	ledger    string           // PnL ledger path ("" = data/pnl_<chain>.csv)
 }
 
 type liveParts struct {
@@ -358,20 +370,23 @@ type liveParts struct {
 	wallets   []wallet                 // daily report: BOT, lanes, OWNER
 	waiting   func() []validity.Parked // dashboard: what each validity lane holds (nil = no validity lanes)
 	laneCount int
+	// drill only (liveSetup.manual): one tick of the live loop, and the validity sender's counters
+	tick func(context.Context)
+	vs   *validity.Sender
 }
 
 // setupLive loads the keys, checks every gate against the chain and starts the live loop. Any failed gate
 // = an error listing all of them: detect does not start, nothing is sent.
 func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveParts, error) {
 	repo, _ := os.Getwd()
-	var bot *signer.Signer
-	if s.botKey != "" {
+	bot := s.testBot
+	if bot == nil && s.botKey != "" {
 		var err error
 		if bot, err = signer.Load(s.botKey, s.pwEnv, repo, s.cfg.ChainID); err != nil {
 			return liveParts{}, fmt.Errorf("bot key: %w", err)
 		}
 	}
-	var lanes []*signer.Signer
+	lanes := append([]*signer.Signer(nil), s.testLanes...)
 	for _, f := range strings.Split(s.laneKeys, ",") {
 		if f = strings.TrimSpace(f); f == "" {
 			continue
@@ -444,11 +459,20 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		// preemption (2026-11-14): every lane busy + a clearly better plan -> it replaces the weakest parked tx at once
 		// (same nonce, tip >= 1.1 x the old one, never above the bid cap; no cap in the config = off)
 		vs.TipCapWei, vs.Logf = s.tipCapWei, s.logf
+		if s.clock != nil {
+			vs.SetClock(s.clock)
+		}
 		rt.validity = vs
 	}
 	px := &livePrices{}
-	w := &sender.Watcher{RPC: liveRPC, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD}
-	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH}
+	w := &sender.Watcher{RPC: liveRPC, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD, Now: s.clock}
+	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH, vs: vs}
+	var manualTick func(context.Context) // set by start (the Runner must exist first)
+	parts.tick = func(c context.Context) {
+		if manualTick != nil {
+			manualTick(c)
+		}
+	}
 	if vs != nil {
 		parts.waiting, parts.laneCount = vs.Waiting, len(lanes)
 	}
@@ -471,7 +495,10 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	}
 	start := func(record func(string, strategy.Outcome) error, allow func(string, strategy.Plan) string) {
 		w.Record = record
-		w.Path = filepath.Join("data", "pending_"+s.cfg.Chain+".json")
+		w.Path = s.journal
+		if w.Path == "" {
+			w.Path = filepath.Join("data", "pending_"+s.cfg.Chain+".json")
+		}
 		w.Dropped = func(sender.Pending) { normal.Nonces.Resync() } // A9-2: a dropped tx must not leave a nonce gap
 		if k, err := w.Restore(); err != nil {
 			s.logf("pending journal NOT restored (txs of the last run are not booked): %v", err)
@@ -484,7 +511,19 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		head := func(c context.Context) (chain.Header, error) {
 			return chain.HeaderBy(c, liveRPC, "eth_getBlockByNumber", "latest")
 		}
-		go liveLoop(loopCtx, head, normal, vs, w, pnlPath(s.cfg.Chain), s.logf, s.print)
+		ledger := s.ledger
+		if ledger == "" {
+			ledger = pnlPath(s.cfg.Chain)
+		}
+		if s.manual {
+			manualTick = func(c context.Context) {
+				c, cancel := context.WithTimeout(c, liveBudget)
+				defer cancel()
+				liveTick(c, head, normal, vs, w, ledger, s.logf, s.print)
+			}
+			return
+		}
+		go liveLoop(loopCtx, head, normal, vs, w, ledger, s.logf, s.print)
 	}
 	parts.router = startOnFirstUse{router: rt, start: start}
 	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s · block time %d ms (OBSERVED, %d blocks)%s\n",
