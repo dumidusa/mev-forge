@@ -639,6 +639,9 @@ func cmdDetect(args []string) int {
 			if lp.vs != nil {
 				dsh.queued = lp.vs.Queued
 			}
+			if lp.vs != nil && lp.watchAddr != "" {
+				dsh.laneNeed = lp.watchETH
+			}
 			*botAddr, *minGas = lp.watchAddr, lp.watchETH // LOW_GAS watches the wallet that pays (A4-4: lane 1 when validity is live)
 		}
 		r := strategy.NewRunner(snd, nil, func(m, msg string) { mo.n.Alert(m, msg) })

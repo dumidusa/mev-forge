@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>liqbot terminal</title>
 <style>
-:root{--bg:#0b0c0f;--panel:#121419;--panel2:#171a20;--fg:#ececee;--mut:#9399a3;--faint:#4a4f58;--line:#22262d;--pos:#4ade80;--neg:#f87171;--warn:#fbbf24;--blue:#60a5fa;--vio:#a78bfa;--acc:#60a5fa}
+:root{--bg:#0b0c0f;--panel:#121419;--panel2:#171a20;--fg:#ececee;--mut:#a8aeb8;--faint:#7a808b;--line:#22262d;--pos:#4ade80;--neg:#f87171;--warn:#fbbf24;--blue:#60a5fa;--vio:#a78bfa;--acc:#60a5fa}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg)}
 body{font:14px/1.5 "Inter",ui-sans-serif,-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -75,6 +75,27 @@ tr.new td{animation:fl 1.5s}@keyframes fl{from{background:rgba(96,165,250,.12)}}
 .ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9ccd1}
 .ev.liq .k{color:var(--warn)}.ev.win .k,.ev.win .m{color:var(--pos)}.ev.alert .k,.ev.alert .m{color:var(--neg)}.ev.park .k{color:var(--blue)}.ev.preempt .k{color:var(--vio)}
 svg text{font-family:ui-monospace,Menlo,monospace}
+.pill{font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+/* v4: alerts, status, tooltips, tags, gauge */
+#alerts{max-width:1400px;margin:0 auto;padding:0 28px}
+.alert{display:flex;gap:12px;align-items:center;margin-top:14px;padding:12px 16px;border-radius:10px;font-weight:500;border:1px solid}
+.alert.red{background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.4);color:#fecaca}
+.alert.amber{background:rgba(251,191,36,.09);border-color:rgba(251,191,36,.35);color:#fde68a}
+.alert b{font-weight:700}.alert .act{margin-left:auto;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;opacity:.9}
+.status{display:flex;gap:18px;align-items:center;padding:22px 24px;border-radius:14px;border:1px solid var(--line);background:var(--panel);margin-bottom:16px}
+.status .ic{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:22px;flex:none}
+.status.ok .ic{background:rgba(74,222,128,.13);color:var(--pos)}.status.warn .ic{background:rgba(251,191,36,.13);color:var(--warn)}.status.bad .ic{background:rgba(248,113,113,.13);color:var(--neg)}
+.status h1{margin:0;font-size:21px;font-weight:650}.status p{margin:3px 0 0;color:var(--mut)}
+.story{font-size:15px;line-height:1.7}.story b{font-family:ui-monospace,Menlo,monospace;font-weight:600}
+[data-tip]{position:relative;cursor:help;text-decoration:underline dotted var(--faint);text-underline-offset:3px}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:20;width:max-content;max-width:300px;white-space:normal;
+  background:#1b1f26;border:1px solid #303641;color:var(--fg);padding:8px 10px;border-radius:8px;font:12.5px/1.45 Inter,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45);text-transform:none;letter-spacing:0}
+.tag{display:inline-block;font:600 10.5px/1 ui-monospace,Menlo,monospace;padding:3px 5px;border-radius:4px;border:1px solid var(--line);color:var(--mut);margin-left:8px;vertical-align:middle;letter-spacing:.03em}
+.gauge{position:relative;height:30px;margin:14px 0 4px}
+.gauge .track{position:absolute;left:0;right:0;top:9px;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(74,222,128,.55),rgba(251,191,36,.35) 50%,var(--panel2))}
+.gauge .mk{position:absolute;top:3px;width:3px;height:20px;border-radius:2px;background:var(--fg);box-shadow:0 0 0 3px rgba(255,255,255,.12)}
+.gauge .ticks{position:absolute;left:0;right:0;top:22px;display:flex;justify-content:space-between;font:12px ui-monospace,Menlo,monospace;color:var(--faint)}
+.pl{display:grid;grid-template-columns:70px 1fr 90px 90px;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font:13px ui-monospace,Menlo,monospace}
 </style>
 </head>
 <body>
@@ -90,19 +111,21 @@ svg text{font-family:ui-monospace,Menlo,monospace}
   </div>
   <div class="live"><span id="dot" class="dot"></span><span id="st">connecting</span></div>
 </div></nav>
+<div id="alerts"></div>
 <main>
 
 <!-- OVERVIEW -->
 <section class="page" id="p-overview">
-  <div class="ph"><div><h1>Overview</h1><p>Is the bot healthy, and is it making money?</p></div><div class="mut" id="o-up"></div></div>
+  <div class="status ok" id="o-st"><div class="ic" id="o-ic">✓</div><div><h1 id="o-h">Loading…</h1><p id="o-p"></p></div><div class="mut" id="o-up" style="margin-left:auto"></div></div>
   <div class="grid g4">
-    <div class="card kpi"><div class="l">NET since go-live</div><div class="v" id="o-all">—</div><div class="s" id="o-all-s">from the ledger</div></div>
+    <div class="card kpi"><div class="l">NET since go-live <span class="tag" data-tip="ESTIMATED: profit after gas and tip, priced in USD at the time of each tx.">EST</span></div><div class="v" id="o-all">—</div><div class="s" id="o-all-s">from the ledger</div></div>
     <div class="card kpi"><div class="l">NET today</div><div class="v" id="o-day">—</div><div class="s" id="o-day-s">UTC day</div></div>
-    <div class="card kpi"><div class="l">Won · reverted · lost</div><div class="v" id="o-wrl">—</div><div class="s">lost = not included, $0</div></div>
-    <div class="card kpi"><div class="l">Lanes holding · queue</div><div class="v" id="o-lanes">—</div><div class="s" id="o-lanes-s">validity txs parked</div></div>
+    <div class="card kpi"><div class="l"><span data-tip="Won = our tx landed and paid. Reverted = it landed but a rival was first: we paid gas (~). Lost = never included: costs /bin/bash.">Won · reverted · lost</span> <span class="tag">OBS</span></div><div class="v" id="o-wrl">—</div><div class="s">lost = not included, $0</div></div>
+    <div class="card kpi"><div class="l"><span data-tip="A lane is one wallet that can hold ONE signed tx waiting inside the Base sequencer for its price trigger. Queue = plans waiting for a free lane.">Lanes holding · queue</span></div><div class="v" id="o-lanes">—</div><div class="s" id="o-lanes-s">validity txs parked</div></div>
   </div>
   <div class="grid g21" style="margin-top:16px">
-    <div class="card"><h2>Latest races <small><a href="#races" class="blue" style="text-decoration:none">all races →</a></small></h2><div id="o-races"></div></div>
+    <div><div class="card"><h2>So far <small>plain words</small></h2><div class="story" id="o-story"></div></div>
+    <div class="card" style="margin-top:16px"><h2>Latest races <small><a href="#races" class="blue" style="text-decoration:none">all races →</a></small></h2><div id="o-races"></div></div></div>
     <div class="card"><h2>Bot status</h2><div id="o-status"></div></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
@@ -120,7 +143,9 @@ svg text{font-family:ui-monospace,Menlo,monospace}
   <div class="card chainwrap"><h2>Block stream</h2><canvas id="chain"></canvas><div id="tip"></div>
     <div class="legend"><span><i style="background:#5a5e66"></i>plan priced</span><span><i style="background:var(--fg)"></i>price update</span>
       <span><i style="background:var(--warn)"></i>rival liquidation</span><span><i style="background:var(--blue)"></i>our tx parked</span><span><i style="background:var(--pos)"></i>ours landed</span><span class="faint">top-face brightness = base fee</span></div></div>
-  <div class="card" style="margin-top:16px"><h2>Network path <small>E5 → RPCs → sequencer → owner · locations approximate</small></h2><canvas id="map"></canvas></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h2>Price updates <small>last 12 · what moved and how many markets</small></h2><div id="prices"><div class="empty">Waiting for a price update…</div></div></div>
+    <div class="card"><h2>Network path <small>approximate locations</small></h2><canvas id="map"></canvas></div></div>
 </section>
 
 <!-- RACES -->
@@ -130,9 +155,9 @@ svg text{font-family:ui-monospace,Menlo,monospace}
   <div class="grid g3" style="margin-bottom:16px">
     <div class="card kpi"><div class="l">Races this run</div><div class="v" id="r-tot">—</div></div>
     <div class="card kpi"><div class="l">We were in time</div><div class="v blue" id="r-in">—</div></div>
-    <div class="card kpi"><div class="l">Median winner fee ÷ ours</div><div class="v" id="r-gap">—</div><div class="s">races where both are known</div></div>
+    <div class="card kpi"><div class="l"><span data-tip="How many times higher the winner's fee per gas was than ours. Above 1 = we were out-bid.">Winner bid ÷ ours (median)</span> <span class="tag">OBS</span></div><div class="v" id="r-gap">—</div><div class="s">races where both are known</div></div>
   </div>
-  <div class="card"><div class="tw"><table><thead><tr><th>Time</th><th>Pair</th><th class="n">Gross $</th><th>Class</th><th>We were</th><th class="n">Our gwei</th><th class="n">Winner gwei</th><th class="n">Batch</th><th>Why</th></tr></thead>
+  <div class="card"><div class="tw"><table><thead><tr><th>Time</th><th>Pair</th><th class="n">Gross $</th><th><span data-tip="How the bot saw it: SAME-BLOCK = the price update and the liquidation in one block; SEEN = we saw it coming blocks before; MISSED = it was liquidatable before and nobody took it yet.">Seen as</span></th><th><span data-tip="Where our plan was when the rival liquidated: parked in a lane in time, too late, dropped by a filter, or no plan at all.">Our status</span></th><th class="n"><span data-tip="Our priority fee per gas (bid).">Our bid</span></th><th class="n"><span data-tip="The winner's priority fee per gas, read from its real tx (OBSERVED).">Winner bid</span></th><th class="n"><span data-tip="How many liquidations the winner packed into its one tx. Big batches let them pay a high fee per gas.">Batch</span></th><th>Why</th></tr></thead>
     <tbody id="races"><tr><td colspan="9" class="empty">No races yet in this run</td></tr></tbody></table></div></div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h2>Verdicts <small>this run</small></h2><svg id="v-chart" width="100%" height="140"></svg></div>
@@ -142,7 +167,7 @@ svg text{font-family:ui-monospace,Menlo,monospace}
 
 <!-- LANES -->
 <section class="page" id="p-lanes">
-  <div class="ph"><div><h1>Validity lanes</h1><p>Each lane holds one signed tx that waits in the sequencer for its price trigger. Losing costs $0.</p></div></div>
+  <div class="ph"><div><h1>Validity lanes</h1><p>Each lane holds one signed tx that waits inside the Base sequencer for its price trigger. If a rival wins, it is never included and costs $0.</p></div></div>
   <div class="grid g2" id="lanes"></div>
   <div class="grid g3" style="margin-top:16px">
     <div class="card kpi"><div class="l">Queued behind the lanes</div><div class="v" id="l-q">—</div></div>
@@ -156,12 +181,12 @@ svg text{font-family:ui-monospace,Menlo,monospace}
 <section class="page" id="p-money">
   <div class="ph"><div><h1>Money</h1><p>From the W6.3 ledger: every finished tx since go-live.</p></div><div class="mut" id="m-src"></div></div>
   <div class="grid g4">
-    <div class="card kpi"><div class="l">NET since go-live</div><div class="v" id="m-all">—</div></div>
+    <div class="card kpi"><div class="l">NET since go-live <span class="tag">EST</span></div><div class="v" id="m-all">—</div></div>
     <div class="card kpi"><div class="l">Gas spent</div><div class="v" id="m-gas">—</div></div>
     <div class="card kpi"><div class="l">Txs</div><div class="v" id="m-tx">—</div></div>
     <div class="card kpi"><div class="l">Win rate</div><div class="v" id="m-wr">—</div></div>
   </div>
-  <div class="card" style="margin-top:16px"><h2>NET per day <small>bars = NET · dots = txs</small></h2><svg id="m-chart" width="100%" height="200"></svg></div>
+  <div class="card" style="margin-top:16px"><h2>NET per day <small><span style="color:var(--pos)">■</span> NET ($, left axis) · <span style="color:var(--blue)">●</span> txs that day</small></h2><svg id="m-chart" width="100%" height="200"></svg></div>
   <div class="grid g21" style="margin-top:16px">
     <div class="card"><h2>Per day</h2><div class="tw" style="max-height:360px"><table><thead><tr><th>Day</th><th class="n">Txs</th><th class="n">Won</th><th class="n">Reverted</th><th class="n">Lost</th><th class="n">Gas</th><th class="n">NET</th></tr></thead><tbody id="m-days"></tbody></table></div></div>
     <div><div class="card"><h2>Wallets <small>ETH · read each minute</small></h2><div id="wallets"></div></div>
@@ -323,6 +348,41 @@ const tm=t=>new Date(t).toLocaleTimeString("en-GB",{hour12:false});
 const set=(id,h)=>{const e=$(id);if(e)e.innerHTML=h};
 let nPre=0,nFull=0,ST=null,raceFilter="all";
 
+// ---- tables update in place (no scroll jump, hover kept)
+function syncRows(tb,rows,key,html,empty,cols,attrs){
+  if(!rows.length){if(tb._empty!==1){tb.innerHTML=`<tr><td colspan="${cols}" class="empty">${empty}</td></tr>`;tb._empty=1}return}
+  if(tb._empty!==0){tb.innerHTML="";tb._empty=0}
+  const have=new Map();for(const tr of [...tb.children])have.set(tr._k,tr);
+  const want=new Set();let prev=null;
+  for(const r of rows){const k=key(r);want.add(k);let tr=have.get(k);const h=html(r);
+    if(!tr){tr=document.createElement("tr");tr._k=k;if(tb._init)tr.className="new";if(attrs)attrs(tr,r)}
+    if(tr._h!==h){tr.innerHTML=h;tr._h=h}
+    const next=prev?prev.nextSibling:tb.firstChild;if(next!==tr)tb.insertBefore(tr,next);prev=tr}
+  for(const [k,tr] of have)if(!want.has(k))tr.remove();
+  tb._init=1}
+
+// ---- alerts: shown on every page while true
+let connected=true;
+function alertsOf(s){const a=[],age=s.head_age_sec,m=s.m1||{},M=s.money||{};
+  if(!connected)return[["red","No connection to the bot","on the E5: ./tools/w6.sh status"]];
+  if(m.Killed)a.push(["red",`Bot STOPPED itself: ${esc(m.KillReason||"kill switch")}`,"ask Claude before restarting"]);
+  if(!(age>0)||age>30)a.push(["red",`Chain feed stalled${age>0?" for "+Math.round(age)+" s":""}: no new blocks`,"./tools/w6.sh status"]);
+  for(const w of s.wallets||[])if(w.label.startsWith("LANE")&&s.lane_need_eth>0&&w.eth>=0&&w.eth<s.lane_need_eth)
+    a.push(["amber",`LOW GAS: ${w.label.toLowerCase()} has ${w.eth.toFixed(4)} ETH, one park needs ${s.lane_need_eth.toFixed(4)}`,"send 0.01 ETH from the owner wallet (Mac)"]);
+  const lossToday=Math.max(0,-((m.NetDayCents||0)/100)),cap=M.loss_day_usd||10;
+  if(lossToday>=0.7*cap)a.push(["amber",`Today's loss ${money(-lossToday)} is near the ${money(-cap)} daily cap`,"the bot stops itself at the cap"]);
+  const lossAll=Math.max(0,-(M.all_net_usd||0)),stop=Math.abs(M.stop_total_usd||25);
+  if(lossAll>=0.6*stop)a.push([lossAll>=stop?"red":"amber",`Total ${money(-lossAll)} vs your stop line ${money(-stop)}`,lossAll>=stop?"pause: ./tools/w6.sh stop":"watch it"]);
+  return a}
+function renderAlerts(a){const h=a.map(([c,t,act])=>`<div class="alert ${c}"><span>${c==="red"?"⛔":"⚠️"}</span><span>${t}</span><span class="act">${act}</span></div>`).join("");
+  const el=$("alerts");if(el._h!==h){el.innerHTML=h;el._h=h}}
+
+// ---- price strip (Live page)
+function priceRow(e,l){const m=l.match(/block (\d+)\s+(.+?)\s+([\d.]+) -> ([\d.]+) \(([-+]?[\d.]+)%\),?\s*(\d+)?/);if(!m)return;
+  const ch=+m[5],d=document.createElement("div");d.className="pl";
+  d.innerHTML=`<span class="faint">${tm(e.t)}</span><span>${esc(m[2].replace(/\s+/g," "))}</span><span class="${ch<0?"neg":"pos"}" style="text-align:right">${ch>0?"+":""}${ch.toFixed(2)}%</span><span class="mut" style="text-align:right">${m[6]||"?"} mkts</span>`;
+  const p=$("prices");if(p.querySelector(".empty"))p.innerHTML="";p.prepend(d);while(p.children.length>12)p.lastChild.remove()}
+
 // ---- router
 function route(){const p=(location.hash||"#overview").slice(1);
   document.querySelectorAll(".page").forEach(e=>e.classList.toggle("on",e.id==="p-"+p));
@@ -341,6 +401,7 @@ function kindOf(l){if(l.startsWith("BLOCK"))return"block";if(l.startsWith("PRICE
 function evRow(e,k,l){const msg=l.replace(/^(liqbot\s+)?ALERT\s+/,"").replace(/^(PRICE|LIQ|validity:|RESULT)\s+/,"").replace(/\s{2,}/g," ");
   const d=document.createElement("div");d.className="ev "+k;d.innerHTML=`<span class="faint">${tm(e.t)}</span><span class="k">${k==="preempt"?"replace":k}</span><span class="m" title="${esc(l)}">${esc(msg)}</span>`;return d}
 function add(e){const l=e.line,k=kindOf(l);if(liveFeed)mapEvent(k==="preempt"?"park":k,l);if(k==="block"){onBlock(l);return}tileFor(l);
+  if(k==="price")priceRow(e,l);
   if(k==="preempt"){nPre++;set("l-pre",nPre)}
   if(k==="full"){nFull++;set("l-full",nFull.toLocaleString());return}
   if(!k||k==="decide")return;
@@ -351,12 +412,13 @@ function add(e){const l=e.line,k=kindOf(l);if(liveFeed)mapEvent(k==="preempt"?"p
 function svgBars(el,days){const W=el.getBoundingClientRect().width||600,H=+el.getAttribute("height");
   if(!days.length){el.innerHTML=`<text x="0" y="24" fill="${C.faint}" font-size="13">No ledger rows yet</text>`;return}
   const n=days.length,bw=Math.max(8,Math.min(44,(W-40)/n-8)),mx=Math.max(1,...days.map(d=>Math.abs(d.net_usd))),mxTx=Math.max(1,...days.map(d=>d.tx)),z=H*0.6;
-  let o=`<line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="${C.line}"/><text x="${W-4}" y="${z-4}" fill="${C.faint}" font-size="10" text-anchor="end">$0</text>`;
+  const neg=days.some(d=>d.net_usd<0);let o=`<line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="${C.mut}" stroke-opacity=".35"/><text x="${W-4}" y="${z-5}" fill="${C.faint}" font-size="12" text-anchor="end">$0</text>
+    <line x1="0" x2="${W}" y1="14" y2="14" stroke="${C.line}" stroke-dasharray="3 5"/><text x="${W-4}" y="11" fill="${C.faint}" font-size="12" text-anchor="end">${money(mx)}</text>`+(neg?`<text x="${W-4}" y="${H-28}" fill="${C.faint}" font-size="12" text-anchor="end">${money(-mx)}</text>`:"");
   days.forEach((d,i)=>{const x=10+i*(bw+8),h=Math.abs(d.net_usd)/mx*(z-24),y=d.net_usd>=0?z-h:z,col=d.net_usd>0?C.pos:d.net_usd<0?C.neg:C.faint;
     o+=`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(2,h)}" fill="${col}" rx="3" opacity=".9"><title>${d.day}: NET ${money(d.net_usd)} · ${d.tx} tx (${d.won} won, ${d.reverted} rev, ${d.lost} lost) · gas ${money(d.gas_usd)}</title></rect>`;
-    if(d.net_usd)o+=`<text x="${x+bw/2}" y="${d.net_usd>0?y-5:y+h+13}" fill="${col}" font-size="10.5" text-anchor="middle">${money(d.net_usd)}</text>`;
+    if(d.net_usd)o+=`<text x="${x+bw/2}" y="${d.net_usd>0?y-5:y+h+14}" fill="${col}" font-size="12" text-anchor="middle">${money(d.net_usd)}</text>`;
     o+=`<circle cx="${x+bw/2}" cy="${H-22-(d.tx/mxTx)*(H-z-34)}" r="3" fill="${C.blue}"><title>${d.tx} tx</title></circle>`;
-    o+=`<text x="${x+bw/2}" y="${H-4}" fill="${C.faint}" font-size="10.5" text-anchor="middle">${d.day.slice(5)}</text>`});
+    o+=`<text x="${x+bw/2}" y="${H-4}" fill="${C.faint}" font-size="12" text-anchor="middle">${d.day.slice(5)}</text>`});
   el.innerHTML=o}
 function svgHBars(el,rows){const W=el.getBoundingClientRect().width||400,H=+el.getAttribute("height"),mx=Math.max(1,...rows.map(r=>r[1])),rh=Math.min(26,H/Math.max(1,rows.length));
   el.innerHTML=rows.length?rows.map(([k,v,col],i)=>{const w=v/mx*(W-170);return `<text x="0" y="${i*rh+15}" fill="${C.mut}" font-size="12">${esc(k)}</text><rect x="130" y="${i*rh+4}" width="${Math.max(2,w)}" height="${rh-9}" fill="${col}" rx="3"/><text x="${136+w}" y="${i*rh+15}" fill="${C.fg}" font-size="12">${v}</text>`}).join("")
@@ -364,21 +426,21 @@ function svgHBars(el,rows){const W=el.getBoundingClientRect().width||400,H=+el.g
 
 // ---- races
 const VCOL={"in-time":C.blue,"in-time-waiting":C.blue,"late":C.warn,"dropped":C.mut,"no-plan":C.faint};
-const VTXT={"in-time":"in time","in-time-waiting":"in time (parked)","late":"late","dropped":"dropped","no-plan":"no plan"};
+const VTXT={"in-time":"sent in time","in-time-waiting":"parked in time","late":"too late","dropped":"filtered out","no-plan":"no plan"};
 const ratio=r=>r.win_gwei>=0&&r.our_gwei>0?r.win_gwei/r.our_gwei:null;
-function why(r){if(r.verdict==="no-plan")return'<span class="faint">not near its trigger / filtered</span>';
-  if(r.verdict==="dropped")return`<span class="mut">dropped: ${esc((r.last||"").slice(0,42))}</span>`;
-  if(r.verdict==="late")return'<span class="pill warn">plan came after it</span>';
-  const x=ratio(r);if(x!==null)return x>1.01?`<span class="pill neg">out-bid ×${x<10?x.toFixed(1):Math.round(x)}</span>`:'<span class="pill">fee ≥ winner: order / timing</span>';
+function why(r){if(r.verdict==="no-plan")return'<span class="mut" data-tip="The position was not near its trigger when we last checked, or below our minimum profit.">we had no plan for it</span>';
+  if(r.verdict==="dropped")return`<span class="mut" data-tip="${esc(r.last||"")}">filtered: ${esc((r.last||"").slice(0,34))}</span>`;
+  if(r.verdict==="late")return'<span class="pill warn" data-tip="Our plan was made after the rival had already liquidated it.">we were too slow</span>';
+  const x=ratio(r);if(x!==null)return x>1.01?`<span class="pill neg" data-tip="The winner paid ${r.win_gwei.toFixed(1)} gwei per gas; we bid ${r.our_gwei.toFixed(1)}.">out-bid ×${x<10?x.toFixed(1):Math.round(x)}</span>`:'<span class="pill" data-tip="We bid at least as much as the winner; it was ordered first (same fee, earlier, or batched).">bid was enough · lost on order</span>';
   return'<span class="faint">winner fee not read yet</span>'}
 const keep={all:()=>true,intime:r=>r.verdict.startsWith("in-time"),outbid:r=>(ratio(r)||0)>1.01,late:r=>r.verdict==="late"||r.verdict==="dropped"};
 let seenRace=new Set();
-function raceRow(r,full){const k=r.tx+r.block,isNew=seenRace.size&&!seenRace.has(k);
+function raceRow(r,full){
   const g=r.gross_usd>=0?"$"+r.gross_usd.toFixed(r.gross_usd<10?2:0):"?";
   if(!full)return `<div class="kv"><span>${esc(r.pair)} <span class="faint">${g}</span></span><span>${why(r)}</span></div>`;
-  return `<tr class="${isNew?"new":""}" title="${esc(r.tx)}"><td class="faint num">${tm(r.t)}</td><td>${esc(r.pair)}</td><td class="n">${g}</td><td class="mut">${esc(r.class)}</td>
+  return `<td class="faint num">${tm(r.t)}</td><td>${esc(r.pair)}</td><td class="n">${g}</td><td class="mut">${esc(r.class)}</td>
     <td style="color:${VCOL[r.verdict]||C.mut}">${VTXT[r.verdict]||esc(r.verdict)}</td><td class="n ${r.our_gwei?"blue":"faint"}">${r.our_gwei?r.our_gwei.toFixed(1):"—"}</td>
-    <td class="n">${r.win_gwei>=0?r.win_gwei.toFixed(r.win_gwei<100?1:0):"…"}</td><td class="n mut">${r.win_liqs||"—"}</td><td>${why(r)}</td></tr>`}
+    <td class="n">${r.win_gwei>=0?r.win_gwei.toFixed(r.win_gwei<100?1:0):"…"}</td><td class="n mut">${r.win_liqs||"—"}</td><td>${why(r)}</td>`}
 
 // ---- render all pages from one /state
 function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races||{},L=s.decide_ms||[-1,-1,-1],lq=s.liqs||{};
@@ -389,6 +451,16 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
     set("st",`${s.live?'<span class="pos">Live</span>':"Dry run"} · <span class="num">#${s.block?Math.round(s.block).toLocaleString():"—"}</span> · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+"s":"—"}</span>`);
     set("b-races",rTot.toLocaleString());set("b-lanes",`${lanes.length}/${laneCount}`)});
   // overview
+  const al=alertsOf(s);renderAlerts(al);
+  part(()=>{const red=al.some(a=>a[0]==="red"),amb=al.length>0,won=m.Landed||0,last=list[0];
+    $("o-st").className="status "+(red?"bad":amb?"warn":"ok");set("o-ic",red?"!":amb?"!":"✓");
+    set("o-h",red?"Needs attention now":amb?"Running · check the warning above":won?`Healthy · ${won} won today · NET ${usd(m.NetDayCents||0)}`:"Healthy · waiting for races");
+    set("o-p",`${lanes.length} of ${laneCount} lanes holding a tx · ${s.queued||0} plans queued`+(last?` · last race ${ago(last.t)}: ${esc(last.pair)}`:" · no race yet in this run"));
+    const lostAll=(M.all_tx||0)-(M.all_won||0)-(M.all_rev||0),xs=list.map(ratio).filter(x=>x!==null).sort((a,b)=>a-b),med=xs.length?xs[Math.floor(xs.length/2)]:null,inT=(rc["in-time"]||0)+(rc["in-time-waiting"]||0);
+    const firstDay=(M.days||[])[0];
+    set("o-story",(M.all_tx?`Since go-live${firstDay?" ("+firstDay.day.slice(5)+")":""} the bot sent <b>${M.all_tx}</b> txs: <b class="pos">${M.all_won||0}</b> won, <b class="${M.all_rev?"neg":""}">${M.all_rev||0}</b> reverted, <b>${lostAll}</b> never included (those cost <b>$0</b>). NET so far <b class="${sgn(M.all_net_usd)}">${money(M.all_net_usd)}</b> <span class="tag">EST</span>.`:"No finished txs yet.")+
+      `<br>In this run it tracked <b>${rTot}</b> races and was in time for <b class="blue">${inT}</b>.`+
+      (med!==null?(med>1.01?` Where the winner's fee is known, the median winner paid <b class="neg">×${med.toFixed(1)}</b> our bid → <b>we lose on fee, not on speed.</b>`:` Where the winner's fee is known, our bid was <b class="pos">high enough</b> in the median race → losses come from order / timing.`):""))});
   part(()=>{set("o-up","up "+dur(s.uptime_sec||0));
     set("o-all",`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd)}</span>`);set("o-all-s",`${M.all_tx||0} txs since go-live`);
     set("o-day",`<span class="${sgn(m.NetDayCents)}">${usd(m.NetDayCents||0)}</span>`);set("o-day-s",`gas today ${money((m.GasDayCents||0)/100)}`);
@@ -407,8 +479,7 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
   part(()=>{set("r-tot",rTot.toLocaleString());set("r-in",((rc["in-time"]||0)+(rc["in-time-waiting"]||0)).toLocaleString());
     const xs=list.map(ratio).filter(x=>x!==null).sort((a,b)=>a-b);set("r-gap",xs.length?"×"+xs[Math.floor(xs.length/2)].toFixed(1):"—");
     const rows=list.filter(keep[raceFilter]);
-    set("races",rows.length?rows.map(r=>raceRow(r,true)).join(""):'<tr><td colspan="9" class="empty">No races match</td></tr>');
-    list.forEach(r=>seenRace.add(r.tx+r.block));
+    syncRows($("races"),rows,r=>r.tx+":"+r.block,r=>raceRow(r,true),list.length?"No races match this filter":"No races yet in this run",9,(tr,r)=>tr.title=r.tx);
     if($("p-races").classList.contains("on")){
       svgHBars($("v-chart"),Object.entries(rc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[VTXT[k]||k,v,VCOL[k]||C.mut]));
       svgHBars($("gap-chart"),xs.length?[["≤ 1× (enough)",xs.filter(x=>x<=1).length,C.pos],["1–2×",xs.filter(x=>x>1&&x<=2).length,C.warn],["2–5×",xs.filter(x=>x>2&&x<=5).length,C.warn],["5–20×",xs.filter(x=>x>5&&x<=20).length,C.neg],["> 20×",xs.filter(x=>x>20).length,C.neg]]:[])}});
@@ -416,12 +487,12 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
   part(()=>{set("l-q",(s.queued||0).toLocaleString());
     set("lanes",Array.from({length:Math.max(laneCount,lanes.length)},(_,i)=>{const p=lanes.find(l=>l.lane===i+1);
       if(!p)return`<div class="lane"><div class="top"><span class="ttl mut">Lane ${i+1}</span><span class="pill">free</span></div><div class="mut">Waiting for the next plan.</div></div>`;
-      const g=p.gap_pct||0,close=Math.max(2,Math.min(100,100-g*25));
+      const g=p.gap_pct||0,pos=Math.min(100,g/2*100);
       return`<div class="lane on"><div class="top"><span class="ttl">Lane ${i+1} · ${esc(p.pair||p.coll||"?")}</span><span class="pill ${p.net_cents>0?"pos":""}">NET ${usd(p.net_cents)}</span></div>
         <div class="mut" style="font-size:13px">Price must ${p.below?"fall":"rise"} <b class="num" style="color:var(--fg)">${g.toFixed(2)}%</b> to trigger</div>
-        <div class="bar"><i style="width:${close}%;background:var(--blue)"></i></div>
+        <div class="gauge" data-tip="Left end = the trigger (the tx fires). The marker = how far the price still has to move. Scale 0 to 2 %."><div class="track"></div><div class="mk" style="left:calc(${pos}% - 1px)"></div><div class="ticks"><span>trigger</span><span>1 %</span><span>2 %+</span></div></div>
         <div class="stats"><div><span>Tip</span><b>${(p.tip_gwei||0).toFixed(2)}</b></div><div><span>Held</span><b>${dur(p.age_sec||0)}</b></div>
-        <div><span>Re-parks</span><b>${p.reparks||0}</b></div><div><span>P(20 s)</span><b>${p.p20>=0?Math.round(p.p20*100)+"%":"—"}</b></div></div></div>`}).join("")||'<div class="card empty">No validity lanes (dry run)</div>');
+        <div><span>Re-parks</span><b>${p.reparks||0}</b></div><div><span data-tip="Chance the price reaches the trigger within 20 s, from recent volatility (ESTIMATED).">P(20 s)</span><b>${p.p20>=0?Math.round(p.p20*100)+"%":"—"}</b></div></div></div>`}).join("")||'<div class="card empty">No validity lanes (dry run)</div>');
     const f=[["Detected",m.Detected],["Simulated",m.Simulated],["Sent / parked",m.Sent],["Dropped",m.Dropped],["Landed",m.Landed],["Lost (not included)",m.Lost],["Reverted",m.Reverted]],fm=Math.max(1,...f.map(x=>x[1]||0));
     set("funnel",f.map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:220px;margin:0"><i style="width:${(v||0)/fm*100}%;background:${k==="Landed"?C.pos:k==="Reverted"?C.neg:C.blue};opacity:${k==="Landed"||k==="Reverted"?1:.55}"></i></span>${(v||0).toLocaleString()}</span></div>`).join(""))});
   // money
@@ -429,7 +500,7 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
     set("m-all",`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd)}</span>`);set("m-gas",money(M.all_gas_usd));set("m-tx",(M.all_tx||0).toLocaleString());
     set("m-wr",M.all_tx?((M.all_won||0)/M.all_tx*100).toFixed(1)+"%":"—");
     if($("p-money").classList.contains("on"))svgBars($("m-chart"),M.days||[]);
-    set("m-days",(M.days||[]).slice().reverse().map(d=>`<tr><td class="num">${d.day}</td><td class="n">${d.tx}</td><td class="n pos">${d.won}</td><td class="n ${d.reverted?"neg":""}">${d.reverted}</td><td class="n mut">${d.lost}</td><td class="n">${money(d.gas_usd)}</td><td class="n ${sgn(d.net_usd)}">${money(d.net_usd)}</td></tr>`).join("")||'<tr><td colspan="7" class="empty">No ledger rows yet</td></tr>');
+    syncRows($("m-days"),(M.days||[]).slice().reverse(),d=>d.day,d=>`<td class="num">${d.day}</td><td class="n">${d.tx}</td><td class="n pos">${d.won}</td><td class="n ${d.reverted?"neg":""}">${d.reverted}</td><td class="n mut">${d.lost}</td><td class="n">${money(d.gas_usd)}</td><td class="n ${sgn(d.net_usd)}">${money(d.net_usd)}</td>`,"No ledger rows yet",7);
     set("wallets",(s.wallets||[]).map(w=>`<div class="kv"><span class="${w.label.startsWith("LANE")?"blue":"mut"}">${esc(w.label.charAt(0)+w.label.slice(1).toLowerCase())}</span><span>${w.eth>=0?w.eth.toFixed(5)+" ETH":'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</span></div>`).join("")||'<div class="empty">Read once live</div>');
     set("limits",[["Bid floor · cap",`${(M.floor_gwei||0).toFixed(1)} · ${(M.cap_gwei||0).toFixed(1)} gwei`],["Min NET per plan",money(M.min_net_usd)],["Loss per day",money(-(M.loss_day_usd||0))],
       ["Gas today",`${money((m.GasDayCents||0)/100)} of ${money(M.gas_day_usd)}`],["Stop line (total)",money(M.stop_total_usd||-25)],["Cooling positions",m.Cooling||0]]
@@ -438,13 +509,13 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
   part(()=>{set("h-up",dur(s.uptime_sec||0));set("h-age",age>0?`<span class="${age<10?"pos":age<30?"warn":"neg"}">${age.toFixed(1)}s</span>`:"—");
     set("h-lat",L[0]<0?"—":`${L[0]} · <span class="${L[1]>2000?"warn":""}">${L[1]}</span>`);set("h-lat-s",L[2]<0?"ms":`ms · max ${L[2]} ms`);
     set("h-liq",Object.values(lq).reduce((a,b)=>a+b,0).toLocaleString());
-    set("rpc",(s.rpc||[]).map(r=>{const t=r.requests?r.throttled/r.requests*100:0;return`<tr><td>${esc(r.name)}</td><td class="n">${r.requests.toLocaleString()}</td>
+    syncRows($("rpc"),s.rpc||[],r=>r.name,r=>{const t=r.requests?r.throttled/r.requests*100:0;return`<td>${esc(r.name)}</td><td class="n">${r.requests.toLocaleString()}</td>
       <td class="n ${t>5?"warn":""}">${r.throttled.toLocaleString()}</td><td class="n">${r.retried.toLocaleString()}</td><td class="n">${r.fallbacks.toLocaleString()}</td>
-      <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool} up${r.benched?' <span class="pill warn">'+r.benched+" benched</span>":""}`:"—"}</td></tr>`}).join("")||'<tr><td colspan="6" class="empty">—</td></tr>');
+      <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool} up${r.benched?' <span class="pill warn">'+r.benched+" benched</span>":""}`:"—"}</td>`},"No RPC data yet",6);
     const e=Object.entries(lq).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...e.map(x=>x[1]));
     set("h-cls",e.length?e.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:180px;margin:0"><i style="width:${v/mx*100}%;background:var(--warn);opacity:.7"></i></span>${v}</span></div>`).join(""):'<div class="empty">None yet</div>')});
 }
-async function poll(){try{ST=await (await fetch("state")).json()}catch(e){$("dot").classList.remove("on");set("st","no connection");return}render(ST)}
+async function poll(){try{ST=await (await fetch("state")).json();connected=true}catch(e){connected=false;$("dot").classList.remove("on");set("st","no connection");renderAlerts(alertsOf({}));return}render(ST)}
 let liveFeed=false;const es=new EventSource("events");es.onopen=()=>setTimeout(()=>liveFeed=true,1500);es.onmessage=m=>add(JSON.parse(m.data));es.onerror=()=>$("dot").classList.remove("on");
 route();poll();setInterval(poll,3000);window.addEventListener("resize",()=>ST&&render(ST));
 </script>

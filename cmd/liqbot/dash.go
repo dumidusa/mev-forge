@@ -183,6 +183,7 @@ type dashState struct {
 	RPC       []rpcView        `json:"rpc"`
 	DecideMs  [3]int64         `json:"decide_ms"` // p50 / p90 / max of the last 200 DECIDE lines
 	UptimeSec float64          `json:"uptime_sec"`
+	LaneNeed  float64          `json:"lane_need_eth"`
 	Wallets   []walletBal      `json:"-"`
 	WalletOut []map[string]any `json:"wallets"`
 	M1        *strategy.Stats  `json:"m1,omitempty"`
@@ -211,14 +212,15 @@ type dash struct {
 	liqs map[string]int64 // LIQ lines by class since start
 
 	// v2 (2026-11-15)
-	races   raceFeed
-	ledger  string // W6.3 ledger path ("" = none)
-	money   ledgerCache
-	limits  moneyView // caps only (loss/day, gas/day, stop, bid cap / floor, min NET)
-	clients []namedClient
-	lat     latency
-	queued  func() int
-	started time.Time
+	races    raceFeed
+	ledger   string // W6.3 ledger path ("" = none)
+	money    ledgerCache
+	limits   moneyView // caps only (loss/day, gas/day, stop, bid cap / floor, min NET)
+	clients  []namedClient
+	lat      latency
+	queued   func() int
+	started  time.Time
+	laneNeed float64 // ETH one park needs (LOW GAS alert on the page)
 }
 
 func (d *dash) count(line string) {
@@ -258,6 +260,7 @@ func (d *dash) state(ctx context.Context) dashState {
 	s.Money.LossDay, s.Money.GasDay, s.Money.StopAt, s.Money.CapGwei, s.Money.Floor, s.Money.MinNet = l.LossDay, l.GasDay, l.StopAt, l.CapGwei, l.Floor, l.MinNet
 	s.RPC = rpcViews(d.clients)
 	s.DecideMs = d.lat.pcts()
+	s.LaneNeed = d.laneNeed
 	if !d.started.IsZero() {
 		s.UptimeSec = time.Since(d.started).Seconds()
 	}
