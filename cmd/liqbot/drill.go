@@ -909,14 +909,14 @@ func cmdDrill(args []string) int {
 	defer stopWorker()
 	lp, err := setupLive(ctx, liveSetup{cfg: &dcfg, mc1: mc1, confirm: cfg.Chain, validityLive: true, seqURL: seqURL, hot: hot, rpc: rpc, urgent: m1rpc,
 		minGasETH: 0.005, logf: func(f string, a ...any) { keepLine(fmt.Sprintf(f, a...)) }, print: keepLine,
-		laneGas: m1.GasLimit(1), gasFirst: m1.GasLimit(1) * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: tipCap,
+		laneGas: m1.LaneGasLimit(), gasFirst: m1.LaneGasLimit() * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: tipCap,
 		testBot: bot, testLanes: lanes, manual: true, clock: clk.now,
 		journal: filepath.Join(*outDir, "_run", "pending_"+stamp+".json"), ledger: filepath.Join(*outDir, "_run", "pnl_"+stamp+".csv")}, wctx)
 	if err != nil {
 		return fail("gates", err)
 	}
 	add("gates", "PASS", "all 6 live gates passed on the fork with %s [%s]: live true · caps size $%.0f gas/day $%.0f loss/day $%.0f · contract has code · BOT + %d lanes allowed · balances >= one park (gas limit %d x max fee at the %.1f gwei cap)",
-		*modulesCfg, cfgSrc, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, len(lanes), m1.GasLimit(1), mc1.BidCapGwei)
+		*modulesCfg, cfgSrc, mc1.MaxSizeUSD, mc1.MaxGasDayUSD, mc1.MaxLossDayUSD, len(lanes), m1.LaneGasLimit(), mc1.BidCapGwei)
 	r := strategy.NewRunner(lp.router, clk.now, func(m, msg string) { keepLine("ALERT " + m + ": " + msg) })
 	r.PlanTimeout = 20 * time.Second
 	if err := r.Add(m1, mc1.Limits()); err != nil {

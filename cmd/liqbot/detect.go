@@ -627,7 +627,7 @@ func cmdDetect(args []string) int {
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
 				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, urgent: m1rpc, minGasETH: *minGas, logf: logf,
-				laneGas: m1.GasLimit(1), gasFirst: m1.GasLimit(1) * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: max(normalBid.CapWei, waitBid.CapWei),
+				laneGas: m1.LaneGasLimit(), gasFirst: m1.LaneGasLimit() * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: max(normalBid.CapWei, waitBid.CapWei),
 				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
 			if err != nil {
 				return fail("live", err)

@@ -785,6 +785,21 @@ func (m *M1) planGas(n int, swapGas uint64) uint64 {
 }
 
 // GasLimit for a tx with n liquidations (1.5x headroom).
+// laneSwapAllowance (W6.7, ASSUMED): the swap gas a one-borrower plan budgets on top of GasBase when the lane
+// funding check needs "one typical park" (fork drill 2026-11-15, OBSERVED: swaps 196k-269k). A plan above it
+// still parks: the sender lowers its tip to what the lane affords (ClampToBalance).
+const laneSwapAllowance = 300_000
+
+// LaneGasLimit: gas limit of ONE typical one-borrower park, for the lane funding check. GasBase on:
+// (GasBase + laneSwapAllowance) x 1.5; off: GasLimit(1) (flat GasFirst).
+func (m *M1) LaneGasLimit() uint64 {
+	if m.cfg.GasBase == 0 {
+		return m.GasLimit(1)
+	}
+	g := m.cfg.GasBase + laneSwapAllowance
+	return g + g/2
+}
+
 func (m *M1) GasLimit(n int) uint64 {
 	if n < 1 {
 		n = 1

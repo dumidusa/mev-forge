@@ -516,3 +516,20 @@ func TestLoanCheckErrorIsNotNotApproved(t *testing.T) {
 		t.Fatalf("a real 'no allowance' stays ErrLoanNotApproved: %v", err)
 	}
 }
+
+// Live 2026-11-15: lanes with 0.0177 ETH were refused at start (need 1,125,000 x 23.02 gwei = 0.0259 ETH) although
+// -gas-base 175000 plans use ~560-690k limits. Hand numbers: (175,000 + 300,000) x 1.5 = 712,500; off = 750,000 x 1.5.
+func TestLaneGasLimitFollowsGasBase(t *testing.T) {
+	on := New(Config{GasFirst: 750_000, GasBase: 175_000}, nil, nil, nil, nil)
+	if g := on.LaneGasLimit(); g != 712_500 {
+		t.Fatalf("gas-base on: %d, want 712500", g)
+	}
+	off := New(Config{GasFirst: 750_000}, nil, nil, nil, nil)
+	if g := off.LaneGasLimit(); g != 1_125_000 {
+		t.Fatalf("gas-base off: %d, want 1125000", g)
+	}
+	// 712,500 x 23.02 gwei = 0.01640 ETH <= 0.0177 (lane 2, OBSERVED): the live lanes pass
+	if need := float64(on.LaneGasLimit()) * 23.02e-9; need > 0.0177 {
+		t.Fatalf("one park needs %.5f ETH > 0.0177", need)
+	}
+}
