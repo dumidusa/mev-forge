@@ -1,0 +1,17 @@
+{
+ "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22": {
+  "USD": 2289.1288628457723,
+  "Symbol": "cbETH",
+  "Confidence": 0.99
+ },
+ "0x4200000000000000000000000000000000000006": {
+  "USD": 2018.0562199757032,
+  "Symbol": "WETH",
+  "Confidence": 0.99
+ },
+ "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": {
+  "USD": 0.9995276536307974,
+  "Symbol": "USDC",
+  "Confidence": 0.99
+ }
+}

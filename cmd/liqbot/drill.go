@@ -360,12 +360,13 @@ func (a *anvilChain) Include(ctx context.Context, raw []byte) error {
 // ---- the drill ----
 
 type drill struct {
-	ctx   context.Context
-	clean *eth.Client // straight to anvil: the drill's own bookkeeping (never the bot's reads)
-	seq   *seqsim.Sequencer
-	ac    *anvilChain
-	clk   *drillClock
-	logf  func(string, ...any)
+	ctx    context.Context
+	clean  *eth.Client // straight to anvil: the drill's own bookkeeping (never the bot's reads)
+	cheats *eth.Client // straight to anvil, no retries: calls that change the fork (a retry would mine twice)
+	seq    *seqsim.Sequencer
+	ac     *anvilChain
+	clk    *drillClock
+	logf   func(string, ...any)
 
 	baseFee uint64 // every drill block: the real race block's base fee
 	head    chain.Header
@@ -373,12 +374,16 @@ type drill struct {
 
 func (dr *drill) cheat(method string, params ...any) error {
 	var out any
-	c, cancel := context.WithTimeout(dr.ctx, 60*time.Second)
+	limit := 60 * time.Second
+	if method == "evm_mine" { // a fork block pulls every new storage slot from the free archive node: minutes, not ms
+		limit = 10 * time.Minute
+	}
+	c, cancel := context.WithTimeout(dr.ctx, limit)
 	defer cancel()
 	if params == nil {
 		params = []any{}
 	}
-	err := dr.clean.Call(c, method, params, &out)
+	err := dr.cheats.Call(c, method, params, &out)
 	if err != nil && strings.Contains(err.Error(), "null result") {
 		return nil // anvil answers null for most cheat calls
 	}
@@ -405,7 +410,7 @@ func (dr *drill) mine(ext ...extTx) (chain.Header, []seqsim.Promoted, []string, 
 	for _, x := range ext {
 		var h string
 		c, cancel := context.WithTimeout(dr.ctx, 60*time.Second)
-		err := dr.clean.Call(c, "eth_sendTransaction", []any{map[string]string{"from": x.from, "to": x.to, "data": x.data, "gas": x.gas}}, &h)
+		err := dr.cheats.Call(c, "eth_sendTransaction", []any{map[string]string{"from": x.from, "to": x.to, "data": x.data, "gas": x.gas}}, &h)
 		cancel()
 		if err != nil {
 			return chain.Header{}, nil, nil, fmt.Errorf("outside tx: %w", err)
@@ -615,6 +620,10 @@ func cmdDrill(args []string) int {
 	}
 	defer stopAnvil()
 	clean := eth.NewClient(anvilURL)
+	// cheats (evm_mine, eth_sendTransaction ...) change the fork: never retried (a retried evm_mine mines a 2nd
+	// block), and a fork block that pulls its storage from a free archive node may take minutes
+	cheats := eth.NewClient(anvilURL)
+	cheats.HTTP.Timeout, cheats.MaxRetries, cheats.MaxThrottleRetries = 11*time.Minute, 0, 0
 	clean.MaxRetries = 2
 	fc, cancelF := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelF()
@@ -686,7 +695,7 @@ func cmdDrill(args []string) int {
 	m1rpc.BaseThrottleWait, m1rpc.MaxThrottleWait = 100*time.Millisecond, time.Second
 	m1rpc.Urgent = true
 
-	dr := &drill{ctx: ctx, clean: clean, seq: seq, ac: ac, clk: clk, logf: logf, baseFee: max(raceHead.BaseFee, 1), head: forkHead}
+	dr := &drill{ctx: ctx, clean: clean, cheats: cheats, seq: seq, ac: ac, clk: clk, logf: logf, baseFee: max(raceHead.BaseFee, 1), head: forkHead}
 
 	// ---- 3. test wallets on the fork: made here, in memory, funded with fork ETH, allowed by the contract's owner
 	call := func(to [20]byte, data []byte) ([]byte, error) {
@@ -762,6 +771,9 @@ func cmdDrill(args []string) int {
 				return fail("setup", fmt.Errorf("setBot tx %s failed on the fork", h))
 			}
 		}
+	}
+	if *faults { // the lagging node never answers from before setup: on mainnet setBot / funding were days ago
+		lagP.Floor = dr.head.Number
 	}
 	add("setup", "PASS", "%d test wallets made in memory (bot + %d lanes, %.4f fork ETH each lane) · BOT immutable swapped in the fork's code (%d copies) · the owner's setBot(lane) txs mined in block %d · stand-in sequencer + 3 RPC proxies on 127.0.0.1",
 		1+len(lanes), len(lanes), *laneETH, nPatch, dr.head.Number)
