@@ -5,134 +5,186 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>liqbot terminal</title>
 <style>
-:root{--bg:#07080a;--panel:#0d0f12;--fg:#e8e8e6;--mut:#8a8f97;--faint:#41454c;--line:#1b1e23;--pos:#5fd39b;--neg:#ef767d;--warn:#e8b45c;--blue:#7fb0f0;--vio:#b49cf0}
+:root{--bg:#0b0c0f;--panel:#121419;--panel2:#171a20;--fg:#ececee;--mut:#9399a3;--faint:#4a4f58;--line:#22262d;--pos:#4ade80;--neg:#f87171;--warn:#fbbf24;--blue:#60a5fa;--vio:#a78bfa;--acc:#60a5fa}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg)}
-body{font:12.5px/1.45 ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;font-feature-settings:"tnum";-webkit-font-smoothing:antialiased}
+body{font:14px/1.5 "Inter",ui-sans-serif,-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.num,.mono,td.n,.kpi .v,.big{font-family:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;font-feature-settings:"tnum"}
 .mut{color:var(--mut)}.faint{color:var(--faint)}.pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}.blue{color:var(--blue)}.vio{color:var(--vio)}
-.wrap{padding:10px 12px 20px;max-width:1880px;margin:0 auto}
-/* top ticker */
-.top{display:grid;grid-template-columns:auto repeat(7,minmax(110px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.top>div{background:var(--panel);padding:8px 12px;min-width:0}
-.top .l{font-size:10px;color:var(--mut);letter-spacing:.08em;text-transform:uppercase}
-.top .v{font-size:19px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.brand{display:flex;flex-direction:column;justify-content:center}
-.brand b{font-size:14px;letter-spacing:.12em}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:middle}
-.dot.on{background:var(--pos);box-shadow:0 0 8px var(--pos);animation:b 1.6s ease-in-out infinite}@keyframes b{50%{opacity:.35}}
-/* grid */
-.g{display:grid;gap:10px;margin-top:10px}
-.r1{grid-template-columns:330px minmax(0,1fr) 360px}
-.r2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
-.r3{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr)}
-@media(max-width:1300px){.r1{grid-template-columns:1fr 1fr}.r1 .center{grid-column:1/-1;order:-1}.r2,.r3{grid-template-columns:1fr}.top{grid-template-columns:repeat(4,1fr)}.brand{grid-column:1/-1}}
-@media(max-width:700px){.r1{grid-template-columns:1fr}.top{grid-template-columns:repeat(2,1fr)}}
-.p{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-width:0;position:relative}
-.p h3{margin:0 0 8px;font-size:10.5px;font-weight:600;color:var(--mut);letter-spacing:.1em;text-transform:uppercase;display:flex;justify-content:space-between;gap:8px}
-.p h3 span{font-weight:400;letter-spacing:0;text-transform:none;color:var(--faint)}
-.kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dashed var(--line)}
-.kv:last-child{border-bottom:0}
-.big{font-size:26px;font-weight:500;line-height:1.1}
-.bar{height:6px;background:#16191e;border-radius:3px;overflow:hidden;margin:4px 0 2px}.bar i{display:block;height:100%;border-radius:3px}
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:rgba(11,12,15,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.navin{max-width:1400px;margin:0 auto;padding:0 28px;display:flex;align-items:center;gap:28px;height:58px}
+.logo{font-weight:700;letter-spacing:.06em;display:flex;align-items:center;gap:10px}
+.logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--blue),var(--vio));display:inline-block}
+.tabs{display:flex;gap:4px;flex:1;overflow-x:auto}
+.tabs a{color:var(--mut);text-decoration:none;padding:8px 14px;border-radius:8px;font-weight:500;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tabs a:hover{color:var(--fg);background:var(--panel)}
+.tabs a.on{color:var(--fg);background:var(--panel2);box-shadow:inset 0 -2px 0 var(--acc)}
+.tabs a .badge{font-size:11px;padding:0 6px;border-radius:9px;background:var(--line);color:var(--mut)}
+.live{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);display:inline-block}
+.dot.on{background:var(--pos);box-shadow:0 0 0 4px rgba(74,222,128,.15);animation:b 2s ease-in-out infinite}@keyframes b{50%{box-shadow:0 0 0 7px rgba(74,222,128,0)}}
+/* pages */
+main{max-width:1400px;margin:0 auto;padding:28px}
+.page{display:none;animation:fi .25s}.page.on{display:block}@keyframes fi{from{opacity:0;transform:translateY(4px)}}
+.ph{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:20px;gap:16px;flex-wrap:wrap}
+.ph h1{font-size:22px;margin:0;font-weight:650}.ph p{margin:4px 0 0;color:var(--mut)}
+.grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g21{grid-template-columns:2fr 1fr}
+@media(max-width:1000px){.g4{grid-template-columns:repeat(2,1fr)}.g3,.g2,.g21{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0;position:relative}
+.card h2{font-size:13px;font-weight:600;margin:0 0 14px;color:var(--mut);display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.card h2 small{font-weight:400;color:var(--faint);font-size:12px}
+.kpi .l{color:var(--mut);font-size:12.5px;font-weight:500}.kpi .v{font-size:28px;font-weight:600;margin-top:6px;letter-spacing:-.01em}.kpi .s{color:var(--faint);font-size:12px;margin-top:2px}
+.big{font-size:40px;font-weight:600;letter-spacing:-.02em}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.kv:last-child{border-bottom:0}.kv>span:last-child{font-family:ui-monospace,Menlo,monospace}
+.bar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;border-radius:4px;transition:width .5s}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--panel2)}
+.pill.pos{background:rgba(74,222,128,.12)}.pill.neg{background:rgba(248,113,113,.12)}.pill.warn{background:rgba(251,191,36,.12)}.pill.blue{background:rgba(96,165,250,.12)}
+.empty{color:var(--faint);padding:28px 0;text-align:center}
 /* tables */
-table{width:100%;border-collapse:collapse}
-th{font-size:10px;color:var(--mut);font-weight:500;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-td{padding:4px 6px;border-bottom:1px solid #121418;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-tr.new td{animation:fl 1.2s}@keyframes fl{from{background:#1d2a22}}
+.tw{overflow:auto;max-height:620px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{position:sticky;top:0;background:var(--panel);font-size:12px;color:var(--mut);font-weight:500;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+tr:hover td{background:var(--panel2)}
 td.n,th.n{text-align:right}
-.scroll{max-height:330px;overflow:auto}
-.chip{display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;border:1px solid currentColor}
-/* centre */
-.center{padding:0;overflow:hidden}
-.center .hd{padding:10px 12px 0}
-#chain{display:block;width:100%;height:300px;cursor:crosshair}
-#tip{position:absolute;pointer-events:none;background:#121418;border:1px solid #2a2e35;padding:8px 10px;font-size:11.5px;border-radius:4px;display:none;min-width:220px;z-index:3}
-#tip .h{color:var(--fg);margin-bottom:4px}#tip div{white-space:nowrap}
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:var(--mut);padding:2px 12px 10px}
-.legend i{display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:middle;border-radius:1px}
-#map{display:block;width:100%}
+tr.new td{animation:fl 1.5s}@keyframes fl{from{background:rgba(96,165,250,.12)}}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters button{background:var(--panel2);border:1px solid var(--line);color:var(--mut);padding:6px 12px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+.filters button.on{color:var(--fg);border-color:var(--acc)}
 /* lanes */
-.lane{border:1px solid var(--line);border-radius:5px;padding:8px 10px;margin-bottom:8px;background:#0a0c0f}
-.lane.on{border-color:#24405f;box-shadow:inset 3px 0 0 var(--blue)}
-.lane .t{display:flex;justify-content:space-between}
+.lane{border:1px solid var(--line);border-radius:12px;padding:18px 20px;background:var(--panel)}
+.lane.on{border-color:rgba(96,165,250,.45);box-shadow:inset 4px 0 0 var(--blue)}
+.lane .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.lane .ttl{font-size:16px;font-weight:600}
+.lane .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.lane .stats div{background:var(--panel2);border-radius:8px;padding:10px 12px}.lane .stats b{display:block;font-family:ui-monospace,Menlo,monospace;font-size:16px;margin-top:2px}
+.lane .stats span{color:var(--mut);font-size:12px}
+/* live */
+.chainwrap{padding:0;overflow:hidden}
+.chainwrap h2{padding:18px 20px 0}
+#chain{display:block;width:100%;height:330px;cursor:crosshair}
+#tip{position:absolute;pointer-events:none;background:#16191f;border:1px solid #2c313a;padding:10px 12px;font:12px ui-monospace,Menlo,monospace;border-radius:8px;display:none;min-width:240px;z-index:3;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#tip .h{color:var(--fg);margin-bottom:4px}#tip div{white-space:nowrap}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);padding:4px 20px 18px}
+.legend i{display:inline-block;width:9px;height:9px;margin-right:7px;vertical-align:middle;border-radius:2px}
+#map{display:block;width:100%}
 /* log */
-#log{max-height:330px;overflow:auto;font-size:11.5px}
-.ev{display:grid;grid-template-columns:60px 54px 1fr;gap:8px;padding:2px 0;border-bottom:1px solid #111317;animation:f .3s}@keyframes f{from{opacity:0}}
-.ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c2c4c7}
+#log{max-height:560px;overflow:auto;font:12.5px ui-monospace,Menlo,monospace}
+.ev{display:grid;grid-template-columns:72px 70px 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);animation:f .3s}@keyframes f{from{opacity:0}}
+.ev .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9ccd1}
 .ev.liq .k{color:var(--warn)}.ev.win .k,.ev.win .m{color:var(--pos)}.ev.alert .k,.ev.alert .m{color:var(--neg)}.ev.park .k{color:var(--blue)}.ev.preempt .k{color:var(--vio)}
-svg text{font-family:inherit}
+svg text{font-family:ui-monospace,Menlo,monospace}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="top">
-    <div class="brand"><b>LIQBOT</b><div><span id="dot" class="dot"></span><span id="st" class="mut">connecting</span></div></div>
-    <div><div class="l">NET all time</div><div class="v" id="t-all">—</div></div>
-    <div><div class="l">NET today</div><div class="v" id="t-day">—</div></div>
-    <div><div class="l">won · rev · lost</div><div class="v" id="t-wrl">—</div></div>
-    <div><div class="l">lanes · queue</div><div class="v" id="t-lanes">—</div></div>
-    <div><div class="l">races (this run)</div><div class="v" id="t-races">—</div></div>
-    <div><div class="l">decide p50 · p90</div><div class="v" id="t-lat">—</div></div>
-    <div><div class="l">blocks / s</div><div class="v" id="n-bps">—</div></div>
+<nav><div class="navin">
+  <div class="logo"><i></i>LIQBOT</div>
+  <div class="tabs" id="tabs">
+    <a href="#overview" data-p="overview">Overview</a>
+    <a href="#live" data-p="live">Live chain</a>
+    <a href="#races" data-p="races">Races <span class="badge" id="b-races">0</span></a>
+    <a href="#lanes" data-p="lanes">Lanes <span class="badge" id="b-lanes">0/0</span></a>
+    <a href="#money" data-p="money">Money</a>
+    <a href="#health" data-p="health">Health</a>
   </div>
+  <div class="live"><span id="dot" class="dot"></span><span id="st">connecting</span></div>
+</div></nav>
+<main>
 
-  <div class="g r1">
-    <div class="p"><h3>Money <span id="m-src">ledger</span></h3>
-      <div class="mut" style="font-size:10.5px">NET since go-live</div>
-      <div class="big" id="m-all">—</div>
-      <div class="kv"><span class="mut">gas spent (all)</span><span id="m-gas">—</span></div>
-      <div class="kv"><span class="mut">txs · won · reverted</span><span id="m-cnt">—</span></div>
-      <div style="margin-top:8px" class="mut">today's loss vs cap <span id="m-lossv" class="faint"></span></div>
-      <div class="bar"><i id="m-lossb" style="width:0;background:var(--warn)"></i></div>
-      <div class="mut">total vs stop line <span id="m-stopv" class="faint"></span></div>
-      <div class="bar"><i id="m-stopb" style="width:0;background:var(--neg)"></i></div>
-      <div style="margin-top:10px" class="mut">NET per day <span class="faint">(bar) · txs (dots)</span></div>
-      <svg id="m-chart" width="100%" height="110"></svg>
-      <h3 style="margin-top:10px">Wallets <span>ETH · read each minute</span></h3>
-      <div id="wallets"></div>
-      <h3 style="margin-top:10px">Limits <span>config</span></h3>
-      <div id="limits"></div>
-    </div>
-
-    <div class="p center"><div class="hd"><h3>Base chain · live <span>5 blocks/s · hover a block</span></h3></div>
-      <canvas id="chain"></canvas><div id="tip"></div>
-      <div class="legend"><span><i style="background:#5a5e66"></i>plan priced</span><span><i style="background:var(--fg)"></i>price update</span>
-        <span><i style="background:var(--warn)"></i>rival liquidation</span><span><i style="background:var(--blue)"></i>our tx parked</span><span><i style="background:var(--pos)"></i>ours landed</span>
-        <span class="faint">top-face brightness = base fee</span></div>
-      <div style="border-top:1px solid var(--line);padding:8px 12px 0"><h3>Path <span>E5 → RPCs → sequencer → owner · locations approximate</span></h3></div>
-      <canvas id="map"></canvas>
-    </div>
-
-    <div class="p"><h3>Validity lanes <span id="l-sum"></span></h3>
-      <div id="lanes"></div>
-      <div class="kv"><span class="mut">queued behind lanes</span><span id="l-q">—</span></div>
-      <div class="kv"><span class="mut">preemptions seen</span><span id="l-pre" class="vio">0</span></div>
-      <div class="kv"><span class="mut">lanes-full refusals seen</span><span id="l-full">0</span></div>
-      <h3 style="margin-top:12px">Plan funnel <span>M1 today</span></h3>
-      <div id="funnel"></div>
-    </div>
+<!-- OVERVIEW -->
+<section class="page" id="p-overview">
+  <div class="ph"><div><h1>Overview</h1><p>Is the bot healthy, and is it making money?</p></div><div class="mut" id="o-up"></div></div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">NET since go-live</div><div class="v" id="o-all">—</div><div class="s" id="o-all-s">from the ledger</div></div>
+    <div class="card kpi"><div class="l">NET today</div><div class="v" id="o-day">—</div><div class="s" id="o-day-s">UTC day</div></div>
+    <div class="card kpi"><div class="l">Won · reverted · lost</div><div class="v" id="o-wrl">—</div><div class="s">lost = not included, $0</div></div>
+    <div class="card kpi"><div class="l">Lanes holding · queue</div><div class="v" id="o-lanes">—</div><div class="s" id="o-lanes-s">validity txs parked</div></div>
   </div>
-
-  <div class="g r2">
-    <div class="p"><h3>Races <span>every real liquidation we tracked · winner fee read on-chain</span></h3>
-      <div class="scroll"><table><thead><tr><th>time</th><th>pair</th><th class="n">gross $</th><th>class</th><th>we were</th><th class="n">our gwei</th><th class="n">winner gwei</th><th class="n">batch</th><th>why</th></tr></thead>
-      <tbody id="races"><tr><td colspan="9" class="faint">no races yet in this run</td></tr></tbody></table></div>
-    </div>
-    <div class="p"><h3>Race verdicts <span>this run</span></h3>
-      <svg id="v-chart" width="100%" height="150"></svg>
-      <h3 style="margin-top:8px">Fee gap <span>winner ÷ ours, races with both</span></h3>
-      <svg id="gap-chart" width="100%" height="120"></svg>
-    </div>
+  <div class="grid g21" style="margin-top:16px">
+    <div class="card"><h2>Latest races <small><a href="#races" class="blue" style="text-decoration:none">all races →</a></small></h2><div id="o-races"></div></div>
+    <div class="card"><h2>Bot status</h2><div id="o-status"></div></div>
   </div>
-
-  <div class="g r3">
-    <div class="p"><h3>RPC health <span>no URLs shown</span></h3>
-      <table><thead><tr><th>client</th><th class="n">calls</th><th class="n">429</th><th class="n">retry</th><th class="n">moved</th><th class="n">pool</th></tr></thead><tbody id="rpc"></tbody></table>
-    </div>
-    <div class="p"><h3>System <span>this run</span></h3><div id="sys"></div></div>
-    <div class="p"><h3>Activity <span>live</span></h3><div id="log"></div></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h2>Safety <small>caps never move without profit</small></h2>
+      <div class="mut" style="font-size:13px">Today's loss vs daily cap <span class="faint" id="o-lossv"></span></div><div class="bar"><i id="o-lossb" style="width:0;background:var(--warn)"></i></div>
+      <div class="mut" style="font-size:13px;margin-top:10px">Total vs stop line <span class="faint" id="o-stopv"></span></div><div class="bar"><i id="o-stopb" style="width:0;background:var(--neg)"></i></div>
+      <div style="margin-top:10px" id="o-kill"></div></div>
+    <div class="card"><h2>Recent activity <small><a href="#health" class="blue" style="text-decoration:none">full log →</a></small></h2><div id="o-act" class="mono" style="font-size:12.5px"></div></div>
   </div>
-</div>
+</section>
+
+<!-- LIVE -->
+<section class="page" id="p-live">
+  <div class="ph"><div><h1>Live chain</h1><p>Base blocks as they arrive · our parked txs wait in the sequencer · hover a block</p></div><div class="mut"><span class="num" id="n-bps">—</span> blocks/s</div></div>
+  <div class="card chainwrap"><h2>Block stream</h2><canvas id="chain"></canvas><div id="tip"></div>
+    <div class="legend"><span><i style="background:#5a5e66"></i>plan priced</span><span><i style="background:var(--fg)"></i>price update</span>
+      <span><i style="background:var(--warn)"></i>rival liquidation</span><span><i style="background:var(--blue)"></i>our tx parked</span><span><i style="background:var(--pos)"></i>ours landed</span><span class="faint">top-face brightness = base fee</span></div></div>
+  <div class="card" style="margin-top:16px"><h2>Network path <small>E5 → RPCs → sequencer → owner · locations approximate</small></h2><canvas id="map"></canvas></div>
+</section>
+
+<!-- RACES -->
+<section class="page" id="p-races">
+  <div class="ph"><div><h1>Races</h1><p>Every real liquidation the bot tracked, the winner's fee read on-chain, and why we did not win it.</p></div>
+    <div class="filters" id="rf"><button data-f="all" class="on">All</button><button data-f="intime">We were in time</button><button data-f="outbid">Out-bid</button><button data-f="late">Late / dropped</button></div></div>
+  <div class="grid g3" style="margin-bottom:16px">
+    <div class="card kpi"><div class="l">Races this run</div><div class="v" id="r-tot">—</div></div>
+    <div class="card kpi"><div class="l">We were in time</div><div class="v blue" id="r-in">—</div></div>
+    <div class="card kpi"><div class="l">Median winner fee ÷ ours</div><div class="v" id="r-gap">—</div><div class="s">races where both are known</div></div>
+  </div>
+  <div class="card"><div class="tw"><table><thead><tr><th>Time</th><th>Pair</th><th class="n">Gross $</th><th>Class</th><th>We were</th><th class="n">Our gwei</th><th class="n">Winner gwei</th><th class="n">Batch</th><th>Why</th></tr></thead>
+    <tbody id="races"><tr><td colspan="9" class="empty">No races yet in this run</td></tr></tbody></table></div></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h2>Verdicts <small>this run</small></h2><svg id="v-chart" width="100%" height="140"></svg></div>
+    <div class="card"><h2>Fee gap <small>winner ÷ ours</small></h2><svg id="gap-chart" width="100%" height="140"></svg></div>
+  </div>
+</section>
+
+<!-- LANES -->
+<section class="page" id="p-lanes">
+  <div class="ph"><div><h1>Validity lanes</h1><p>Each lane holds one signed tx that waits in the sequencer for its price trigger. Losing costs $0.</p></div></div>
+  <div class="grid g2" id="lanes"></div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card kpi"><div class="l">Queued behind the lanes</div><div class="v" id="l-q">—</div></div>
+    <div class="card kpi"><div class="l">Preemptions seen</div><div class="v vio" id="l-pre">0</div><div class="s">a better plan replaced a parked one</div></div>
+    <div class="card kpi"><div class="l">Lanes-full refusals seen</div><div class="v" id="l-full">0</div><div class="s">since this page opened (+ backlog)</div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>Plan funnel <small>M1 today</small></h2><div id="funnel"></div></div>
+</section>
+
+<!-- MONEY -->
+<section class="page" id="p-money">
+  <div class="ph"><div><h1>Money</h1><p>From the W6.3 ledger: every finished tx since go-live.</p></div><div class="mut" id="m-src"></div></div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">NET since go-live</div><div class="v" id="m-all">—</div></div>
+    <div class="card kpi"><div class="l">Gas spent</div><div class="v" id="m-gas">—</div></div>
+    <div class="card kpi"><div class="l">Txs</div><div class="v" id="m-tx">—</div></div>
+    <div class="card kpi"><div class="l">Win rate</div><div class="v" id="m-wr">—</div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>NET per day <small>bars = NET · dots = txs</small></h2><svg id="m-chart" width="100%" height="200"></svg></div>
+  <div class="grid g21" style="margin-top:16px">
+    <div class="card"><h2>Per day</h2><div class="tw" style="max-height:360px"><table><thead><tr><th>Day</th><th class="n">Txs</th><th class="n">Won</th><th class="n">Reverted</th><th class="n">Lost</th><th class="n">Gas</th><th class="n">NET</th></tr></thead><tbody id="m-days"></tbody></table></div></div>
+    <div><div class="card"><h2>Wallets <small>ETH · read each minute</small></h2><div id="wallets"></div></div>
+      <div class="card" style="margin-top:16px"><h2>Limits <small>config</small></h2><div id="limits"></div></div></div>
+  </div>
+</section>
+
+<!-- HEALTH -->
+<section class="page" id="p-health">
+  <div class="ph"><div><h1>Health</h1><p>RPC endpoints, speed, and the live log. No URLs are ever shown.</p></div></div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="l">Uptime</div><div class="v" id="h-up">—</div></div>
+    <div class="card kpi"><div class="l">Head age</div><div class="v" id="h-age">—</div><div class="s">&lt; 10 s is healthy</div></div>
+    <div class="card kpi"><div class="l">Decide p50 · p90</div><div class="v" id="h-lat">—</div><div class="s" id="h-lat-s">ms</div></div>
+    <div class="card kpi"><div class="l">Liquidations seen</div><div class="v" id="h-liq">—</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card"><h2>RPC clients</h2><table><thead><tr><th>Client</th><th class="n">Calls</th><th class="n">429</th><th class="n">Retries</th><th class="n">Moved</th><th class="n">Pool</th></tr></thead><tbody id="rpc"></tbody></table></div>
+    <div class="card"><h2>Liquidations by class</h2><div id="h-cls"></div></div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>Activity log <small>live</small></h2><div id="log"></div></div>
+</section>
+</main>
 <script>
 
 const $=id=>document.getElementById(id);
@@ -263,117 +315,138 @@ function mframe(now){const dt=Math.min(.1,(now-mlast)/1000);mlast=now;const x=mf
 requestAnimationFrame(mframe);
 
 
-// ================= v2 panels (2026-11-15) =================
-const money=v=>(v<0?"−$":"$")+Math.abs(v).toFixed(2), sgn=v=>v>0?"pos":v<0?"neg":"";
-const ago=ms=>{const s=Math.max(0,(Date.now()-ms)/1000);return s<60?Math.round(s)+"s":s<3600?Math.round(s/60)+"m":(s/3600).toFixed(1)+"h"};
+// ================= v3: pages + nav (2026-11-15) =================
+const money=v=>(v<0?"−$":"$")+Math.abs(v||0).toFixed(2), sgn=v=>v>0?"pos":v<0?"neg":"";
 const dur=s=>s<60?Math.round(s)+"s":s<3600?Math.round(s/60)+"m":s<86400?(s/3600).toFixed(1)+"h":(s/86400).toFixed(1)+"d";
-let nPre=0,nFull=0;
+const ago=ms=>dur(Math.max(0,(Date.now()-ms)/1000))+" ago";
+const tm=t=>new Date(t).toLocaleTimeString("en-GB",{hour12:false});
+const set=(id,h)=>{const e=$(id);if(e)e.innerHTML=h};
+let nPre=0,nFull=0,ST=null,raceFilter="all";
 
-// ---- activity log
+// ---- router
+function route(){const p=(location.hash||"#overview").slice(1);
+  document.querySelectorAll(".page").forEach(e=>e.classList.toggle("on",e.id==="p-"+p));
+  document.querySelectorAll("#tabs a").forEach(a=>a.classList.toggle("on",a.dataset.p===p));
+  if(!document.querySelector(".page.on")){location.hash="#overview";return}
+  if(ST)render(ST)}
+window.addEventListener("hashchange",route);
+document.querySelectorAll("#rf button").forEach(b=>b.onclick=()=>{raceFilter=b.dataset.f;document.querySelectorAll("#rf button").forEach(x=>x.classList.toggle("on",x===b));if(ST)render(ST)});
+
+// ---- activity
 function kindOf(l){if(l.startsWith("BLOCK"))return"block";if(l.startsWith("PRICE"))return"price";if(l.startsWith("DECIDE"))return"decide";
   if(l.startsWith("validity:")&&l.includes(" replaced "))return"preempt";if(l.startsWith("validity:")&&l.includes(" parked ("))return"park";
   if(l.includes("every lane has a waiting tx"))return"full";
   if(l.startsWith("LIQ"))return"liq";if(l.startsWith("RESULT"))return/\blanded\b/.test(l)?"win":/\breverted\b/.test(l)?"alert":"note";
   if(l.includes("ALERT"))return"alert";if(l.startsWith("status")||l.startsWith("SLOW"))return"";return"note"}
+function evRow(e,k,l){const msg=l.replace(/^(liqbot\s+)?ALERT\s+/,"").replace(/^(PRICE|LIQ|validity:|RESULT)\s+/,"").replace(/\s{2,}/g," ");
+  const d=document.createElement("div");d.className="ev "+k;d.innerHTML=`<span class="faint">${tm(e.t)}</span><span class="k">${k==="preempt"?"replace":k}</span><span class="m" title="${esc(l)}">${esc(msg)}</span>`;return d}
 function add(e){const l=e.line,k=kindOf(l);if(liveFeed)mapEvent(k==="preempt"?"park":k,l);if(k==="block"){onBlock(l);return}tileFor(l);
-  if(k==="preempt"){nPre++;$("l-pre").textContent=nPre}
-  if(k==="full"){nFull++;$("l-full").textContent=nFull.toLocaleString();return}
+  if(k==="preempt"){nPre++;set("l-pre",nPre)}
+  if(k==="full"){nFull++;set("l-full",nFull.toLocaleString());return}
   if(!k||k==="decide")return;
-  const msg=l.replace(/^(liqbot\s+)?ALERT\s+/,"").replace(/^(PRICE|LIQ|validity:|RESULT)\s+/,"").replace(/\s{2,}/g," ");
-  const d=document.createElement("div");d.className="ev "+k;d.innerHTML=`<span class="faint">${new Date(e.t).toLocaleTimeString("en-GB",{hour12:false})}</span><span class="k">${k==="preempt"?"replace":k}</span><span class="m" title="${esc(l)}">${esc(msg)}</span>`;
-  const f=$("log");f.prepend(d);while(f.children.length>300)f.lastChild.remove()}
+  const f=$("log");f.prepend(evRow(e,k,l));while(f.children.length>400)f.lastChild.remove();
+  if(k!=="price"){const o=$("o-act");o.prepend(evRow(e,k,l));while(o.children.length>8)o.lastChild.remove()}}
 
-// ---- small svg helpers
-function svgBars(el,days){const W=el.getBoundingClientRect().width||300,H=+el.getAttribute("height");
-  if(!days.length){el.innerHTML=`<text x="0" y="20" fill="${C.faint}" font-size="11">no ledger rows yet</text>`;return}
-  const n=days.length,bw=Math.max(4,Math.min(26,(W-30)/n-4)),mx=Math.max(1,...days.map(d=>Math.abs(d.net_usd))),mxTx=Math.max(1,...days.map(d=>d.tx)),z=H*0.55;
-  let o=`<line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="${C.line}"/>`;
-  days.forEach((d,i)=>{const x=6+i*(bw+4),h=Math.abs(d.net_usd)/mx*(z-14),y=d.net_usd>=0?z-h:z,col=d.net_usd>0?C.pos:d.net_usd<0?C.neg:C.faint;
-    o+=`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(1,h)}" fill="${col}" opacity=".85"><title>${d.day}: NET ${money(d.net_usd)} · ${d.tx} tx (${d.won} won, ${d.reverted} rev, ${d.lost} lost) · gas ${money(d.gas_usd)}</title></rect>`;
-    o+=`<circle cx="${x+bw/2}" cy="${H-8-(d.tx/mxTx)*(H-z-16)}" r="2" fill="${C.blue}"><title>${d.tx} tx</title></circle>`;
-    if(i===0||i===n-1)o+=`<text x="${x}" y="${H}" fill="${C.faint}" font-size="9">${d.day.slice(5)}</text>`});
+// ---- charts
+function svgBars(el,days){const W=el.getBoundingClientRect().width||600,H=+el.getAttribute("height");
+  if(!days.length){el.innerHTML=`<text x="0" y="24" fill="${C.faint}" font-size="13">No ledger rows yet</text>`;return}
+  const n=days.length,bw=Math.max(8,Math.min(44,(W-40)/n-8)),mx=Math.max(1,...days.map(d=>Math.abs(d.net_usd))),mxTx=Math.max(1,...days.map(d=>d.tx)),z=H*0.6;
+  let o=`<line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="${C.line}"/><text x="${W-4}" y="${z-4}" fill="${C.faint}" font-size="10" text-anchor="end">$0</text>`;
+  days.forEach((d,i)=>{const x=10+i*(bw+8),h=Math.abs(d.net_usd)/mx*(z-24),y=d.net_usd>=0?z-h:z,col=d.net_usd>0?C.pos:d.net_usd<0?C.neg:C.faint;
+    o+=`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(2,h)}" fill="${col}" rx="3" opacity=".9"><title>${d.day}: NET ${money(d.net_usd)} · ${d.tx} tx (${d.won} won, ${d.reverted} rev, ${d.lost} lost) · gas ${money(d.gas_usd)}</title></rect>`;
+    if(d.net_usd)o+=`<text x="${x+bw/2}" y="${d.net_usd>0?y-5:y+h+13}" fill="${col}" font-size="10.5" text-anchor="middle">${money(d.net_usd)}</text>`;
+    o+=`<circle cx="${x+bw/2}" cy="${H-22-(d.tx/mxTx)*(H-z-34)}" r="3" fill="${C.blue}"><title>${d.tx} tx</title></circle>`;
+    o+=`<text x="${x+bw/2}" y="${H-4}" fill="${C.faint}" font-size="10.5" text-anchor="middle">${d.day.slice(5)}</text>`});
   el.innerHTML=o}
-function svgHBars(el,rows){const W=el.getBoundingClientRect().width||300,mx=Math.max(1,...rows.map(r=>r[1])),rh=Math.min(20,(+el.getAttribute("height"))/Math.max(1,rows.length));
-  el.innerHTML=rows.length?rows.map(([k,v,col],i)=>{const w=v/mx*(W-150);return `<text x="0" y="${i*rh+12}" fill="${C.mut}" font-size="10.5">${esc(k)}</text><rect x="120" y="${i*rh+3}" width="${Math.max(1,w)}" height="${rh-7}" fill="${col}" rx="2"/><text x="${124+w}" y="${i*rh+12}" fill="${C.fg}" font-size="10.5">${v}</text>`}).join("")
-    :`<text x="0" y="20" fill="${C.faint}" font-size="11">no races yet in this run</text>`}
+function svgHBars(el,rows){const W=el.getBoundingClientRect().width||400,H=+el.getAttribute("height"),mx=Math.max(1,...rows.map(r=>r[1])),rh=Math.min(26,H/Math.max(1,rows.length));
+  el.innerHTML=rows.length?rows.map(([k,v,col],i)=>{const w=v/mx*(W-170);return `<text x="0" y="${i*rh+15}" fill="${C.mut}" font-size="12">${esc(k)}</text><rect x="130" y="${i*rh+4}" width="${Math.max(2,w)}" height="${rh-9}" fill="${col}" rx="3"/><text x="${136+w}" y="${i*rh+15}" fill="${C.fg}" font-size="12">${v}</text>`}).join("")
+    :`<text x="0" y="24" fill="${C.faint}" font-size="13">No races yet in this run</text>`}
 
 // ---- races
 const VCOL={"in-time":C.blue,"in-time-waiting":C.blue,"late":C.warn,"dropped":C.mut,"no-plan":C.faint};
-function why(r){if(r.verdict==="no-plan")return'<span class="faint">no plan (not near trigger / filtered)</span>';
-  if(r.verdict==="dropped")return`<span class="mut">dropped: ${esc((r.last||"").slice(0,40))}</span>`;
-  if(r.verdict==="late")return'<span class="warn">late: plan after the liquidation</span>';
-  if(r.win_gwei>=0&&r.our_gwei>0){const x=r.win_gwei/r.our_gwei;return x>1.01?`<span class="neg">out-bid ×${x<10?x.toFixed(1):Math.round(x)}</span>`:'<span class="mut">fee ≥ winner: order / timing</span>'}
+const VTXT={"in-time":"in time","in-time-waiting":"in time (parked)","late":"late","dropped":"dropped","no-plan":"no plan"};
+const ratio=r=>r.win_gwei>=0&&r.our_gwei>0?r.win_gwei/r.our_gwei:null;
+function why(r){if(r.verdict==="no-plan")return'<span class="faint">not near its trigger / filtered</span>';
+  if(r.verdict==="dropped")return`<span class="mut">dropped: ${esc((r.last||"").slice(0,42))}</span>`;
+  if(r.verdict==="late")return'<span class="pill warn">plan came after it</span>';
+  const x=ratio(r);if(x!==null)return x>1.01?`<span class="pill neg">out-bid ×${x<10?x.toFixed(1):Math.round(x)}</span>`:'<span class="pill">fee ≥ winner: order / timing</span>';
   return'<span class="faint">winner fee not read yet</span>'}
+const keep={all:()=>true,intime:r=>r.verdict.startsWith("in-time"),outbid:r=>(ratio(r)||0)>1.01,late:r=>r.verdict==="late"||r.verdict==="dropped"};
 let seenRace=new Set();
-function renderRaces(list){const tb=$("races");if(!list.length)return;
-  const rows=[...list].reverse().slice(0,120);
-  tb.innerHTML=rows.map(r=>{const key=r.tx+r.block,isNew=seenRace.size&&!seenRace.has(key);
-    return `<tr class="${isNew?"new":""}" title="${esc(r.tx)}"><td class="faint">${new Date(r.t).toLocaleTimeString("en-GB",{hour12:false})}</td><td>${esc(r.pair)}</td>
-    <td class="n">${r.gross_usd>=0?r.gross_usd.toFixed(r.gross_usd<10?2:0):"?"}</td><td class="mut">${esc(r.class)}</td>
-    <td><span style="color:${VCOL[r.verdict]||C.mut}">${esc(r.verdict)}</span></td><td class="n ${r.our_gwei?"blue":"faint"}">${r.our_gwei?r.our_gwei.toFixed(1):"—"}</td>
-    <td class="n">${r.win_gwei>=0?r.win_gwei.toFixed(r.win_gwei<100?1:0):"…"}</td><td class="n mut">${r.win_liqs||"—"}</td><td>${why(r)}</td></tr>`}).join("");
-  rows.forEach(r=>seenRace.add(r.tx+r.block));
-  // fee gap histogram
-  const both=list.filter(r=>r.win_gwei>=0&&r.our_gwei>0).map(r=>r.win_gwei/r.our_gwei);
-  const b=[["≤ 1× (enough)",both.filter(x=>x<=1).length,C.pos],["1–2×",both.filter(x=>x>1&&x<=2).length,C.warn],["2–5×",both.filter(x=>x>2&&x<=5).length,C.warn],
-    ["5–20×",both.filter(x=>x>5&&x<=20).length,C.neg],["> 20×",both.filter(x=>x>20).length,C.neg]];
-  svgHBars($("gap-chart"),both.length?b:[])}
+function raceRow(r,full){const k=r.tx+r.block,isNew=seenRace.size&&!seenRace.has(k);
+  const g=r.gross_usd>=0?"$"+r.gross_usd.toFixed(r.gross_usd<10?2:0):"?";
+  if(!full)return `<div class="kv"><span>${esc(r.pair)} <span class="faint">${g}</span></span><span>${why(r)}</span></div>`;
+  return `<tr class="${isNew?"new":""}" title="${esc(r.tx)}"><td class="faint num">${tm(r.t)}</td><td>${esc(r.pair)}</td><td class="n">${g}</td><td class="mut">${esc(r.class)}</td>
+    <td style="color:${VCOL[r.verdict]||C.mut}">${VTXT[r.verdict]||esc(r.verdict)}</td><td class="n ${r.our_gwei?"blue":"faint"}">${r.our_gwei?r.our_gwei.toFixed(1):"—"}</td>
+    <td class="n">${r.win_gwei>=0?r.win_gwei.toFixed(r.win_gwei<100?1:0):"…"}</td><td class="n mut">${r.win_liqs||"—"}</td><td>${why(r)}</td></tr>`}
 
-// ---- poll /state
-async function poll(){let s;try{s=await (await fetch("state")).json()}catch(e){$("dot").classList.remove("on");$("st").textContent="no connection";return}
-  const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races||{},L=s.decide_ms||[-1,-1,-1];
-  try{$("dot").classList.toggle("on",age>0&&age<30);
-  $("st").innerHTML=`${s.live?'<span class="pos">LIVE</span>':"dry-run"} · #${s.block?Math.round(s.block).toLocaleString():"—"} · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+"s":"—"}</span> · up ${dur(s.uptime_sec||0)}`;
-  $("t-all").innerHTML=`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd||0)}</span>`;
-  $("t-day").innerHTML=m.NetDayCents!==undefined?`<span class="${sgn(m.NetDayCents)}">${usd(m.NetDayCents||0)}</span>`:"—";
-  $("t-wrl").innerHTML=`<span class="pos">${M.all_won||0}</span> · <span class="${M.all_rev?"neg":""}">${M.all_rev||0}</span> · <span class="mut">${(M.all_tx||0)-(M.all_won||0)-(M.all_rev||0)}</span>`;
-  lanesNow=s.lanes||[];laneCount=s.lane_count||0;
-  $("t-lanes").innerHTML=`<span class="blue">${lanesNow.length}</span>/${laneCount} · ${s.queued||0}`;
-  const rTot=Object.values(rc).reduce((a,b)=>a+b,0);$("t-races").textContent=rTot.toLocaleString();
-  $("t-lat").innerHTML=L[0]<0?"—":`${L[0]} · <span class="${L[1]>2000?"warn":""}">${L[1]}</span><span class="faint" style="font-size:11px"> ms</span>`;
-  }catch(e){console.error(e)}try{
-  // money panel
-  $("m-all").innerHTML=`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd||0)}</span>`;$("m-src").textContent=M.ledger?"ledger · "+ago(M.ledger_at):"no ledger yet";
-  $("m-gas").textContent=money(M.all_gas_usd||0);$("m-cnt").innerHTML=`${M.all_tx||0} · <span class="pos">${M.all_won||0}</span> · <span class="${M.all_rev?"neg":""}">${M.all_rev||0}</span>`;
-  const lossToday=Math.max(0,-((m.NetDayCents||0)/100)),cap=M.loss_day_usd||10;$("m-lossb").style.width=Math.min(100,lossToday/cap*100)+"%";$("m-lossv").textContent=`${money(-lossToday)} of −$${cap}`;
-  const lossAll=Math.max(0,-(M.all_net_usd||0)),stop=Math.abs(M.stop_total_usd||25);$("m-stopb").style.width=Math.min(100,lossAll/stop*100)+"%";$("m-stopv").textContent=`${money(-lossAll)} of −$${stop}`;
-  svgBars($("m-chart"),M.days||[]);
-  $("wallets").innerHTML=(s.wallets||[]).map(w=>`<div class="kv"><span class="${w.label.startsWith("LANE")?"blue":"mut"}">${esc(w.label.toLowerCase())}</span><span>${w.eth>=0?w.eth.toFixed(5):'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</span></div>`).join("")||'<div class="faint">read once live</div>';
-  $("limits").innerHTML=[["bid floor · cap",`${(M.floor_gwei||0).toFixed(1)} · ${(M.cap_gwei||0).toFixed(1)} gwei`],["min NET / plan",money(M.min_net_usd||0)],["loss / day",money(-(M.loss_day_usd||0))],
-    ["gas / day",`${money((m.GasDayCents||0)/100)} of ${money(M.gas_day_usd||0)}`],["kill switch",m.Killed?`<span class="neg">KILLED: ${esc(m.KillReason||"")}</span>`:'<span class="pos">armed, off</span>'],["cooling positions",m.Cooling||0]]
-    .map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span>${v}</span></div>`).join("");
-  }catch(e){console.error(e)}try{
-  // lanes
-  $("l-sum").textContent=`${lanesNow.length} of ${laneCount} holding`;$("l-q").textContent=(s.queued||0).toLocaleString();
-  $("lanes").innerHTML=Array.from({length:Math.max(laneCount,lanesNow.length)},(_,i)=>{const p=lanesNow.find(l=>l.lane===i+1);
-    if(!p)return`<div class="lane"><div class="t"><span class="mut">lane ${i+1}</span><span class="faint">free</span></div></div>`;
-    const g=p.gap_pct||0,close=Math.max(0,Math.min(100,100-g*25));
-    return`<div class="lane on"><div class="t"><span class="blue">lane ${i+1} · ${esc(p.pair||p.coll||"?")}</span><span class="${sgn(p.net_cents)}">${usd(p.net_cents)}</span></div>
-      <div class="mut" style="font-size:11px">tip ${(p.tip_gwei||0).toFixed(2)} gwei · held ${dur(p.age_sec||0)} · reparks ${p.reparks}${p.p20>=0?` · P(20s) ${Math.round(p.p20*100)}%`:""}</div>
-      <div class="bar"><i style="width:${close}%;background:var(--blue)"></i></div>
-      <div class="faint" style="font-size:10.5px">price must ${p.below?"fall":"rise"} ${g.toFixed(2)}% · bound #${(p.max_block||0).toLocaleString()}</div></div>`}).join("")||'<div class="faint">no validity lanes (dry run)</div>';
-  }catch(e){console.error(e)}try{
-  // funnel
-  const f=[["detected",m.Detected],["simulated",m.Simulated],["sent / parked",m.Sent],["dropped",m.Dropped],["landed",m.Landed],["lost",m.Lost],["reverted",m.Reverted]];
-  const fm=Math.max(1,...f.map(x=>x[1]||0));
-  $("funnel").innerHTML=f.map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span style="display:flex;gap:8px;align-items:center"><span class="bar" style="width:90px;margin:0"><i style="width:${(v||0)/fm*100}%;background:${k==="landed"?C.pos:k==="reverted"?C.neg:"#3b4250"}"></i></span>${(v||0).toLocaleString()}</span></div>`).join("");
-  }catch(e){console.error(e)}try{
+// ---- render all pages from one /state
+function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races||{},L=s.decide_ms||[-1,-1,-1],lq=s.liqs||{};
+  const lanes=s.lanes||[],list=[...(s.race_list||[])].reverse(),rTot=Object.values(rc).reduce((a,b)=>a+b,0);
+  lanesNow=lanes;laneCount=s.lane_count||0;
+  const part=f=>{try{f()}catch(e){console.error(e)}};
+  part(()=>{$("dot").classList.toggle("on",age>0&&age<30);
+    set("st",`${s.live?'<span class="pos">Live</span>':"Dry run"} · <span class="num">#${s.block?Math.round(s.block).toLocaleString():"—"}</span> · <span class="${age<10?"":age<30?"warn":"neg"}">${age>0?age.toFixed(1)+"s":"—"}</span>`);
+    set("b-races",rTot.toLocaleString());set("b-lanes",`${lanes.length}/${laneCount}`)});
+  // overview
+  part(()=>{set("o-up","up "+dur(s.uptime_sec||0));
+    set("o-all",`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd)}</span>`);set("o-all-s",`${M.all_tx||0} txs since go-live`);
+    set("o-day",`<span class="${sgn(m.NetDayCents)}">${usd(m.NetDayCents||0)}</span>`);set("o-day-s",`gas today ${money((m.GasDayCents||0)/100)}`);
+    const lost=(M.all_tx||0)-(M.all_won||0)-(M.all_rev||0);set("o-wrl",`<span class="pos">${M.all_won||0}</span> · <span class="${M.all_rev?"neg":""}">${M.all_rev||0}</span> · <span class="mut">${lost}</span>`);
+    set("o-lanes",`<span class="blue">${lanes.length}</span>/${laneCount} · ${s.queued||0}`);
+    set("o-races",list.length?list.slice(0,7).map(r=>raceRow(r,false)).join(""):'<div class="empty">No races yet in this run</div>');
+    const ok=age>0&&age<30;
+    set("o-status",[["Chain feed",ok?'<span class="pill pos">receiving</span>':'<span class="pill neg">stalled</span>'],["Mode",s.live?'<span class="pill pos">live · validity</span>':'<span class="pill">dry run</span>'],
+      ["Kill switch",m.Killed?`<span class="pill neg">KILLED</span>`:'<span class="pill">armed, off</span>'],["Decide p50",L[0]<0?"—":L[0]+" ms"],["Races this run",rTot.toLocaleString()],["Uptime",dur(s.uptime_sec||0)]]
+      .map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span>${v}</span></div>`).join(""));
+    const lossToday=Math.max(0,-((m.NetDayCents||0)/100)),cap=M.loss_day_usd||10,lossAll=Math.max(0,-(M.all_net_usd||0)),stop=Math.abs(M.stop_total_usd||25);
+    $("o-lossb").style.width=Math.min(100,lossToday/cap*100)+"%";set("o-lossv",`${money(-lossToday)} of −$${cap}`);
+    $("o-stopb").style.width=Math.min(100,lossAll/stop*100)+"%";set("o-stopv",`${money(-lossAll)} of −$${stop}`);
+    set("o-kill",m.Killed?`<span class="neg">Stopped: ${esc(m.KillReason||"")}</span>`:'<span class="mut">Bot stops by itself at the daily cap or after 2 reverts.</span>')});
   // races
-  renderRaces(s.race_list||[]);
-  svgHBars($("v-chart"),Object.entries(rc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,VCOL[k]||C.mut]));
-  }catch(e){console.error(e)}try{
-  // rpc + system
-  $("rpc").innerHTML=(s.rpc||[]).map(r=>{const t=r.requests?r.throttled/r.requests*100:0;return`<tr><td>${esc(r.name)}</td><td class="n">${r.requests.toLocaleString()}</td>
-    <td class="n ${t>5?"warn":""}">${r.throttled.toLocaleString()}</td><td class="n">${r.retried.toLocaleString()}</td><td class="n">${r.fallbacks.toLocaleString()}</td>
-    <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool}${r.benched?' <span class="warn">bench '+r.benched+"</span>":""}`:"—"}</td></tr>`}).join("")||'<tr><td colspan="6" class="faint">—</td></tr>';
-  const lq=s.liqs||{};
-  $("sys").innerHTML=[["uptime",dur(s.uptime_sec||0)],["head age",age>0?`<span class="${age<10?"pos":age<30?"warn":"neg"}">${age.toFixed(1)} s</span>`:"—"],
-    ["decide p50 / p90 / max",L[0]<0?"—":`${L[0]} / ${L[1]} / ${L[2]} ms`],["liquidations seen",Object.values(lq).reduce((a,b)=>a+b,0)],
-    ...Object.entries(lq).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,v])=>["· "+k,v])]
-    .map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span>${v}</span></div>`).join("");
-}catch(e){console.error(e)}}
+  part(()=>{set("r-tot",rTot.toLocaleString());set("r-in",((rc["in-time"]||0)+(rc["in-time-waiting"]||0)).toLocaleString());
+    const xs=list.map(ratio).filter(x=>x!==null).sort((a,b)=>a-b);set("r-gap",xs.length?"×"+xs[Math.floor(xs.length/2)].toFixed(1):"—");
+    const rows=list.filter(keep[raceFilter]);
+    set("races",rows.length?rows.map(r=>raceRow(r,true)).join(""):'<tr><td colspan="9" class="empty">No races match</td></tr>');
+    list.forEach(r=>seenRace.add(r.tx+r.block));
+    if($("p-races").classList.contains("on")){
+      svgHBars($("v-chart"),Object.entries(rc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>[VTXT[k]||k,v,VCOL[k]||C.mut]));
+      svgHBars($("gap-chart"),xs.length?[["≤ 1× (enough)",xs.filter(x=>x<=1).length,C.pos],["1–2×",xs.filter(x=>x>1&&x<=2).length,C.warn],["2–5×",xs.filter(x=>x>2&&x<=5).length,C.warn],["5–20×",xs.filter(x=>x>5&&x<=20).length,C.neg],["> 20×",xs.filter(x=>x>20).length,C.neg]]:[])}});
+  // lanes
+  part(()=>{set("l-q",(s.queued||0).toLocaleString());
+    set("lanes",Array.from({length:Math.max(laneCount,lanes.length)},(_,i)=>{const p=lanes.find(l=>l.lane===i+1);
+      if(!p)return`<div class="lane"><div class="top"><span class="ttl mut">Lane ${i+1}</span><span class="pill">free</span></div><div class="mut">Waiting for the next plan.</div></div>`;
+      const g=p.gap_pct||0,close=Math.max(2,Math.min(100,100-g*25));
+      return`<div class="lane on"><div class="top"><span class="ttl">Lane ${i+1} · ${esc(p.pair||p.coll||"?")}</span><span class="pill ${p.net_cents>0?"pos":""}">NET ${usd(p.net_cents)}</span></div>
+        <div class="mut" style="font-size:13px">Price must ${p.below?"fall":"rise"} <b class="num" style="color:var(--fg)">${g.toFixed(2)}%</b> to trigger</div>
+        <div class="bar"><i style="width:${close}%;background:var(--blue)"></i></div>
+        <div class="stats"><div><span>Tip</span><b>${(p.tip_gwei||0).toFixed(2)}</b></div><div><span>Held</span><b>${dur(p.age_sec||0)}</b></div>
+        <div><span>Re-parks</span><b>${p.reparks||0}</b></div><div><span>P(20 s)</span><b>${p.p20>=0?Math.round(p.p20*100)+"%":"—"}</b></div></div></div>`}).join("")||'<div class="card empty">No validity lanes (dry run)</div>');
+    const f=[["Detected",m.Detected],["Simulated",m.Simulated],["Sent / parked",m.Sent],["Dropped",m.Dropped],["Landed",m.Landed],["Lost (not included)",m.Lost],["Reverted",m.Reverted]],fm=Math.max(1,...f.map(x=>x[1]||0));
+    set("funnel",f.map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:220px;margin:0"><i style="width:${(v||0)/fm*100}%;background:${k==="Landed"?C.pos:k==="Reverted"?C.neg:C.blue};opacity:${k==="Landed"||k==="Reverted"?1:.55}"></i></span>${(v||0).toLocaleString()}</span></div>`).join(""))});
+  // money
+  part(()=>{set("m-src",M.ledger?"ledger read "+ago(M.ledger_at):"no ledger file yet");
+    set("m-all",`<span class="${sgn(M.all_net_usd)}">${money(M.all_net_usd)}</span>`);set("m-gas",money(M.all_gas_usd));set("m-tx",(M.all_tx||0).toLocaleString());
+    set("m-wr",M.all_tx?((M.all_won||0)/M.all_tx*100).toFixed(1)+"%":"—");
+    if($("p-money").classList.contains("on"))svgBars($("m-chart"),M.days||[]);
+    set("m-days",(M.days||[]).slice().reverse().map(d=>`<tr><td class="num">${d.day}</td><td class="n">${d.tx}</td><td class="n pos">${d.won}</td><td class="n ${d.reverted?"neg":""}">${d.reverted}</td><td class="n mut">${d.lost}</td><td class="n">${money(d.gas_usd)}</td><td class="n ${sgn(d.net_usd)}">${money(d.net_usd)}</td></tr>`).join("")||'<tr><td colspan="7" class="empty">No ledger rows yet</td></tr>');
+    set("wallets",(s.wallets||[]).map(w=>`<div class="kv"><span class="${w.label.startsWith("LANE")?"blue":"mut"}">${esc(w.label.charAt(0)+w.label.slice(1).toLowerCase())}</span><span>${w.eth>=0?w.eth.toFixed(5)+" ETH":'<span class="warn">?</span>'}${w.usdc>0?` <span class="pos">+${w.usdc.toFixed(2)} USDC</span>`:""}</span></div>`).join("")||'<div class="empty">Read once live</div>');
+    set("limits",[["Bid floor · cap",`${(M.floor_gwei||0).toFixed(1)} · ${(M.cap_gwei||0).toFixed(1)} gwei`],["Min NET per plan",money(M.min_net_usd)],["Loss per day",money(-(M.loss_day_usd||0))],
+      ["Gas today",`${money((m.GasDayCents||0)/100)} of ${money(M.gas_day_usd)}`],["Stop line (total)",money(M.stop_total_usd||-25)],["Cooling positions",m.Cooling||0]]
+      .map(([k,v])=>`<div class="kv"><span class="mut">${k}</span><span>${v}</span></div>`).join(""))});
+  // health
+  part(()=>{set("h-up",dur(s.uptime_sec||0));set("h-age",age>0?`<span class="${age<10?"pos":age<30?"warn":"neg"}">${age.toFixed(1)}s</span>`:"—");
+    set("h-lat",L[0]<0?"—":`${L[0]} · <span class="${L[1]>2000?"warn":""}">${L[1]}</span>`);set("h-lat-s",L[2]<0?"ms":`ms · max ${L[2]} ms`);
+    set("h-liq",Object.values(lq).reduce((a,b)=>a+b,0).toLocaleString());
+    set("rpc",(s.rpc||[]).map(r=>{const t=r.requests?r.throttled/r.requests*100:0;return`<tr><td>${esc(r.name)}</td><td class="n">${r.requests.toLocaleString()}</td>
+      <td class="n ${t>5?"warn":""}">${r.throttled.toLocaleString()}</td><td class="n">${r.retried.toLocaleString()}</td><td class="n">${r.fallbacks.toLocaleString()}</td>
+      <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool} up${r.benched?' <span class="pill warn">'+r.benched+" benched</span>":""}`:"—"}</td></tr>`}).join("")||'<tr><td colspan="6" class="empty">—</td></tr>');
+    const e=Object.entries(lq).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...e.map(x=>x[1]));
+    set("h-cls",e.length?e.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:180px;margin:0"><i style="width:${v/mx*100}%;background:var(--warn);opacity:.7"></i></span>${v}</span></div>`).join(""):'<div class="empty">None yet</div>')});
+}
+async function poll(){try{ST=await (await fetch("state")).json()}catch(e){$("dot").classList.remove("on");set("st","no connection");return}render(ST)}
 let liveFeed=false;const es=new EventSource("events");es.onopen=()=>setTimeout(()=>liveFeed=true,1500);es.onmessage=m=>add(JSON.parse(m.data));es.onerror=()=>$("dot").classList.remove("on");
-poll();setInterval(poll,3000);window.addEventListener("resize",poll);
+route();poll();setInterval(poll,3000);window.addEventListener("resize",()=>ST&&render(ST));
 </script>
 </body>
 </html>
