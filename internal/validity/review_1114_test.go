@@ -3,27 +3,15 @@ package validity
 import (
 	"context"
 	"errors"
-	"math/big"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
-	"github.com/ethereum/go-ethereum/core/types"
 )
 
 // Adversarial review 2026-11-14 of the live-path commits (2 lanes, lane clamp, round roll, RPC pool).
 
-const a1 = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8" // Anvil test key #1
-
-func fromOf(t *testing.T, tx *types.Transaction) string {
-	t.Helper()
-	from, err := types.Sender(types.LatestSignerForChainID(big.NewInt(8453)), tx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.ToLower(from.Hex())
-}
+// a1 (wallet of Anvil test key #1) and fromOf are declared in preempt_test.go
 
 // R1 (2 lanes x lane clamp): Send took the FIRST free lane and clamped the bid to that wallet only. A first lane
 // that just paid a win's gas (or was funded less) made every plan fail ErrLanePoor, or bid less, while the second

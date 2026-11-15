@@ -10,6 +10,10 @@ package validity
 //	settle   every new block: a lane whose bound passed is free again; its nonce moved = INCLUDED
 //	         (promoted and landed), else it expired unused (cost: nothing) and the nonce is reused
 //
+//	preempt  (2026-11-14, TipCapWei > 0) every lane busy + a new plan clearly better than the weakest parked one:
+//	         replace that tx at once on the SAME lane and nonce, tip and max fee >= 1.1 x the old ones (the pool's
+//	         replacement rule), never above the bid cap or the lane's balance; the replaced plan goes to the queue
+//
 // A tx that never lands pays nothing, so the loop simply re-parks a still-near position after expiry
 // (and after every AnswerUpdated, once the expiry is short). Several lanes need the contract to allow
 // several bot addresses (Liquidator.sol has one BOT today -> 1 lane until that change).
@@ -146,6 +150,12 @@ type Parked struct {
 	Module   string
 	Tx       strategy.Tx // what was parked: Repark sends the same calldata again with a new block bound
 	Reparks  int
+	// what the signed tx carries (wei per gas): a replacement on the same nonce must beat both by 10 % (preemption)
+	TipWei    uint64
+	MaxFeeWei uint64
+	// Old: the tx this one replaced when the sequencer gave NO answer to the replacement (timeout): either of the
+	// two may be the one in the pool (same lane, same nonce), so both are journaled and looked up when the nonce moves.
+	Old *Parked
 }
 
 // Result of a parked tx after its bound passed.
@@ -161,6 +171,9 @@ type lane struct {
 	// seen (review 2026-11-14): the highest next-nonce any read gave for this wallet. A nonce never goes back, so
 	// a lower "latest" answer comes from an endpoint that lags (RPC pool / fallback): never sign with it.
 	seen uint64
+	// incoming: key of the plan whose replacement of parked is on its way to the sequencer ("" = none). Such a
+	// lane is not settled and not preempted again, and that key is not parked a second time.
+	incoming string
 }
 
 // queued is a plan refused for lack of a lane: a candidate for the next free one (Refill). It leaves when
@@ -233,12 +246,18 @@ type Sender struct {
 	// "" = go on, else the reason the plan may not go out now (module killed, day limits, cooldown).
 	// nil = no check (tests, the e2e tool). Set it before the first Refill.
 	Allow func(module string, p strategy.Plan) string
+	// TipCapWei (2026-11-14, preemption): the bid cap (priority fee per gas). > 0 switches preemption ON: when every
+	// lane is busy, a new plan with a clearly higher aged priority replaces the weakest parked tx at once (same lane,
+	// same nonce, tip >= 1.1 x the old tip). A bump above this cap = no preemption. 0 = off (the plan is queued).
+	TipCapWei uint64
+	Logf      func(format string, a ...any) // preemption notes (nil = silent)
 
 	mu        sync.Mutex
 	lanes     []lane
 	queue     map[string]queued
 	firstPark map[string]time.Time // key -> its first park: lane priority ages from here (2026-11-14), reset when it fires or dies
 	Sent      int
+	Preempted int // parked txs replaced by a better plan
 }
 
 // MaxFeeWei is the maxFeePerGas Send signs: mul x base fee + tip (mul 0 = 4). The sequencer only takes a tx
@@ -305,7 +324,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	s.mu.Lock()
 	li := -1
 	for i := range s.lanes {
-		if p := s.lanes[i].parked; p != nil && p.Key == c.Key {
+		if p := s.lanes[i].parked; (p != nil && (p.Key == c.Key || (p.Old != nil && p.Old.Key == c.Key))) || s.lanes[i].incoming == c.Key {
 			s.mu.Unlock()
 			return ErrParked
 		}
@@ -314,9 +333,24 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 		}
 	}
 	if li < 0 {
+		vi := s.victim(c)
+		if vi < 0 {
+			s.enqueue(module, tx, c)
+			s.mu.Unlock()
+			return ErrNoLane
+		}
+		old := *s.lanes[vi].parked
+		s.lanes[vi].incoming = c.Key
+		s.mu.Unlock()
+		why := s.replace(ctx, module, tx, c, vi, old, exp)
+		if why == "" {
+			return nil
+		}
+		s.mu.Lock()
+		s.lanes[vi].incoming = ""
 		s.enqueue(module, tx, c)
 		s.mu.Unlock()
-		return ErrNoLane
+		return fmt.Errorf("%w; %s not replaced: %s", ErrNoLane, old.Key, why)
 	}
 	s.lanes[li].parked = &Parked{Key: c.Key, Lane: li} // reserve the lane while we sign and send
 	s.mu.Unlock()
@@ -374,7 +408,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	}
 	s.mu.Lock()
 	ln.parked = &Parked{Key: c.Key, Lane: li, Nonce: nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: tx.Plan,
-		Module: module, Tx: tx, Reparks: c.reparks}
+		Module: module, Tx: tx, Reparks: c.reparks, TipWei: tipWei, MaxFeeWei: sat64(maxFee)}
 	s.Sent++
 	delete(s.queue, c.Key)
 	if s.firstPark == nil {
@@ -390,12 +424,25 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 // affordableTip (W6.7 step 3): the highest tip <= want with gas limit x (base fee x mul + tip) <= the lane's balance.
 // ErrLanePoor when even tip 0 does not fit; want unchanged when the balance cannot be read.
 func (s *Sender) affordableTip(ctx context.Context, addr string, gasLimit, baseFee, want uint64) (uint64, error) {
+	return s.tipFor(s.balance(ctx, addr), gasLimit, baseFee, want)
+}
+
+// balance: the lane's wei, nil when it cannot be read (a park is never blocked on a read).
+func (s *Sender) balance(ctx context.Context, addr string) *big.Int {
 	var h string
 	if err := s.Chain.Call(ctx, "eth_getBalance", []any{addr, "latest"}, &h); err != nil {
-		return want, nil
+		return nil
 	}
 	bal, ok := new(big.Int).SetString(strings.TrimPrefix(h, "0x"), 16)
-	if !ok || gasLimit == 0 {
+	if !ok {
+		return nil
+	}
+	return bal
+}
+
+// tipFor: affordableTip on a balance already read (nil = unknown: want unchanged). No RPC.
+func (s *Sender) tipFor(bal *big.Int, gasLimit, baseFee, want uint64) (uint64, error) {
+	if bal == nil || gasLimit == 0 {
 		return want, nil
 	}
 	perGas := new(big.Int).Div(bal, new(big.Int).SetUint64(gasLimit)) // the highest max fee the lane affords (floored)
@@ -408,6 +455,169 @@ func (s *Sender) affordableTip(ctx context.Context, addr string, gasLimit, baseF
 		return room.Uint64(), nil
 	}
 	return want, nil
+}
+
+// ---- preemption (2026-11-14) ----
+
+// preemptPct: "clearly better" = the new plan's aged priority is at least 1.5 x the weakest parked one's (ASSUMED
+// margin: every replacement raises the lane's tip by 10 %, so near-equal plans must not push each other out).
+const preemptPct = 150
+
+// bump: the lowest fee a replacement may carry: 1.1 x the old one, rounded up, + 1 wei (so "at least" and
+// "more than" 10 % both hold). Saturates.
+func bump(v uint64) uint64 {
+	b := v + v/10 + 1
+	if b < v {
+		return ^uint64(0)
+	}
+	return b
+}
+
+func sat64(v *big.Int) uint64 {
+	if !v.IsUint64() {
+		return ^uint64(0)
+	}
+	return v.Uint64()
+}
+
+func gweiStr(wei uint64) string { return strconv.FormatFloat(float64(wei)/1e9, 'f', 2, 64) }
+
+// victim: the lane whose parked tx the plan c may replace now, or -1 (call with s.mu held). Rules:
+//   - preemption is on (TipCapWei > 0) and c has a priority
+//   - no lane's block bound has passed already (Settle frees that lane at its next tick: the plan waits for it)
+//   - the weakest parked tx by AGED priority (lanes mid-send, mid-replacement or with an unknown tx are left alone)
+//   - c's aged priority >= 1.5 x that one's
+func (s *Sender) victim(c *Cond) int {
+	if s.TipCapWei == 0 || c.Priority <= 0 {
+		return -1
+	}
+	now := c.Head.Number + s.blocksSince(c.Head.Timestamp)
+	vi, weak := -1, int64(0)
+	for i := range s.lanes {
+		p := s.lanes[i].parked
+		if p == nil || p.MaxBlock == 0 || s.lanes[i].incoming != "" || p.Old != nil {
+			continue
+		}
+		if now > p.MaxBlock {
+			return -1
+		}
+		pc, ok := p.Tx.Cond.(*Cond)
+		if !ok || pc == nil {
+			continue
+		}
+		if a := agedPriority(pc.Priority, s.heldLocked(p.Key)); vi < 0 || a < weak {
+			vi, weak = i, a
+		}
+	}
+	if vi < 0 || agedPriority(c.Priority, s.heldLocked(c.Key))*100 < max(weak, 0)*preemptPct {
+		return -1
+	}
+	return vi
+}
+
+// heldLocked: how long a key has held lanes (call with s.mu held).
+func (s *Sender) heldLocked(key string) time.Duration {
+	if t, ok := s.firstPark[key]; ok {
+		return time.Since(t)
+	}
+	return 0
+}
+
+// replace sends tx as the replacement of old on lane li (same nonce). "" = the lane now holds the new tx (or,
+// without an answer, the new tx with Old set); else why nothing changed (the lane still holds old). The caller
+// set the lane's incoming key; replace clears it only when it changes the lane.
+//
+//	tip     = max(plan tip, old tip x 1.1 + 1)       > bid cap            -> no
+//	          clamped to what the lane affords        < old tip x 1.1 + 1  -> no
+//	max fee = max(mul x base fee + tip, old max fee x 1.1 + 1)   x gas limit > the lane's balance -> no
+//	the plan with the extra tip: NET <= 0, or the Runner's limits (Allow) refuse it -> no
+func (s *Sender) replace(ctx context.Context, module string, tx strategy.Tx, c *Cond, li int, old Parked, exp uint64) string {
+	ln := &s.lanes[li]
+	minTip := bump(old.TipWei)
+	tip := max(tx.MaxPriorityWei, minTip)
+	if tip > s.TipCapWei {
+		return fmt.Sprintf("the replacement needs a %s gwei tip (1.1 x %s) > the %s gwei bid cap", gweiStr(tip), gweiStr(old.TipWei), gweiStr(s.TipCapWei))
+	}
+	var bal *big.Int
+	if s.ClampToBalance {
+		bal = s.balance(ctx, ln.addr)
+		got, err := s.tipFor(bal, tx.GasLimit, c.Head.BaseFee, tip)
+		if err != nil {
+			return err.Error()
+		}
+		if got < minTip {
+			return fmt.Sprintf("the lane affords a %s gwei tip, the replacement needs %s", gweiStr(got), gweiStr(minTip))
+		}
+		tip = got
+	}
+	maxFee := MaxFeeWei(c.Head.BaseFee, s.FeeCapMul, tip)
+	if floor := new(big.Int).SetUint64(bump(old.MaxFeeWei)); maxFee.Cmp(floor) < 0 {
+		maxFee = floor
+	}
+	if bal != nil && new(big.Int).Mul(maxFee, new(big.Int).SetUint64(tx.GasLimit)).Cmp(bal) > 0 {
+		return "the lane cannot hold gas limit x the replacement's max fee"
+	}
+	plan := tx.Plan
+	if tip > tx.MaxPriorityWei && tx.MaxPriorityWei > 0 && plan.TipCents > 0 {
+		// the plan was priced at its own tip: add what the higher tip costs if it wins (rounded up)
+		num := new(big.Int).Mul(big.NewInt(plan.TipCents), new(big.Int).SetUint64(tip-tx.MaxPriorityWei))
+		den := new(big.Int).SetUint64(tx.MaxPriorityWei)
+		num.Add(num, new(big.Int).Sub(den, big.NewInt(1)))
+		extra := num.Div(num, den)
+		if !extra.IsInt64() || extra.Int64() >= plan.NetCents {
+			return "the higher tip would eat the plan's NET"
+		}
+		plan.TipCents += extra.Int64()
+		plan.GasCostCents += extra.Int64()
+		plan.NetCents -= extra.Int64()
+		if s.Allow != nil {
+			if why := s.Allow(module, plan); why != "" {
+				return why
+			}
+		}
+	}
+	raw, hash, err := ln.s.Sign(ctx, signer.TxParams{Nonce: old.Nonce, To: tx.To, Data: tx.Data, GasLimit: tx.GasLimit,
+		MaxFeePerGas: maxFee, MaxPriorityFee: new(big.Int).SetUint64(tip)})
+	if err != nil {
+		return err.Error()
+	}
+	maxBlock := c.Head.Number + s.blocksSince(c.Head.Timestamp) + exp
+	preds := append(append(make([]Predicate, 0, len(c.Preds)+1), c.Preds...), BlockNumber("<=", maxBlock))
+	if len(preds) > 64 {
+		return fmt.Sprintf("%d predicates > 64", len(preds))
+	}
+	var got string
+	err = s.Sequencer.Call(ctx, "base_sendRawTransactionValidity",
+		[]any{"0x" + hex.EncodeToString(raw), map[string]any{"validity": preds}}, &got)
+	var refused *eth.RPCError
+	if err != nil && errors.As(err, &refused) && !strings.Contains(strings.ToLower(err.Error()), "already known") {
+		return "sequencer: " + err.Error() // its own answer: the old tx is still the one in the pool
+	}
+	np := &Parked{Key: c.Key, Lane: li, Nonce: old.Nonce, MaxBlock: maxBlock, Hash: hash, SentAt: time.Now(), Plan: plan,
+		Module: module, Tx: tx, Reparks: c.reparks, TipWei: tip, MaxFeeWei: sat64(maxFee)}
+	if err != nil { // NO answer: the pool holds old or new. Keep both until the nonce and the receipt decide (A4-6)
+		np.Old = &old
+	}
+	s.mu.Lock()
+	ln.parked, ln.incoming = np, ""
+	s.Sent++
+	s.Preempted++
+	delete(s.queue, c.Key)
+	if s.firstPark == nil {
+		s.firstPark = map[string]time.Time{}
+	}
+	if _, ok := s.firstPark[c.Key]; !ok {
+		s.firstPark[c.Key] = time.Now()
+	}
+	if oc, ok := old.Tx.Cond.(*Cond); ok && oc != nil && np.Old == nil {
+		s.enqueue(old.Module, old.Tx, oc) // the replaced plan can come back on the next free lane
+	}
+	s.mu.Unlock()
+	if s.Logf != nil {
+		s.Logf("validity: %s replaced %s on lane %d (priority %d vs %d, tip %s -> %s gwei%s)", c.Key, old.Key, li+1, c.Priority,
+			old.Tx.Cond.(*Cond).Priority, gweiStr(old.TipWei), gweiStr(tip), map[bool]string{true: "; NO answer: both hashes kept", false: ""}[np.Old != nil])
+	}
+	return ""
 }
 
 // agedPriority (2026-11-14): a position's lane priority halves after staleAfter of holding lanes without firing
@@ -531,7 +741,7 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 	s.mu.Lock()
 	var due []Parked
 	for i := range s.lanes {
-		if p := s.lanes[i].parked; p != nil && p.MaxBlock > 0 && head > p.MaxBlock {
+		if p := s.lanes[i].parked; p != nil && p.MaxBlock > 0 && head > p.MaxBlock && s.lanes[i].incoming == "" {
 			due = append(due, *p)
 		}
 	}
@@ -545,18 +755,21 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 			errs = append(errs, err)
 			continue
 		}
-		out = append(out, Result{Parked: p, Included: n > p.Nonce})
 		s.mu.Lock()
-		if n > s.lanes[p.Lane].seen {
-			s.lanes[p.Lane].seen = n
+		ln := &s.lanes[p.Lane]
+		if n > ln.seen {
+			ln.seen = n
+		}
+		if ln.incoming != "" || ln.parked == nil || ln.parked.Hash != p.Hash {
+			s.mu.Unlock() // replaced meanwhile (preemption): the lane's new tx is settled at its own bound
+			continue
 		}
 		if n > p.Nonce {
 			delete(s.firstPark, p.Key) // it fired: a later plan of this position starts fresh
 		}
-		if cur := s.lanes[p.Lane].parked; cur != nil && cur.Hash == p.Hash {
-			s.lanes[p.Lane].parked = nil
-		}
+		ln.parked = nil
 		s.mu.Unlock()
+		out = append(out, Result{Parked: p, Included: n > p.Nonce})
 	}
 	return out, errors.Join(errs...)
 }
