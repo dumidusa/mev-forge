@@ -63,8 +63,11 @@ func IsNodeLag(err error) bool {
 	if re.Code == -32603 { // JSON-RPC internal error
 		return true
 	}
+	// 2026-11-16: keyless / pruned endpoints (publicnode: "keyless requests are served for the most recent 100
+	// blocks only ... use an API key for older blocks") cannot answer an older block: another endpoint can
 	for _, k := range []string{"header not found", "unknown block", "block not found", "missing trie node",
-		"not available", "unavailable", "timeout", "timed out", "syncing", "internal error"} {
+		"not available", "unavailable", "timeout", "timed out", "syncing", "internal error",
+		"most recent", "older blocks", "older than", "pruned", "archive"} {
 		if strings.Contains(m, k) {
 			return true
 		}

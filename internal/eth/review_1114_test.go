@@ -77,3 +77,22 @@ func TestDryPoolMemberDoesNotFailACallTheBusyMainCanStillServe(t *testing.T) {
 		t.Fatalf("always busy + dry: err %v after %d waits (want an error after 3)", err, cl3.Stats.Throttled.Load())
 	}
 }
+
+// 2026-11-16 live: publicnode in a round-robin pool refused an older block ("keyless requests are served for the most
+// recent 100 blocks only") and the start-up gate failed. Such an answer is the endpoint's limit: next endpoint.
+func TestKeylessHistoryLimitMovesToTheNextEndpoint(t *testing.T) {
+	keyless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"keyless requests are served for the most recent 100 blocks only; block 58296159 is older than that; use an API key for older blocks"}}`))
+	}))
+	defer keyless.Close()
+	full := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x1"}`))
+	}))
+	defer full.Close()
+	c := NewClient(keyless.URL)
+	c.Pool = []string{full.URL}
+	var out string
+	if err := c.Call(context.Background(), "eth_getBlockByNumber", []any{"0x377d75f", false}, &out); err != nil || out != "0x1" {
+		t.Fatalf("got %q, %v: want the other endpoint's answer", out, err)
+	}
+}
