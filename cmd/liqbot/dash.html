@@ -207,6 +207,9 @@ svg text{font-family:ui-monospace,Menlo,monospace}
     <div class="card"><h2>RPC clients</h2><table><thead><tr><th>Client</th><th class="n">Calls</th><th class="n">429</th><th class="n">Retries</th><th class="n">Moved</th><th class="n">Pool</th></tr></thead><tbody id="rpc"></tbody></table></div>
     <div class="card"><h2>Liquidations by class</h2><div id="h-cls"></div></div>
   </div>
+  <div class="card" style="margin-top:16px"><h2>RPC providers <small>requests this run · pace per day · names only, never URLs</small></h2>
+    <table><thead><tr><th>Provider</th><th class="n">Requests</th><th class="n">Share</th><th class="n"><span data-tip="This run's requests scaled to 24 h (ESTIMATED).">Per day</span> <span class="tag">EST</span></th><th>Budget</th></tr></thead><tbody id="prov"></tbody></table>
+    <div class="mut" style="font-size:12.5px;margin-top:10px">dRPC free after Dec 1 ≈ 25M CU ÷ 19 CU per request ≈ <b>44K requests/day</b> (ESTIMATED from your dRPC dashboard). Keep dRPC under it.</div></div>
   <div class="card" style="margin-top:16px"><h2>Activity log <small>live</small></h2><div id="log"></div></div>
 </section>
 </main>
@@ -512,6 +515,10 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
     syncRows($("rpc"),s.rpc||[],r=>r.name,r=>{const t=r.requests?r.throttled/r.requests*100:0;return`<td>${esc(r.name)}</td><td class="n">${r.requests.toLocaleString()}</td>
       <td class="n ${t>5?"warn":""}">${r.throttled.toLocaleString()}</td><td class="n">${r.retried.toLocaleString()}</td><td class="n">${r.fallbacks.toLocaleString()}</td>
       <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool} up${r.benched?' <span class="pill warn">'+r.benched+" benched</span>":""}`:"—"}</td>`},"No RPC data yet",6);
+    const pv=s.providers||[],tot=pv.reduce((a,b)=>a+b.requests,0),up=Math.max(60,s.uptime_sec||0);
+    syncRows($("prov"),pv,p=>p.name,p=>{const day=p.requests/up*86400,drpc=p.name==="dRPC",over=drpc&&day>44000;
+      return `<td>${esc(p.name)}</td><td class="n">${p.requests.toLocaleString()}</td><td class="n">${tot?(p.requests/tot*100).toFixed(0)+"%":"—"}</td>
+      <td class="n ${over?"neg":""}">${Math.round(day).toLocaleString()}</td><td>${drpc?(over?'<span class="pill neg">over the Dec 1 free tier</span>':'<span class="pill pos">fits after Dec 1</span>'):'<span class="faint">—</span>'}</td>`},"No requests yet",5);
     const e=Object.entries(lq).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...e.map(x=>x[1]));
     set("h-cls",e.length?e.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:180px;margin:0"><i style="width:${v/mx*100}%;background:var(--warn);opacity:.7"></i></span>${v}</span></div>`).join(""):'<div class="empty">None yet</div>')});
 }

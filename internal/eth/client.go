@@ -491,6 +491,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 		}
 		c.Stats.Requests.Add(1)
 		c.Stats.countMethod(method)
+		countProvider(urls[u])
 		req, _ := http.NewRequestWithContext(ctx, "POST", urls[u], bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.HTTP.Do(req)

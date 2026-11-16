@@ -34,14 +34,14 @@ start)
 		detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
 		-live -confirm-live base -bot-key /keys/bot \
 		-validity-live -lane-keys /keys/lane1,/keys/lane2 \
-		-gas-base 175000 -rpc-pool-overflow \
+		-gas-base 175000 -rpc-pool-overflow="${RPC_OVERFLOW:-false}" \
 		-metrics-addr 0.0.0.0:9108 \
 		-flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 10 -duration 168h \
 		-out-dir $OUT >/dev/null
 	unset BOT_KEY_PW
 	echo "starting... (60 s)"; sleep 60
 	echo "status: $(up)"
-	logs | grep -E '^live|^modules|refusing|  - |^error' | clean | cut -c1-220
+	logs | grep -E '^live|^modules|^ws first|^rps|refusing|  - |^error' | clean | cut -c1-220
 	[ -z "$(up)" ] && echo "❌ NOT running: read the lines above (wrong password? gate failed?)"
 	;;
 stop)
@@ -100,6 +100,8 @@ dash)
   lanes     what the 2 lanes did lately (park / replace / LOW_GAS)
   log       live log (Ctrl-C stops the VIEW only, not the bot)
   start     pull + build + start (asks the bot password)
+            RPC load is split evenly over BASE_RPC_URL + BASE_RPC_POOL (RPC_OVERFLOW=true: main first, pool only on refusal)
+            heads come by websocket when BASE_WS_URL is set in .env (free: wss://base-rpc.publicnode.com)
   stop      save the log, then stop
   restart   stop + start (after a code update)
   save      save the log to ~/w6-<date>.log

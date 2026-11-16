@@ -68,6 +68,7 @@ func cmdDetect(args []string) int {
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
 	// 2026-11-10: OUR contract, single liquidation, cold, 32 fork replays (ValidityReplay): p10 655k p50 734k p90 794k
 	// max 872k (OBSERVED). Was 600k ASSUMED -> our gas cost, tip and loss gates were ~20 % too low
+	wsFirst := fs.Bool("ws-first", true, "2026-11-16: with <CHAIN>_WS_URL set, heads come by websocket (paced to one per -poll) and the HTTP head poll only runs while the websocket is quiet (saves ~43K eth_getBlockByNumber calls/day on Base)")
 	poolOverflow := fs.Bool("rpc-pool-overflow", true, "<CHAIN>_RPC_POOL as overflow only: the main RPC takes every call it can, the pool what it refuses (false = round-robin over all)")
 	gasBase := fs.Uint64("gas-base", 0, "W6.7: our gas WITHOUT the swap (Morpho + oracle + transfers + checks); on = each plan priced at gas-base + the quoter's swap gas estimate, limit x1.5 (0 = off: flat -gas-used)")
 	gasUsed := fs.Uint64("gas-used", 750_000, "gas of OUR liquidate + swap (750k = fork-replay p50 734k OBSERVED, rounded up)")
@@ -789,7 +790,15 @@ func cmdDetect(args []string) int {
 	}
 	tracker.Add(ctx, snap)
 	headCh := make(chan chain.Header, 256)
-	ws := &chain.WSHeads{URL: wsURL, Out: headCh, Stale: 30 * time.Second, Logf: logf}
+	var wsSeen atomic.Int64
+	wsOut, wsQuiet := headCh, max(3*time.Second, 2**pollEvery)
+	if wsURL != "" && *wsFirst {
+		wsRaw := make(chan chain.Header, 256)
+		wsOut = wsRaw
+		go chain.Pace(ctx, wsRaw, headCh, *pollEvery, &wsSeen)
+		fmt.Printf("ws first  heads pushed by %s, paced to one per %s; the HTTP head poll only runs while it is quiet > %s\n", hostOf(wsURL), *pollEvery, wsQuiet)
+	}
+	ws := &chain.WSHeads{URL: wsURL, Out: wsOut, Stale: 30 * time.Second, Logf: logf}
 	go ws.Run(ctx)
 	// 2026-11-08: the head poll had the BULK client (DEX quotes, drift checks, W2.6): one 429 there pauses that
 	// client for up to 30 s, every 2 s head poll then times out -> no new head -> NO_BLOCK. Own client now: own
@@ -804,7 +813,7 @@ func cmdDetect(args []string) int {
 			pollC.Fallback = append(pollC.Fallback, u)
 		}
 	}
-	go chain.Poll(ctx, pollC, *pollEvery, headCh, logf)
+	go chain.PollUnless(ctx, pollC, *pollEvery, headCh, logf, func() bool { return wsURL != "" && *wsFirst && !chain.Quiet(&wsSeen, wsQuiet) })
 	var fbCh chan chain.PendingLog // nil = off: that select case never fires
 	var specCh chan chain.PendingLog
 	if *specDex && book != nil && *flashblocks && wsURL != "" {
