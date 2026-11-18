@@ -186,6 +186,7 @@ type dashState struct {
 	LaneNeed  float64             `json:"lane_need_eth"`
 	Providers []eth.ProviderUse   `json:"providers"`
 	Speeds    []eth.ProviderSpeed `json:"speeds"`
+	Budgets   map[string]float64  `json:"budgets"`
 	Wallets   []walletBal         `json:"-"`
 	WalletOut []map[string]any    `json:"wallets"`
 	M1        *strategy.Stats     `json:"m1,omitempty"`
@@ -265,6 +266,7 @@ func (d *dash) state(ctx context.Context) dashState {
 	s.LaneNeed = d.laneNeed
 	s.Providers = eth.ProviderCounts()
 	s.Speeds = eth.ProviderSpeeds()
+	s.Budgets = eth.Budgets()
 	if !d.started.IsZero() {
 		s.UptimeSec = time.Since(d.started).Seconds()
 	}

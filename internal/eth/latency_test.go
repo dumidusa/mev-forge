@@ -72,3 +72,31 @@ func TestARefusingEndpointNeverLooksFast(t *testing.T) {
 		t.Fatal("the endpoint that refuses was ranked first")
 	}
 }
+
+// Alchemy is the fastest but over its daily budget: it leaves the fast group (but is still listed, last tier);
+// Chainstack + Base public carry the urgent calls. Hand numbers: 1 day up, Alchemy 100,000 requests > 45,000.
+func TestOverBudgetProviderLeavesTheFastGroup(t *testing.T) {
+	oldStart, oldMin := startedAt, budgetMinUp
+	defer func() { startedAt, budgetMinUp = oldStart, oldMin }()
+	startedAt, budgetMinUp = time.Now().Add(-24*time.Hour), 0
+	alch, cs, base := "https://base-mainnet.g.alchemy.com/v2/T", "https://base-mainnet.core.chainstack.com/T", "https://mainnet.base.org"
+	recordLatency(alch, 10*time.Millisecond)
+	recordLatency(cs, 15*time.Millisecond)
+	recordLatency(base, 14*time.Millisecond)
+	v, _ := providerCalls.LoadOrStore("Alchemy", new(atomic.Int64))
+	v.(*atomic.Int64).Store(100_000)
+	defer v.(*atomic.Int64).Store(0)
+	if p := PacePerDay("Alchemy"); p < 99_000 || p > 101_000 {
+		t.Fatalf("pace %.0f, want ~100000", p)
+	}
+	for turn := uint64(0); turn < 6; turn++ {
+		got := fastestFirst([]string{alch, cs, base}, turn)
+		if got[0] == alch || got[len(got)-1] != alch {
+			t.Fatalf("turn %d: %v: the over-budget provider must be last, never first", turn, got)
+		}
+	}
+	v.(*atomic.Int64).Store(1_000) // back under budget: fastest again
+	if got := fastestFirst([]string{cs, base, alch}, 0); got[0] != alch {
+		t.Fatalf("under budget again, want Alchemy first: %v", got)
+	}
+}

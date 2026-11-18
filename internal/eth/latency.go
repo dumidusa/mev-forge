@@ -1,7 +1,10 @@
 package eth
 
 import (
+	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,7 +60,29 @@ func latencyOf(url string) time.Duration {
 // the fastest, at most 3 (so the urgent load is spread and no single free tier carries it), then the rest.
 func fastestFirst(urls []string, turn uint64) []string {
 	out := append([]string(nil), urls...)
-	sort.SliceStable(out, func(i, j int) bool { return latencyOf(out[i]) < latencyOf(out[j]) })
+	// over-budget providers rank after every provider that still has budget (then by speed)
+	sort.SliceStable(out, func(i, j int) bool {
+		if oi, oj := overBudget(out[i]), overBudget(out[j]); oi != oj {
+			return oj
+		}
+		return latencyOf(out[i]) < latencyOf(out[j])
+	})
+	if len(out) > 0 && !overBudget(out[0]) {
+		for k := range out { // the fast group never includes an over-budget provider
+			if overBudget(out[k]) {
+				rest := fastestFirst2(out[:k], turn)
+				return append(rest, out[k:]...)
+			}
+		}
+	}
+	return fastestFirst2(out, turn)
+}
+
+// fastestFirst2: rotate among the fast group of urls already sorted by speed.
+func fastestFirst2(out []string, turn uint64) []string {
+	if len(out) == 0 {
+		return out
+	}
 	k := 1
 	for k < len(out) && k < 3 && latencyOf(out[k]) <= 2*latencyOf(out[0]) {
 		k++
@@ -82,5 +107,58 @@ func ProviderSpeeds() []ProviderSpeed {
 		return true
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Ms < out[j].Ms })
+	return out
+}
+
+// ---- daily budgets (2026-11-18): the fast lane sent 45 % of all calls to Alchemy (pace ~148K/day vs ~50K free).
+// A provider whose request pace is over its free tier leaves the fast group (it keeps its plain round-robin share).
+// Requests per day, ASSUMED from each free tier (override: env RPC_DAILY_BUDGET="Alchemy=45000,dRPC=40000").
+var (
+	startedAt = time.Now()
+	budgets   = map[string]float64{
+		"dRPC":       40_000, // 25M CU/month after 2026-12-01 / ~19 CU per request (OBSERVED on its dashboard) / 30, -10 %
+		"Alchemy":    45_000, // 30M CU/month / ~20 CU per request / 30, -10 %
+		"Chainstack": 90_000, // ~3M requests/month, -10 %
+	}
+	budgetMinUp = 30 * time.Minute // the first minutes (catch-up after a restart) would look like a huge pace
+)
+
+func init() {
+	for _, kv := range strings.Split(os.Getenv("RPC_DAILY_BUDGET"), ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(kv), "=")
+		if n, err := strconv.ParseFloat(v, 64); ok && err == nil && n > 0 {
+			budgets[strings.TrimSpace(k)] = n
+		}
+	}
+}
+
+func providerRequests(label string) int64 {
+	if v, ok := providerCalls.Load(label); ok {
+		return v.(*atomic.Int64).Load()
+	}
+	return 0
+}
+
+// PacePerDay: this run's requests of a provider scaled to 24 h (0 before budgetMinUp).
+func PacePerDay(label string) float64 {
+	up := time.Since(startedAt)
+	if up < budgetMinUp {
+		return 0
+	}
+	return float64(providerRequests(label)) / up.Seconds() * 86400
+}
+
+func overBudget(url string) bool {
+	l := ProviderOf(url)
+	b, ok := budgets[l]
+	return ok && PacePerDay(l) > b
+}
+
+// Budgets returns the daily budget per provider label (for the dashboard).
+func Budgets() map[string]float64 {
+	out := make(map[string]float64, len(budgets))
+	for k, v := range budgets {
+		out[k] = v
+	}
 	return out
 }

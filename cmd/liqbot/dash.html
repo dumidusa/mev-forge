@@ -209,7 +209,7 @@ svg text{font-family:ui-monospace,Menlo,monospace}
   </div>
   <div class="card" style="margin-top:16px"><h2>RPC providers <small>requests this run · pace per day · names only, never URLs</small></h2>
     <table><thead><tr><th>Provider</th><th class="n">Requests</th><th class="n">Share</th><th class="n"><span data-tip="Mean answer time of real answers (OBSERVED, all clients). The bot's urgent calls (M1 quotes) go to the fastest few.">Speed</span></th><th class="n"><span data-tip="This run's requests scaled to 24 h (ESTIMATED).">Per day</span> <span class="tag">EST</span></th><th>Budget</th></tr></thead><tbody id="prov"></tbody></table>
-    <div class="mut" style="font-size:12.5px;margin-top:10px">dRPC free after Dec 1 ≈ 25M CU ÷ 19 CU per request ≈ <b>44K requests/day</b> (ESTIMATED from your dRPC dashboard). Keep dRPC under it.</div></div>
+    <div class="mut" style="font-size:12.5px;margin-top:10px">Budgets per day (ASSUMED from each free tier): dRPC 40K (after Dec 1) · Alchemy 45K · Chainstack 90K. A provider over its budget leaves the fast lane by itself (after 30 min of uptime); override with env RPC_DAILY_BUDGET.</div></div>
   <div class="card" style="margin-top:16px"><h2>Activity log <small>live</small></h2><div id="log"></div></div>
 </section>
 </main>
@@ -517,10 +517,10 @@ function render(s){const age=s.head_age_sec,M=s.money||{},m=s.m1||{},rc=s.races|
       <td class="n">${r.pool?`${r.pool-r.benched}/${r.pool} up${r.benched?' <span class="pill warn">'+r.benched+" benched</span>":""}`:"—"}</td>`},"No RPC data yet",6);
     const pv=s.providers||[],tot=pv.reduce((a,b)=>a+b.requests,0),up=Math.max(60,s.uptime_sec||0);
     const sp={};(s.speeds||[]).forEach(x=>sp[x.name]=x.ms);
-    syncRows($("prov"),pv,p=>p.name,p=>{const day=p.requests/up*86400,drpc=p.name==="dRPC",over=drpc&&day>44000,ms=sp[p.name];
+    syncRows($("prov"),pv,p=>p.name,p=>{const day=p.requests/up*86400,bud=(s.budgets||{})[p.name],over=bud&&day>bud,ms=sp[p.name];
       return `<td>${esc(p.name)}</td><td class="n">${p.requests.toLocaleString()}</td><td class="n">${tot?(p.requests/tot*100).toFixed(0)+"%":"—"}</td>
       <td class="n ${ms===undefined?"faint":ms<150?"pos":ms<500?"":"warn"}">${ms===undefined?"—":Math.round(ms)+" ms"}</td>
-      <td class="n ${over?"neg":""}">${Math.round(day).toLocaleString()}</td><td>${drpc?(over?'<span class="pill neg">over the Dec 1 free tier</span>':'<span class="pill pos">fits after Dec 1</span>'):'<span class="faint">—</span>'}</td>`},"No requests yet",6);
+      <td class="n ${over?"neg":""}">${Math.round(day).toLocaleString()}</td><td>${bud?(over?`<span class="pill neg">over ${Math.round(bud/1000)}K/day: out of the fast lane</span>`:`<span class="pill pos">fits ${Math.round(bud/1000)}K/day</span>`):'<span class="faint">no limit set</span>'}${p.name==="dRPC"?' <span class="faint">(after Dec 1)</span>':""}</td>`},"No requests yet",6);
     const e=Object.entries(lq).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...e.map(x=>x[1]));
     set("h-cls",e.length?e.map(([k,v])=>`<div class="kv"><span class="mut">${esc(k)}</span><span style="display:flex;gap:12px;align-items:center"><span class="bar" style="width:180px;margin:0"><i style="width:${v/mx*100}%;background:var(--warn);opacity:.7"></i></span>${v}</span></div>`).join(""):'<div class="empty">None yet</div>')});
 }
