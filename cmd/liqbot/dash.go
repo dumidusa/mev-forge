@@ -171,25 +171,26 @@ func lanesOf(ps []validity.Parked, sym func(morpho.Addr) string) []laneView {
 
 // dashState is what /state answers.
 type dashState struct {
-	Now       int64             `json:"now"`
-	Block     float64           `json:"block"`
-	HeadAge   float64           `json:"head_age_sec"`
-	Live      bool              `json:"live"`
-	Lanes     []laneView        `json:"lanes"`
-	LaneCount int               `json:"lane_count"`
-	Queued    int               `json:"queued"`
-	RaceList  []raceView        `json:"race_list"`
-	Money     moneyView         `json:"money"`
-	RPC       []rpcView         `json:"rpc"`
-	DecideMs  [3]int64          `json:"decide_ms"` // p50 / p90 / max of the last 200 DECIDE lines
-	UptimeSec float64           `json:"uptime_sec"`
-	LaneNeed  float64           `json:"lane_need_eth"`
-	Providers []eth.ProviderUse `json:"providers"`
-	Wallets   []walletBal       `json:"-"`
-	WalletOut []map[string]any  `json:"wallets"`
-	M1        *strategy.Stats   `json:"m1,omitempty"`
-	Liqs      map[string]int64  `json:"liqs"`
-	Races     map[string]int64  `json:"races"`
+	Now       int64               `json:"now"`
+	Block     float64             `json:"block"`
+	HeadAge   float64             `json:"head_age_sec"`
+	Live      bool                `json:"live"`
+	Lanes     []laneView          `json:"lanes"`
+	LaneCount int                 `json:"lane_count"`
+	Queued    int                 `json:"queued"`
+	RaceList  []raceView          `json:"race_list"`
+	Money     moneyView           `json:"money"`
+	RPC       []rpcView           `json:"rpc"`
+	DecideMs  [3]int64            `json:"decide_ms"` // p50 / p90 / max of the last 200 DECIDE lines
+	UptimeSec float64             `json:"uptime_sec"`
+	LaneNeed  float64             `json:"lane_need_eth"`
+	Providers []eth.ProviderUse   `json:"providers"`
+	Speeds    []eth.ProviderSpeed `json:"speeds"`
+	Wallets   []walletBal         `json:"-"`
+	WalletOut []map[string]any    `json:"wallets"`
+	M1        *strategy.Stats     `json:"m1,omitempty"`
+	Liqs      map[string]int64    `json:"liqs"`
+	Races     map[string]int64    `json:"races"`
 }
 
 // dash wires the page to the running bot (each part may be nil: the page shows what it has).
@@ -263,6 +264,7 @@ func (d *dash) state(ctx context.Context) dashState {
 	s.DecideMs = d.lat.pcts()
 	s.LaneNeed = d.laneNeed
 	s.Providers = eth.ProviderCounts()
+	s.Speeds = eth.ProviderSpeeds()
 	if !d.started.IsZero() {
 		s.UptimeSec = time.Since(d.started).Seconds()
 	}

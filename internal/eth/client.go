@@ -403,6 +403,9 @@ func (c *Client) rawOrder() []string {
 		return append(out, c.Fallback...)
 	}
 	base := append([]string{c.URL}, c.Pool...)
+	if c.Urgent { // 2026-11-18: urgent calls (M1 quotes) go to the fastest few endpoints, the bulk stays round-robin
+		return append(fastestFirst(base, c.rr.Add(1)-1), c.Fallback...)
+	}
 	k := int(c.rr.Add(1)-1) % len(base)
 	out := make([]string, 0, len(base)+len(c.Fallback))
 	out = append(append(out, base[k:]...), base[:k]...)
@@ -497,6 +500,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 		countProvider(urls[u])
 		req, _ := http.NewRequestWithContext(ctx, "POST", urls[u], bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		t0 := time.Now()
 		resp, err := c.HTTP.Do(req)
 		err = hideURL(err) // AUDIT A8-1: the URL holds the API key
 		var raw []byte
@@ -600,6 +604,7 @@ func (c *Client) callURLs(ctx context.Context, method string, body []byte, urls 
 			}
 			return r.Error
 		}
+		recordLatency(urls[u], time.Since(t0)) // a real answer: counts for this endpoint's speed
 		if string(r.Result) == "null" {
 			return fmt.Errorf("%s: null result", method)
 		}
