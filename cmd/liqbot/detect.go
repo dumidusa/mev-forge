@@ -291,7 +291,22 @@ func cmdDetect(args []string) int {
 		}
 	}
 	heights := func(c context.Context) (uint64, uint64, error) {
-		head, err := chain.HeaderBy(c, rpc, "eth_getBlockByNumber", "latest")
+		// 2026-11-18 HyperEVM public RPC: "latest" answered -32603 "invalid block height" once (a load-balanced
+		// node a moment behind) and the start failed (eth.IsNodeLag skips messages with "invalid", so no class
+		// check here: reading the head is safe to repeat). Retry a few times before giving up.
+		var head chain.Header
+		var err error
+		for try := 0; try < 6; try++ {
+			if head, err = chain.HeaderBy(c, rpc, "eth_getBlockByNumber", "latest"); err == nil { // a read: safe to repeat on any error
+				break
+			}
+			logf("rpc head: %v (node glitch, retry %d/5 in 3 s)", err, try+1)
+			select {
+			case <-c.Done():
+				return 0, 0, c.Err()
+			case <-time.After(3 * time.Second):
+			}
+		}
 		if err != nil {
 			return 0, 0, fmt.Errorf("rpc head: %w", err)
 		}
