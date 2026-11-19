@@ -151,6 +151,10 @@ type Config struct {
 	// WinP (W6.6 step 4, nil = off): P(win the fee race at tipWei) for a plan of this GROSS (USD), from the OBSERVED
 	// winners (bid.WinModel). A waiting plan's lane priority is multiplied by it; ok=false keeps the old priority.
 	WinP func(grossUSD float64, tipWei uint64) (p float64, ok bool)
+	// MarketWeight (2026-11-19, nil = off): the share of this market's recent races that were PUBLIC (not won by
+	// the Chainlink SVR auction via Atlas with a private price). Lane priority x weight: plans in markets the
+	// auction always wins stop holding the lanes that winnable races need (live: 4 x ~$68 lost to full lanes).
+	MarketWeight func(market morpho.ID) (w float64, ok bool)
 
 	// LoanOK (AUDIT A1-1): has the Liquidator's OWNER approved Morpho for this loan token (approveSpender)?
 	// Without the allowance Morpho's transferFrom reverts at the END of our tx (full gas paid, nothing won).
@@ -756,6 +760,11 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		if m.cfg.WinP != nil {
 			if pw, ok := m.cfg.WinP(float64(p.Opp.EstNetCents)/100, pl.tipWei); ok && pw >= 0 && pw <= 1 {
 				prio = int64(float64(prio) * pw)
+			}
+		}
+		if m.cfg.MarketWeight != nil {
+			if mw, ok := m.cfg.MarketWeight(pl.c.hits[0].Key.Market); ok && mw >= 0 && mw <= 1 {
+				prio = int64(float64(prio) * mw)
 			}
 		}
 		c := &validity.Cond{Key: p.Opp.Key, Head: pl.c.block, Preds: w.preds(&pl.c.hits[0]), Priority: prio}

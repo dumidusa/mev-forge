@@ -68,6 +68,7 @@ func cmdDetect(args []string) int {
 	netMin := fs.Float64("net-min-usd", 1, "quote the collateral sale (NET) for Morpho hits with GROSS >= this (USD; unknown USD is always quoted)")
 	// 2026-11-10: OUR contract, single liquidation, cold, 32 fork replays (ValidityReplay): p10 655k p50 734k p90 794k
 	// max 872k (OBSERVED). Was 600k ASSUMED -> our gas cost, tip and loss gates were ~20 % too low
+	aucWeight := fs.Bool("m1-auction-weight", true, "2026-11-19: lane priority x the market's PUBLIC race share (races won by the Chainlink SVR auction via Atlas count against it); no data = weight 1")
 	wsFirst := fs.Bool("ws-first", true, "2026-11-16: with <CHAIN>_WS_URL set, heads come by websocket (paced to one per -poll) and the HTTP head poll only runs while the websocket is quiet (saves ~43K eth_getBlockByNumber calls/day on Base)")
 	poolOverflow := fs.Bool("rpc-pool-overflow", true, "<CHAIN>_RPC_POOL as overflow only: the main RPC takes every call it can, the pool what it refuses (false = round-robin over all)")
 	gasBase := fs.Uint64("gas-base", 0, "W6.7: our gas WITHOUT the swap (Morpho + oracle + transfers + checks); on = each plan priced at gas-base + the quoter's swap gas estimate, limit x1.5 (0 = off: flat -gas-used)")
@@ -514,6 +515,8 @@ func cmdDetect(args []string) int {
 	}
 	mo.print = func(x string) { out.Printf("%s\n", redact(x)) } // alerts go to the run's log too
 	// dashboard (2026-11-13): /dash, /events, /state on the metrics server; read-only, fed by the printed lines
+	auc := newAuctionStats(filepath.Join("data", "auction_markets_"+cfg.Chain+".json")) // survives a restart
+	var mwFn func(morpho.ID) (float64, bool)
 	dsh := &dash{hub: newHub(2000), mon: mo, rpc: rpc, usdc: cfg.Contracts["usdc"].Address, started: time.Now(), ledger: pnlPath(cfg.Chain),
 		clients: []namedClient{{"main", rpc}, {"hot", hot}}}
 	out.Tap = func(s string) {
@@ -635,7 +638,10 @@ func cmdDetect(args []string) int {
 			return fail("-m1-winp", err)
 		}
 		fmt.Println("winp      " + winNote)
-		m1 := liquidation.New(liquidation.Config{Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP, LoanOK: loanOK,
+		if *aucWeight {
+			mwFn = auc.weight
+		}
+		m1 := liquidation.New(liquidation.Config{MarketWeight: mwFn, Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
 			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
@@ -698,7 +704,7 @@ func cmdDetect(args []string) int {
 		fmt.Println(m1ModulesLine(*liveFlag, mc1, normalBid.ShareBps, waitShare, src))
 	}
 
-	d := &detector{book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
+	d := &detector{auction: auc, book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
 		svrFeeds: svrFeeds, svrPath: svrPath,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
@@ -1392,6 +1398,7 @@ type aaveClass struct {
 }
 
 type detector struct {
+	auction            *auctionStats   // 2026-11-19: per-market SVR-auction share (M1 lane priority weight)
 	dsh                *dash           // dashboard v2: race rows + winners' fees (nil = no dashboard)
 	book               *clmm.Book      // X5: local pool book (nil = off)
 	spec               map[string]bool // X9: pending pool logs seen (tx:index); nil = -spec-dex off
@@ -2305,6 +2312,7 @@ func (d *detector) winnerGas(ctx context.Context, tx string) {
 		defer cancel()
 		var r struct {
 			GasUsed  string `json:"gasUsed"`
+			To       string `json:"to"`
 			GasPrice string `json:"effectiveGasPrice"`
 			Block    string `json:"blockNumber"`
 			Status   string `json:"status"`
@@ -2325,6 +2333,13 @@ func (d *detector) winnerGas(ctx context.Context, tx string) {
 			return
 		}
 		w := winnerInfo{tx: tx, gasUsed: g, perLiq: per, liqs: int(g / per)}
+		t0 := make([]string, 0, len(r.Logs))
+		for _, l := range r.Logs {
+			if len(l.Topics) > 0 {
+				t0 = append(t0, l.Topics[0])
+			}
+		}
+		w.auction = isAuctionTx(r.To, t0)
 		w.block, _ = strconv.ParseUint(strings.TrimPrefix(r.Block, "0x"), 16, 64)
 		// W6.1 bid audit: what the winner paid per gas above the base fee (one block read per winning tx)
 		var h struct {
@@ -2349,6 +2364,7 @@ type winnerInfo struct {
 	liqs    int
 	prioWei uint64 // effectiveGasPrice - base fee (wei per gas)
 	prioOK  bool
+	auction bool // won by the SVR auction (Atlas / SecondaryRoundIdUpdated in the tx): not a public race
 }
 
 // priorityPerGas: effectiveGasPrice - baseFee from hex strings (false when unknown). Pure: tested.
@@ -2370,8 +2386,9 @@ func (d *detector) recordWinner(w winnerInfo) {
 		d.winPrio[w.tx] = w.prioWei
 	}
 	if d.dsh != nil && w.prioOK {
-		d.dsh.races.winner(w.tx, float64(w.prioWei)/1e9, w.liqs)
+		d.dsh.races.winner(w.tx, float64(w.prioWei)/1e9, w.liqs, w.auction)
 	}
+	d.auction.onWinner(w.tx, w.auction)
 	prio := ""
 	if w.prioOK {
 		prio = fmt.Sprint(w.prioWei)
@@ -2681,6 +2698,7 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 		r = "late"
 	}
 	d.raceN[r]++
+	d.auction.note(tx, k.Market)
 	d.mon.raceVerdict(r)
 	if (r == "in-time" || r == "in-time-waiting") && len(d.raceBids) < 200_000 {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})

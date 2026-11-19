@@ -26,14 +26,21 @@ type raceView struct {
 	NetUSD   float64 `json:"net_usd"`   // our plan's NET (ESTIMATED)
 	WinGwei  float64 `json:"win_gwei"`  // winner's priority per gas (-1 = not read yet)
 	WinLiqs  int     `json:"win_liqs"`  // liquidations in the winner's tx (batch size)
+	Auction  bool    `json:"auction"`   // won by the SVR auction (Atlas): a private price, not a public race
 }
 
 const raceRing = 120
 
+type winnerSeen struct {
+	gwei    float64
+	liqs    int
+	auction bool
+}
+
 type raceFeed struct {
 	mu   sync.Mutex
 	rows []raceView
-	win  map[string][2]float64 // tx -> gwei, liqs (winner info may come before or after the race row)
+	win  map[string]winnerSeen // tx -> winner (winner info may come before or after the race row)
 }
 
 func (f *raceFeed) add(r raceView) {
@@ -41,7 +48,7 @@ func (f *raceFeed) add(r raceView) {
 	defer f.mu.Unlock()
 	r.WinGwei = -1
 	if w, ok := f.win[r.Tx]; ok {
-		r.WinGwei, r.WinLiqs = w[0], int(w[1])
+		r.WinGwei, r.WinLiqs, r.Auction = w.gwei, w.liqs, w.auction
 	}
 	f.rows = append(f.rows, r)
 	if len(f.rows) > raceRing {
@@ -49,19 +56,19 @@ func (f *raceFeed) add(r raceView) {
 	}
 }
 
-func (f *raceFeed) winner(tx string, gwei float64, liqs int) {
+func (f *raceFeed) winner(tx string, gwei float64, liqs int, auction bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.win == nil {
-		f.win = map[string][2]float64{}
+		f.win = map[string]winnerSeen{}
 	}
 	if len(f.win) > 5000 {
-		f.win = map[string][2]float64{}
+		f.win = map[string]winnerSeen{}
 	}
-	f.win[tx] = [2]float64{gwei, float64(liqs)}
+	f.win[tx] = winnerSeen{gwei, liqs, auction}
 	for i := range f.rows {
 		if f.rows[i].Tx == tx {
-			f.rows[i].WinGwei, f.rows[i].WinLiqs = gwei, liqs
+			f.rows[i].WinGwei, f.rows[i].WinLiqs, f.rows[i].Auction = gwei, liqs, auction
 		}
 	}
 }

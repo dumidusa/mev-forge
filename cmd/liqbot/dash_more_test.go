@@ -40,10 +40,10 @@ func TestDecideMs(t *testing.T) {
 
 func TestRaceFeedWinnerEitherOrder(t *testing.T) {
 	var f raceFeed
-	f.winner("0xa", 612.5, 27) // winner read before the race row
+	f.winner("0xa", 612.5, 27, false) // winner read before the race row
 	f.add(raceView{Tx: "0xa"})
 	f.add(raceView{Tx: "0xb"})
-	f.winner("0xb", 15, 1) // after
+	f.winner("0xb", 15, 1, true) // after
 	rs := f.snapshot()
 	if rs[0].WinGwei != 612.5 || rs[0].WinLiqs != 27 || rs[1].WinGwei != 15 {
 		t.Fatalf("%+v", rs)

@@ -431,7 +431,8 @@ function svgHBars(el,rows){const W=el.getBoundingClientRect().width||400,H=+el.g
 const VCOL={"in-time":C.blue,"in-time-waiting":C.blue,"late":C.warn,"dropped":C.mut,"no-plan":C.faint};
 const VTXT={"in-time":"sent in time","in-time-waiting":"parked in time","late":"too late","dropped":"filtered out","no-plan":"no plan"};
 const ratio=r=>r.win_gwei>=0&&r.our_gwei>0?r.win_gwei/r.our_gwei:null;
-function why(r){if(r.verdict==="no-plan")return'<span class="mut" data-tip="The position was not near its trigger when we last checked, or below our minimum profit.">we had no plan for it</span>';
+function why(r){if(r.auction)return'<span class="pill" data-tip="Chainlink SVR auction: the winner bought the new price privately and wrote it inside its own tx (via Atlas). Nobody could win this with a public price. Not a miss.">SVR auction won it (private price)</span>';
+  if(r.verdict==="no-plan")return'<span class="mut" data-tip="The position was not near its trigger when we last checked, or below our minimum profit.">we had no plan for it</span>';
   if(r.verdict==="dropped")return`<span class="mut" data-tip="${esc(r.last||"")}">filtered: ${esc((r.last||"").slice(0,34))}</span>`;
   if(r.verdict==="late")return'<span class="pill warn" data-tip="Our plan was made after the rival had already liquidated it.">we were too slow</span>';
   const x=ratio(r);if(x!==null)return x>1.01?`<span class="pill neg" data-tip="The winner paid ${r.win_gwei.toFixed(1)} gwei per gas; we bid ${r.our_gwei.toFixed(1)}.">out-bid ×${x<10?x.toFixed(1):Math.round(x)}</span>`:'<span class="pill" data-tip="We bid at least as much as the winner; it was ordered first (same fee, earlier, or batched).">bid was enough · lost on order</span>';

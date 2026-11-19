@@ -105,6 +105,10 @@ CLAUDE.md
 │        #2 0x0268… 13 % at 3.7–60 gwei, batch ~40 · gas/liq p50 165k p90 497k (batching) · our 15.5 gwei floor beats
 │        the winner's priority in 92 % · our in-time races NET p50 $49 · LESSON: winners batch → their tip per liq
 │        ≈ $4 vs ours single ≈ $22 at 600k ASSUMED gas → X6 -m1-wait-batch matters before small races pay
+│        ⚠️ CORRECTED 2026-11-19: 0x583dcf… = ATLAS (FastLane), the Chainlink SVR AUCTION contract, not a bot: its txs
+│        write the price themselves (SecondaryRoundIdUpdated first, OBSERVED tx 0xdce50c…) → those 48 % were auction
+│        wins, NOT fee races → "our 15.5 gwei beats the winner in 92 %" overstated our winnable share
+│        → fix: -m1-auction-weight (lane priority × the market's public-race share, data/auction_markets_base.json)
 │     H1b ✅ (results/57-svr-public, 2026-11-11, 30 d, 7,527 Base Morpho liqs $2.57M GROSS, public RPCs, OBSERVED):
 │        AUCTION 83 % · (a) SVR update by another tx, same block: 1,709 liqs $192k · (b) SVR fallback (no event): 311 liqs
 │        $92k · fallback = primary update + cutoffTime (10 s → 30 s on 2026-11-04), NOT 1.2 s (H1 corrected) → everybody
