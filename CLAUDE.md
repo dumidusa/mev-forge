@@ -131,6 +131,9 @@ CLAUDE.md
 │        no new no-capital strategy ≥ $2k. Base flash money = M1 liquidations (crash day) + DEX arb; steady part = arb via
 │        venues we do not decode ($52k/30d all bots, leader 13 %, median $0.01) → ~$2.6k for us INSIDE M3 (H8-C1) ·
 │        ETH NET not measurable from logs (native-ETH bribes) · full 7 d all chains: make research-flash on the Mac (HyperSync)
+│     Keeper bounties ❌ (2026-11-19, Base Beefy, 307 strategies, OBSERVED): callReward() overstates ~4,000× (whole harvest);
+│        harvest(addr) from anyone works but the caller gets ~0.000004–0.000011 WETH (≈ $0.01–0.02) for ~3.6–3.8M gas
+│        (≈ 0.0000185 ETH at 0.005 gwei base) → gas > reward → why harvests sit 13.5 h (p50) unclaimed → topic closed
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed

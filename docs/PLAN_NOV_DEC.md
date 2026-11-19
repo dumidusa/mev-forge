@@ -69,6 +69,7 @@ Target ~700 ms → ~50–150 ms with 1–3. Order: turn on 1 for M1 first (safe 
 | HyperEVM liquidations | $0.8–2.4K | normal txs (a loss costs gas), top bot 69 % · Nov 25 data decides · ~$15 HYPE |
 | W6.6 SVR leftovers | ~$1.4K | shadow-mode data decides; competes for M1's lanes |
 | Avalanche (Benqi / Aave) | ~$1K | new adapter + gas |
+| Keeper bounties (Beefy, Base) | ❌ $0 | checked 2026-11-19: caller fee ≈ $0.01–0.02 < gas per harvest |
 | Non-bot | — | the built system is a strong DevOps + Web3 portfolio (freelance infra / bot work) |
 
 ## 7. Money ladder (scale ONLY from profit)
