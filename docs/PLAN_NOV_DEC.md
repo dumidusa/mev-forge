@@ -12,6 +12,14 @@ liquidations (M1's Morpho + Aave adapters). Estimate for us $0–650/month (ESTI
 Order: Nov 21 listener (free, 24–48 h) → if >= $500/month est. → bundle sender + backrun contract + fork tests →
 ~$30–40 of mainnet ETH → live with small caps. M3 / HyperEVM: data only, no build effort unless their data changes.
 
+### M3 = LATER, after profit (Dumidu 2026-11-20)
+
+M3 (Base backrun arb) is real money but a pure speed race: m3-dry 43 h (OBSERVED) = 345 gaps, $976 GROSS all bots
+(~$545/day), only 2 gaps worth $0.33 stayed open >= 1 block → nothing catchable at our ~0.7 s on free RPCs.
+**Build M3 only AFTER the Ethereum bot makes money**, then: paid fast RPC near the Base sequencer (Alchemy PAYG
+~$31–72/month, ESTIMATED) + the free speed pass (local quotes, parallel calls, caches, Flashblocks preview) + re-run
+m3-dry to confirm the gaps we can now reach. Uniswap V4 (the GULD/GROW token family) needs its own pool math too.
+
 ## 1. Where we are (2026-11-18, OBSERVED)
 
 | Part | State |
