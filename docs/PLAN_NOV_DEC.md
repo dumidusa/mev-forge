@@ -2,6 +2,16 @@
 
 Short version: keep M1 running, prove M3 with data, get faster for free, decide on Dec 11.
 
+## 0. DECISION 2026-11-20 (Dumidu): new focus = ETHEREUM BUNDLE BOT
+
+Stop waiting for Base crash days. M1 keeps running untouched (free lottery ticket); ALL new work goes to one
+Ethereum bot that sends Flashbots-style bundles (a lost bundle = $0, flash loans = no trading capital, 12 s blocks
+so our ~0.7 s speed is enough), fed by 3 sources:
+1. MEV-Share backruns (hint stream) · 2. other orderflow auctions (MEV Blocker, bloXroute) · 3. Ethereum
+liquidations (M1's Morpho + Aave adapters). Estimate for us $0–650/month (ESTIMATED, most likely ~$100–250).
+Order: Nov 21 listener (free, 24–48 h) → if >= $500/month est. → bundle sender + backrun contract + fork tests →
+~$30–40 of mainnet ETH → live with small caps. M3 / HyperEVM: data only, no build effort unless their data changes.
+
 ## 1. Where we are (2026-11-18, OBSERVED)
 
 | Part | State |
