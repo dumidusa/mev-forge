@@ -19,7 +19,7 @@ Edge for a small, slow, low-capital player = time not speed · complexity · nic
 |---|---|---|
 | **#3 ETH bundle bot** | Nov 21 listener (MEV-Share SSE, read-only, 48 h) → Nov 23 read data → build if >= $500/month est. | lost bundle = $0, small caps |
 | **#1 Dutch-auction liquidations** (Sky/Maker clip, Euler v2, Ajna, ...) | Nov 22 data study: auctions/month, size, winners, price-decay timing, flash "take" (callee) possible? → adapter if worth it | data before code |
-| **#4 Bug bounties** (Immunefi etc.) | one in-scope program at a time: read contracts, prove findings ONLY on a local fork, report under Dumidu's name | in-scope only · fork PoC only · never touch real funds · follow each program's rules · responsible disclosure |
+| **#4 Bug bounties** (Immunefi etc.) · first target **Capyfi** (Compound v2 fork, live Nov 2025, max $1M; focus oracles, empty-market / exchange-rate math, liquidations — oracle manipulation = 14 of 33 lending hacks in 2026 per Immunefi) · then Twyne | one in-scope program at a time: read contracts, prove findings ONLY on a local fork, report under Dumidu's name | in-scope only · fork PoC only · never touch real funds · follow each program's rules · responsible disclosure |
 
 ### M3 = LATER, after profit (Dumidu 2026-11-20)
 
