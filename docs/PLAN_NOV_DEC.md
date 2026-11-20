@@ -103,3 +103,5 @@ Target ~700 ms → ~50–150 ms with 1–3. Order: turn on 1 for M1 first (safe 
 
 first win → refill that lane (`tools/owner_topup.sh`, Mac) · +$25 → cap 50 · +$15–20 → HyperEVM live (if data says so)
 · +$40 → M3 own lanes · +$75 → LANE3 · +$150 → paid RPC. Never raise a loss cap without profit first.
+Later (once there is profit AND a customer product, e.g. loan-health Telegram alerts for Base/Morpho borrowers):
+a small paid boost on LinkedIn / X / Telegram — test ~$20–50 first, keep only what brings real users.
