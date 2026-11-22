@@ -1,0 +1,7 @@
+COMET markets NOW · base · 2026-11-22 20:41 UTC · eth_call at latest (EXACT)
+  market  comet                                       base      n    reserves $      target $ open   for sale $  discount min-max
+  aero    0x784efeb622244d2348d4f2522f8860b96fbece89  AERO      4       229,947    21,099,952 True            0  12.00-15.00 %
+  usdbc   0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf  USDbC     2        29,615     4,996,757 True            0  9.00-12.00 %
+  usdc    0xb125e6687d4313864e53df431d5425969c15eb2f  USDC      5       723,781     4,999,419 True            0  3.00-6.00 %
+  usds    0x2c776041ccfe903071af44aa147368a9c8eea518  USDS      2        94,813    19,991,166 True            0  2.40-3.00 %
+  weth    0x46e6b214b524310239732d51387075e0e70970bf  WETH      8        28,206     8,562,864 True            0  1.75-3.50 %

@@ -1,0 +1,48 @@
+COMPOUND v3 (COMET) absorb + buyCollateral · ethereum · last 7.0 d (blocks 26,422,827-26,473,079) · 2026-11-22 · OBSERVED unless marked
+
+== 1. markets NOW (eth_call at latest, EXACT) · open = getReserves() < targetReserves() and buy not paused ==
+  market  base    ok  assets    reserves $      target $ open   for sale $  discount (sf x (1-LF)) min-max
+  usdc    USDC    yes     13     8,687,354    19,998,158 True            0  2.40-15.00 %
+  usds    USDS    yes     10       432,866    19,994,553 True            0  2.40-9.00 %
+  usdt    USDT    yes     16     1,417,760    19,970,200 True            0  0.00-15.00 %
+  wbtc    WBTC    yes      4       121,675    15,192,070 True            0  3.50-7.00 %
+  weth    WETH    yes     17     1,535,674     8,550,960 True            0  1.75-7.00 %
+  wsteth  wstETH  yes      7        47,776    10,687,267 True            0  2.80-7.00 %
+  collateral sitting in reserves now: $1 · in OPEN markets (buyable now): $1
+
+== 2. absorbs (AbsorbCollateral; $ = protocol usdValue x unit, ESTIMATED unit for non-USD markets) ==
+  45 collateral rows · 28 account absorbs · 28 AbsorbDebt · absorbed $1,075,655 (≈ $4,609,951/30 d) · per row p50 $1,249 p90 $30,291 max $333,632
+  absorbers (absorber arg, $-weighted): 16 distinct · leader 0x5ec72d014d76bed6da4900b0f5b94703c8952811 34 % · top 3 92 %
+  leader's liquidatorPoints now (first market): numAbsorbs 3 · numAbsorbed 3 · approxSpend 0.0035 native · = governance POINTS only
+  absorb() pays the absorber NOTHING (EXACT, source: only liquidatorPoints++; no transfer) -> money is only in buyCollateral
+  absorb rows whose tx ALSO buys that collateral: 38/45 (84 %)
+  absorb -> FIRST buy of that asset: p10 0 s p50 0 s p90 12 s · blocks p50 0 · never bought in the window: 0 rows $0
+
+== 3. buys (BuyCollateral; GROSS = collateral x DefiLlama 5-min - base paid, ESTIMATED) ==
+  60 buys (257.1/30 d) · lot $1,079,185 (≈ $4,625,078/30 d) · per buy p50 $443 p90 $24,016 max $333,622 · priced 60/60
+  GROSS all buyers: +sum $65,234 (≈ $279,576/30 d) · per buy p10 $0.09 p50 $31.53 p90 $1,427.88
+  NET (- gas OBSERVED/median, - builder bribe OBSERVED (ETH), - DEX exit 30 bps ASSUMED): +sum $35,293 (≈ $151,255/30 d) · per buy p10 $-1.63 p50 $0.53 p90 $365.49 · negative 25
+  discount vs market at the buy: p10 4.18 % p50 6.13 % p90 10.94 % · protocol discount today p50 6.00 %
+  time since the last absorb of that asset: p10 0 s p50 0 s p90 90 min · same tx as an absorb: 37/60 · no absorb before it in the window: 2
+  buyers (tx.from, GROSS-weighted, 60 looked-up): 30 distinct · leader 0x5d1c00b0c10d2a4cf4c0ecaf091ee6d4f4f70c4a 37 % · top 3 81 %
+  called contract (tx.to) top 3: 0x1f2f10d1c4… 11 · 0x5ec72d014d… 8 · 0x36d2572e32… 6
+  flash-style (DEX swap or flash loan in the SAME tx = no capital): 58/60 buys (99 % of their GROSS) · with a flash loan 22
+  gas per buy tx (OBSERVED, L2 = without L1 data fee): p50 $1.38 p90 $20.60 · priority p50 0.000 gwei p90 4.240
+  builder bribes (ETH + WETH to the block's fee recipient, OBSERVED on 60 buys): $25,901 = 40 % of their GROSS · per buy share p50 0 % p90 94 % · capped look-ups 20
+
+== 4. per market x month: absorbs · absorbed $ · buys · GROSS $ · NET $ (bought = window open) ==
+  usdc: 2026-11 33/$888,154/39/$54,184/$25,886
+  usds: 2026-11 1/$111,678/2/$6,929/$6,576
+  usdt: 2026-11 11/$75,823/19/$4,122/$2,831
+
+== 5. est. NET for us (ESTIMATED; CLAUDE.md §6: >= $2k focus · $500-2k cheap add-on · < $500 no work) ==
+  NET all buyers ≈ $151,255/30 d (window mean) · per month (per 30 d, months >= 7 d covered, $0 months included) median $151,255 p10 $151,255 p90 $151,255 (1 months)
+  per month NET/30 d: 2026-11 $151,255
+  us at  5 % share ≈ $7,563/month (mean) · $7,563 (median month)
+  us at 10 % share ≈ $15,126/month (mean) · $15,126 (median month)
+  us at 20 % share ≈ $30,251/month (mean) · $30,251 (median month)
+  concentration one market: usdc = 73 % of NET  ⚠ > 50 %
+  concentration one day: 2026-11-21 = 85 % of NET  ⚠ > 50 %
+  concentration one month: 2026-11 = 100 % of NET  ⚠ > 50 %
+  verdict (ethereum alone): ✅ >= $500/month at 20 %
+  lost try: ETH = private bundle (no fee if not included) · L2 = public mempool/sequencer: a reverted buy pays gas (cents)

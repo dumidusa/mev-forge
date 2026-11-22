@@ -1,0 +1,5 @@
+COMET markets NOW · optimism · 2026-11-22 20:42 UTC · eth_call at latest (EXACT)
+  market  comet                                       base      n    reserves $      target $ open   for sale $  discount min-max
+  usdc    0x2e44e174f7d53f0212823acc11c01a11d58c5bcb  USDC      5       131,347    19,998,158 True            0  0.00-12.00 %
+  usdt    0x995e394b8b2437ac8ce61ee0bc610d617962b214  USDT      5        94,886    19,974,996 True            0  0.00-12.00 %
+  weth    0xe36a30d249f7761327fd973001a32010b521b6fd  WETH      8        37,329     8,551,574 True            0  2.10-7.00 %

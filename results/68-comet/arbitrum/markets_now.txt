@@ -1,0 +1,6 @@
+COMET markets NOW · arbitrum · 2026-11-22 20:41 UTC · eth_call at latest (EXACT)
+  market  comet                                       base      n    reserves $      target $ open   for sale $  discount min-max
+  usdc.e  0xa5edbdd9646f8dff606d7448e414884c7d905dca  USDC      4        41,464     4,996,757 True            0  4.20-9.00 %
+  usdc    0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf  USDC      9     1,205,051     4,999,689 True            0  0.00-9.00 %
+  usdt    0xd98be00b5d27fc98112bde293e487f8d4ca57d07  USD₮0     7       339,445    19,969,064 True            0  4.20-12.00 %
+  weth    0x6f7d514bbd4aff3bcd1140b7344b32f063dee486  WETH      9        78,870     8,563,477 True            0  2.10-7.00 %

@@ -1,0 +1,5 @@
+COMET all chains (from <chain>/summary.json) · $ per 30 d · ESTIMATED unless marked
+  chain     days  mk   abs/30d $   buys     GROSS       NET     5 %    10 %    20 %  lead    for sale now (open)
+  ethereum     7   6   4,609,951     60   279,576   151,255   7,563  15,126  30,251   37%          1 (1)
+  TOTAL NET all buyers ≈ $151,255/30 d · us 5 % $7,563 · 10 % $15,126 · 20 % $30,251
+  rule: build only if est. NET for us >= $500/month -> ✅ at 20 %
