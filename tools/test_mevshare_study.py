@@ -96,6 +96,29 @@ def test_summarize_grid():
     assert abs(ov["top1_share"] - 3000 / 3300) < 1e-9
 
 
+def test_find_landed_by_content():
+    # hand numbers: ref block 1000 at t=12,000 s; hint received at 11,976 s -> block 1000 - 2 = 998
+    assert ms.block_at(11_976_000, 1000, 12_000) == 998
+    lg = {"address": "0xpool", "topics": [ms.TOPIC_V3 if hasattr(ms, "TOPIC_V3") else
+                                          "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67", "0xa"],
+          "data": "0x01"}
+
+    class R:
+        def call(self, m, p):
+            assert m == "eth_getLogs" and p[0]["fromBlock"] == hex(997) and p[0]["toBlock"] == hex(1004)
+            return [dict(lg, data="0x02", transactionHash="0xother"), dict(lg, transactionHash="0xuser")]
+    assert ms.find_landed(R(), 11_976_000, [lg], (1000, 12_000)) == "0xuser"
+    assert ms.find_landed(R(), None, [lg], (1000, 12_000)) is None
+
+
+def test_census_keeps_time_and_visible_logs():
+    v3 = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"
+    c, _ = ms.census([{"_t": 5, "hash": "0xH", "logs": [{"address": "0xp", "topics": [v3], "data": "0x"},
+                                                        {"address": "0xq", "topics": [v3], "data": "0x07"}]}])
+    t, logs = c["raw"]["0xh"]
+    assert t == 5 and [x["address"] for x in logs] == ["0xq"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
