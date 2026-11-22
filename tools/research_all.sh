@@ -33,6 +33,9 @@
 #   make research-flash    H8: flash-loan census, every tx that takes a flash loan -> clusters by kind x chain, NET /30 d,
 #                          leader share, median / p90. No keys (public RPCs + DefiLlama; ENVIO_API_TOKEN = topic-only logs)
 #                          FLASH_CHAINS=base,ethereum,arbitrum,optimism,hyperevm  FLASH_DAYS=7 (sample: FLASH_DAYS=1 FLASH_CHAINS=base)
+#   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
+#                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
+#                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
 #   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
@@ -91,6 +94,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "arbtokens" ] && KEYS=""
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
+[ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -274,6 +278,16 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "flash" ]; then
   done
   say ""
   say "Report:  results/58-flash-census/<chain>_<date>_<N>d/report.txt · clusters.csv · bots.csv · txs.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "dutch" ]; then
+  # 2026-11-22 track #1: Dutch-auction liquidations, one chain at a time (Base is skipped without ENVIO_API_TOKEN)
+  for c in $(echo "${DUTCH_CHAINS:-ethereum,base}" | tr ',' ' '); do
+    run "track #1 Dutch auctions: $c, ${DUTCH_DAYS:-365} days" "$PY" tools/dutch_auction_study.py --chains "$c" --days "${DUTCH_DAYS:-365}"
+  done
+  say ""
+  say "Report:  results/66-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
   ok=0
 fi
 
