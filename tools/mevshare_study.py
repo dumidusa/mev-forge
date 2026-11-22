@@ -230,7 +230,8 @@ def summarize(rows, swaps_per_day, covered_share, eth_usd, shares, keeps):
     pie30_cov = mean_cov * swaps_per_day * covered_share * 30
     grid = {(s, k): pie30_cov * s * (k / (1 - k)) for s in shares for k in keeps}
     ten = sum(sorted(pay_usd, reverse=True)[:10])
-    return dict(sampled=len(rows), landed=len(landed), failed=sum(r.get("failed", False) for r in landed),
+    return dict(sampled=len(rows), landed=len(landed), errors=sum(1 for r in rows if r.get("error")),
+                error_example=next((r["error"] for r in rows if r.get("error")), ""), failed=sum(r.get("failed", False) for r in landed),
                 backrun=len(br), refund_seen=sum(1 for r in landed if r.get("refund_wei", 0) > 0),
                 pay_src=Counter(r.get("pay_src") for r in paid), searchers=len(by_s),
                 top1_share=(top[0][1] / tot) if top and tot else 0.0,
@@ -266,6 +267,11 @@ def report(c, hours, ov, a, eth_usd, say):
     s = ov["sampled"] or 1
     say(f"  landed {ov['landed']} ({ov['landed'] / s:.0%}) · reverted {ov['failed']} · backrun right after "
         f"{ov['backrun']} ({ov['backrun'] / (ov['landed'] or 1):.0%} of landed) · refund tx seen {ov['refund_seen']}")
+    if ov.get("errors"):
+        say(f"  ⚠️ RPC lookups FAILED for {ov['errors']} of {ov['sampled']} hints (e.g. {ov['error_example']!r}) -> NOT 'not landed':"
+            " re-run with ETHEREUM_RPC_URL set to an RPC with history (the free keyless one keeps ~100 blocks)")
+        if ov["errors"] > ov["sampled"] / 2:
+            say("  ⚠️ more than half failed: sections B and C below are NOT valid")
     say(f"  payment to builder per paid hint (USD): p50 {fmt(ov['pay_p50'])} · p90 {fmt(ov['pay_p90'])} · "
         f"sum {fmt(ov['pay_total'])} · top 10 = {ov['top10_share']:.0%} of the $ · source {dict(ov['pay_src'])}")
     say(f"  searchers {ov['searchers']} · top 1 {ov['top1_share']:.0%} · top 3 {ov['top3_share']:.0%} of the $")
