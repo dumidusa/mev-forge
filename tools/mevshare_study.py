@@ -92,7 +92,7 @@ def classify(ev):
 def census(events):
     """events: iterable of parsed hints -> dict of counters + the swap hints (hash, swaps) for the sample"""
     c = dict(events=0, kinds=Counter(), swaps=Counter(), visible=Counter(), tx_fields=0, hints_visible=0,
-             hints_covered=0, pools=Counter())
+             hints_covered=0, pools=Counter(), raw={})
     swap_hints, seen = [], set()
     for ev in events:
         h = (ev.get("hash") or "").lower()
@@ -113,6 +113,8 @@ def census(events):
             c["hints_visible"] += any(v for _, _, v in sw)
             c["hints_covered"] += all(d in COVERED for d, _, _ in sw)
             swap_hints.append((h, sw))
+            c["raw"][h] = (ev.get("_t"), [lg for lg in ev.get("logs") or []
+                                          if (lg.get("topics") or [""])[0].lower() in SWAP_TOPICS and visible(lg.get("data"))])
     return c, swap_hints
 
 
@@ -172,9 +174,35 @@ def analyse_block(block, user_idx, user_from, user_pools, next_receipt, refund_p
     return out
 
 
-def sample_onchain(rpc, hints, say, refund_pct):
-    """hints: [(hash, swaps)] -> rows (one per hint)"""
+def block_at(ms, ref_bn, ref_ts):
+    """Ethereum block number around unix time ms (12 s slots; missed slots make it a little early: we scan ahead)"""
+    return ref_bn - int((ref_ts - ms / 1000) // 12)
+
+
+def find_landed(rpc, t_ms, logs, ref, ahead=6):
+    """the hint hash is NOT the landed tx hash (OBSERVED 2026-11-22: receipt null). Find the user's swap instead:
+    same pool + same topics + same (visible) data, in the blocks from the receive time on -> its tx hash or None"""
+    if not t_ms or not logs:
+        return None
+    bn = block_at(t_ms, *ref)
+    lg = logs[0]
+    got = rpc.call("eth_getLogs", [{"address": lg["address"], "topics": [lg["topics"][0]],
+                                     "fromBlock": hex(bn - 1), "toBlock": hex(bn + ahead)}]) or []
+    want = ([x.lower() for x in lg["topics"]], (lg.get("data") or "").lower())
+    for g in got:
+        if ([x.lower() for x in g.get("topics") or []], (g.get("data") or "").lower()) == want:
+            return g["transactionHash"]
+    return None
+
+
+def sample_onchain(rpc, hints, say, refund_pct, raw=None):
+    """hints: [(hash, swaps)] -> rows (one per hint); raw: hash -> (receive ms, visible swap logs) for content match"""
     blocks, rows = {}, []
+    raw = raw or {}
+    ref = None
+    if any(t for t, _ in raw.values()):
+        b = rpc.call("eth_getBlockByNumber", ["latest", False])
+        ref = (hx(b["number"]), hx(b["timestamp"]))
     for i, (h, sw) in enumerate(hints):
         row = dict(hash=h, dex=",".join(sorted({d for d, _, _ in sw})), covered=all(d in COVERED for d, _, _ in sw),
                    visible=any(v for _, _, v in sw), landed=False, failed=False)
@@ -184,6 +212,14 @@ def sample_onchain(rpc, hints, say, refund_pct):
             row["error"] = str(e)[:80]
             rows.append(row)
             continue
+        if not rc and ref and h in raw:
+            try:
+                th = find_landed(rpc, raw[h][0], raw[h][1], ref)
+                if th:
+                    row["landed_tx"] = th
+                    rc = rpc.call("eth_getTransactionReceipt", [th])
+            except Exception as e:  # noqa: BLE001
+                row["error"] = str(e)[:80]
         if not rc:
             rows.append(row)
             continue
@@ -333,9 +369,15 @@ def main():
             sys.exit("no ETH price (DefiLlama unreachable): pass --eth-usd")
         url = os.environ.get("ETHEREUM_RPC_URL") or m.PUBLIC_RPC["ethereum"]
         rpc = m.RPC(url, a.rps)
+        stamped = sum(1 for t, _ in c["raw"].values() if t)
+        if not stamped:
+            say("⚠️ no hint has a receive time (_t): this listener build is older than 2026-11-22 → landed will be 0."
+                " Restart mevshare-listen with the new build and let it collect a few hours.")
+        else:  # only stamped hints with a visible swap can be matched on-chain
+            hints = [x for x in hints if (c["raw"].get(x[0]) or (None, None))[0] and c["raw"][x[0]][1]]
         pick = random.Random(a.seed).sample(hints, min(a.sample, len(hints)))
         say(f"checking {len(pick)} of {len(hints):,} swap hints on-chain via {m.provider_of(url)} …")
-        rows = sample_onchain(rpc, pick, say, a.refund_pct)
+        rows = sample_onchain(rpc, pick, say, a.refund_pct, c["raw"])
         if not hours:  # no summary.json: the landed blocks' time span (rough)
             ts = [r["ts"] for r in rows if r.get("ts")]
             hours = (max(ts) - min(ts)) / 3600 if len(ts) > 1 else 0

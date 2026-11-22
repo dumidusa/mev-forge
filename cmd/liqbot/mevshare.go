@@ -195,6 +195,19 @@ func (r *rawLog) write(line []byte) error {
 	return err
 }
 
+// stampLine: the payload with our receive time first ({"_t":<unix ms>, …}): the study needs it to find which block
+// the hinted swap landed in (the hint hash is NOT the landed tx hash: checked 2026-11-22, receipt null). Pure: tested.
+func stampLine(p []byte, now time.Time) []byte {
+	if len(p) < 2 || p[0] != '{' {
+		return p
+	}
+	head := fmt.Sprintf(`{"_t":%d`, now.UnixMilli())
+	if strings.TrimSpace(string(p[1:])) == "}" {
+		return []byte(head + "}")
+	}
+	return append([]byte(head+","), p[1:]...)
+}
+
 func (r *rawLog) close() {
 	if r.gz != nil {
 		_ = r.gz.Close()
@@ -308,7 +321,7 @@ func cmdMevShareListen(args []string) int {
 					return
 				}
 				st.add(e)
-				_ = raw.write(p)
+				_ = raw.write(stampLine(p, time.Now()))
 			})
 			resp.Body.Close()
 		}

@@ -40,3 +40,16 @@ func TestReadSSESkipsPingsAndKeepsData(t *testing.T) {
 		t.Fatalf("got %v, err %v (want 2 payloads, then EOF)", got, err)
 	}
 }
+
+func TestStampLine(t *testing.T) {
+	now := time.UnixMilli(1700000000123)
+	if g := string(stampLine([]byte(`{"hash":"0x1"}`), now)); g != `{"_t":1700000000123,"hash":"0x1"}` {
+		t.Fatal(g)
+	}
+	if g := string(stampLine([]byte(`{}`), now)); g != `{"_t":1700000000123}` {
+		t.Fatal(g)
+	}
+	if g := string(stampLine([]byte(`[1]`), now)); g != `[1]` {
+		t.Fatal(g)
+	}
+}
