@@ -21,7 +21,7 @@ when ENVIO_API_TOKEN is set (env only): base.blockscout.com sits behind a Cloudf
 2026-11-22) and publicnode serves only ~1-2 days of logs ("Archive requests require a personal token", OBSERVED).
 Topics/selectors: keccak-verified in tools/test_dutch_auction_study.py.
 
-Output (--out-dir, default results/66-dutch-auctions/<chain>/): report.txt, maker_takes.csv, maker_kicks.csv,
+Output (--out-dir, default results/67-dutch-auctions/<chain>/): report.txt, maker_takes.csv, maker_kicks.csv,
 ajna_takes.csv, ajna_kicks.csv, euler_liqs.csv, monthly.csv, params.json.
 Run:  python3 tools/dutch_auction_study.py --chains ethereum --days 365
       ENVIO_API_TOKEN=... python3 tools/dutch_auction_study.py --chains base --days 365     (Mac)
@@ -743,7 +743,7 @@ def main():
     ap.add_argument("--rps", type=float, default=1.0, help="per host (Blockscout, publicnode); Blockscout /api bans ~16 min after bursts of ~4/s (OBSERVED)")
     ap.add_argument("--max-tx", type=int, default=400, help="tx look-ups (winner, swaps) per protocol, biggest first")
     ap.add_argument("--max-vaults", type=int, default=0, help="Euler: first N vaults only (0 = all; smoke tests)")
-    ap.add_argument("--out-dir", default="results/66-dutch-auctions")
+    ap.add_argument("--out-dir", default="results/67-dutch-auctions")
     a = ap.parse_args()
     for c in a.chains.split(","):
         if c.strip() not in CHAIN_CFG:

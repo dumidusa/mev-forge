@@ -36,6 +36,9 @@
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
+#   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
+#                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
+#                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
 #   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
@@ -93,6 +96,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
+[ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
@@ -262,6 +266,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
   ok=0
 fi
 
+if [ "$ok" -eq 1 ] && [ "$MODE" = "mevshare" ]; then
+  # 2026-11-22 track #3 step 2: is an Ethereum bundle bot (MEV-Share backruns) worth >= $500/month for us?
+  run "MEV-Share backrun study: census, on-chain sample, est. for us" "$PY" tools/mevshare_study.py --in-dir "${MS_DIR:-results/mevshare}" --sample "${MS_SAMPLE:-400}"
+  say ""
+  say "Report:  results/66-mevshare/report.txt · sample.jsonl"
+  ok=0
+fi
+
 if [ "$ok" -eq 1 ] && [ "$MODE" = "svrpublic" ]; then
   # 2026-11-11 H1b: liquidations after an SVR update by another tx (same block) and after the SVR fallback (no event)
   run "H1b SVR prices that turn public: groups, winners' priority, our share at 15.5-17 gwei" "$PY" tools/svr_public.py --days "${SVRPUB_DAYS:-30}"
@@ -287,7 +299,7 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "dutch" ]; then
     run "track #1 Dutch auctions: $c, ${DUTCH_DAYS:-365} days" "$PY" tools/dutch_auction_study.py --chains "$c" --days "${DUTCH_DAYS:-365}"
   done
   say ""
-  say "Report:  results/66-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
+  say "Report:  results/67-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
   ok=0
 fi
 
