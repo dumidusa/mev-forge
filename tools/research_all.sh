@@ -36,6 +36,11 @@
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
+#   make research-uniswapx  idea B: UniswapX filling, 90 d per chain x reactor x month: fills, $ volume, fillers, filler
+#                          GROSS/NET per fill (decoded orders, DefiLlama 5-min), auction phase at the fill, callback share,
+#                          addressable pie -> est. for us. Ethereum = Blockscout + publicnode (no key); base/arbitrum/unichain
+#                          need ENVIO_API_TOKEN (HyperSync). UNIX_CHAINS=ethereum,base,arbitrum,unichain UNIX_DAYS=90
+#                          UNIX_PROBE=30 -> also poll the public order API 30 min (lead time order seen -> fill)
 #   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
 #                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
 #                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
@@ -99,6 +104,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
+[ "$MODE" = "uniswapx" ] && KEYS=""     # Blockscout (ETH) + publicnode + DefiLlama; L2 chains are skipped without ENVIO_API_TOKEN
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -300,6 +306,20 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "dutch" ]; then
   done
   say ""
   say "Report:  results/67-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "uniswapx" ]; then
+  # 2026-11-22 idea B: UniswapX filling, one chain at a time (an L2 without ENVIO_API_TOKEN is skipped, not failed)
+  for c in $(echo "${UNIX_CHAINS:-ethereum,base,arbitrum,unichain}" | tr ',' ' '); do
+    if [ "$c" != "ethereum" ] && [ -z "${ENVIO_API_TOKEN:-}" ]; then skip "idea B UniswapX: $c" "needs ENVIO_API_TOKEN"; continue; fi
+    run "idea B UniswapX fills: $c, ${UNIX_DAYS:-90} days" "$PY" tools/uniswapx_study.py --chains "$c" --days "${UNIX_DAYS:-90}"
+  done
+  if [ -n "${UNIX_PROBE:-}" ]; then
+    run "idea B UniswapX order API probe: ${UNIX_PROBE} min" "$PY" tools/uniswapx_study.py --chains "${UNIX_CHAINS:-ethereum,base,arbitrum,unichain}" --probe-minutes "$UNIX_PROBE"
+  fi
+  say ""
+  say "Report:  results/69-uniswapx/<chain>/report.txt · fills.csv · monthly.csv · fillers.csv (probe: probe_report.txt · api_orders.csv)"
   ok=0
 fi
 
