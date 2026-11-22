@@ -33,6 +33,9 @@
 #   make research-flash    H8: flash-loan census, every tx that takes a flash loan -> clusters by kind x chain, NET /30 d,
 #                          leader share, median / p90. No keys (public RPCs + DefiLlama; ENVIO_API_TOKEN = topic-only logs)
 #                          FLASH_CHAINS=base,ethereum,arbitrum,optimism,hyperevm  FLASH_DAYS=7 (sample: FLASH_DAYS=1 FLASH_CHAINS=base)
+#   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
+#                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
+#                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
 #   make research-arbtokens  are the arb's long-tail profit tokens real? (study 06 + R9 files on disk, no keys, ~1 min)
 #   make research-longtail R15 long-tail forks + R12 scheduled cuts (Stage 1 files on disk) + idea A on HyperEVM
 #   PUBLIC=1 make research-longtail   same with public RPCs + HyperSync only (the live bot keeps the dRPC key)
@@ -90,6 +93,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
+[ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
@@ -255,6 +259,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "newmarkets" ]; then
     "$PY" tools/new_market_study.py --days "${NM_DAYS:-60}"
   say ""
   say "Report:  results/49-new-markets/report.txt · liqs.csv · markets.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "mevshare" ]; then
+  # 2026-11-22 track #3 step 2: is an Ethereum bundle bot (MEV-Share backruns) worth >= $500/month for us?
+  run "MEV-Share backrun study: census, on-chain sample, est. for us" "$PY" tools/mevshare_study.py --in-dir "${MS_DIR:-results/mevshare}" --sample "${MS_SAMPLE:-400}"
+  say ""
+  say "Report:  results/66-mevshare/report.txt · sample.jsonl"
   ok=0
 fi
 

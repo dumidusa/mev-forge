@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-flash backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash backtest
 
 test:
 	go test ./... -count=1
@@ -125,6 +125,10 @@ research-arbtokens:
 # H1b: SVR prices that turn public (same-block leftovers + fallback) over 30 days, no keys; SVRPUB_DAYS=1 = small sample
 research-svrpublic:
 	./tools/research_all.sh svrpublic
+
+# track #3: MEV-Share hints on disk -> census + on-chain sample + est. for us (no keys); MS_SAMPLE=50 = quick sample
+research-mevshare:
+	./tools/research_all.sh mevshare
 
 # H8 flash-loan census: every flash-loan tx -> clusters, NET /30 d, leader share (no keys). FLASH_DAYS=1 FLASH_CHAINS=base = sample
 research-flash:
