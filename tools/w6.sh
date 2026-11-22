@@ -71,8 +71,8 @@ money)
 	grep -q 'DAILY' <<<"$L" && grep -A8 'DAILY' <<<"$L" | tail -9 | clean || echo "(none yet in this run: it comes at 23:55 UTC)"
 	;;
 races)
-	R=$(find $OUT -name 'races*.csv' -newer .git/HEAD 2>/dev/null | head -1)
-	[ -z "$R" ] && R=$(ls -t $(find results/10-detect-live -name 'races*.csv' 2>/dev/null) 2>/dev/null | head -1)
+	# newest races*.csv FILE (an empty find must not fall back to "ls -t" of the current folder: printed "data")
+	R=$(find $OUT results/10-detect-live -type f -name 'races*.csv' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
 	[ -z "$R" ] && { echo "no races.csv yet"; exit 0; }
 	echo "file: $R ($(($(wc -l <"$R") - 1)) races)"
 	echo "--- class";   cut -d, -f4 "$R" | tail -n +2 | sort | uniq -c | sort -rn | head -6
