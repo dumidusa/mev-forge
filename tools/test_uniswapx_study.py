@@ -17,6 +17,8 @@ def k(sig, n=64):
 def test_topics_selectors():
     assert u.T_FILL == k("Fill(bytes32,address,address,uint256)")
     assert u.T_TRANSFER == k("Transfer(address,address,uint256)")
+    assert u.T_WETH_DEPOSIT == k("Deposit(address,uint256)")
+    assert u.T_WETH_WITHDRAW == k("Withdrawal(address,uint256)")
     sigs = {"execute": "execute((bytes,bytes))", "executeWithCallback": "executeWithCallback((bytes,bytes),bytes)",
             "executeBatch": "executeBatch((bytes,bytes)[])",
             "executeBatchWithCallback": "executeBatchWithCallback((bytes,bytes)[],bytes)",
@@ -209,6 +211,35 @@ def test_tx_flows():
     assert u.tx_flows(None, {FILLER}) is None
 
 
+def test_tx_flows_native_full_accounting():
+    # 1000 USDC -> pool -> 0.50 WETH to the filler -> filler unwraps (Withdrawal, WETH sends 0.50 ETH back, internal)
+    # -> pays 0.49 ETH to the reactor (internal) -> +0.01 ETH left. Without `native` this tx looks like +0.50 WETH;
+    # with it the native legs and the unwrap cancel and the leftover is exact. Nothing may be subtracted later.
+    POOL, REACTOR, EOA = "0x" + "77" * 20, "0x" + "88" * 20, "0x" + "e0" * 20
+
+    def tr(token, frm, to, amt):
+        return dict(address=token, topics=[u.T_TRANSFER, "0x" + "00" * 12 + frm[2:], "0x" + "00" * 12 + to[2:]],
+                    data="0x" + format(amt, "064x"))
+    wd = dict(address=WETH, topics=[u.T_WETH_WITHDRAW, "0x" + "00" * 12 + FILLER[2:]], data="0x" + format(E18 // 2, "064x"))
+    logs = [tr(USDC, SW, FILLER, 1000 * 10 ** 6), tr(USDC, FILLER, POOL, 1000 * 10 ** 6), tr(WETH, POOL, FILLER, E18 // 2), wd]
+    native = [(WETH, FILLER, str(E18 // 2)), (FILLER, REACTOR, str(49 * E18 // 100)), (EOA, FILLER, "0")]
+    f = u.tx_flows(logs, {FILLER, EOA}, native=native, weth=WETH)
+    assert f == {WETH: str(E18 // 100)}, f
+    # router pays native ETH straight to the filler (no WETH log at all) -> still +0.01 ETH, now visible
+    logs2 = [tr(USDC, SW, FILLER, 1000 * 10 ** 6), tr(USDC, FILLER, POOL, 1000 * 10 ** 6)]
+    native2 = [(POOL, FILLER, str(E18 // 2)), (FILLER, REACTOR, str(49 * E18 // 100))]
+    assert u.tx_flows(logs2, {FILLER, EOA}, native=native2, weth=WETH) == {WETH: str(E18 // 100)}
+    # Deposit by the filler: -0.2 ETH to WETH (native) + Deposit 0.2 -> cancels
+    dp = dict(address=WETH, topics=[u.T_WETH_DEPOSIT, "0x" + "00" * 12 + FILLER[2:]], data="0x" + format(E18 // 5, "064x"))
+    assert u.tx_flows([dp], {FILLER}, native=[(FILLER, WETH, str(E18 // 5))], weth=WETH) == {}
+    # realize: native_seen -> the native output is NOT subtracted again ($30 at $3,000, flat)
+    c = {(0, WETH): (3000.0, 18, "WETH")}
+    r = dict(tx="n", ts=0, decoded=True, flows=f, native_seen=True, outputs=[[u.NATIVE, str(49 * E18 // 100), SW]],
+             in_usd=1500.0)
+    u.realize([r], c, 300, WETH)
+    assert abs(r["realized"] - 30.0) < 1e-9 and r["flat"] is True
+
+
 def test_realize_native_and_flat():
     c = {(0, WETH): (3000.0, 18, "WETH")}
     # native-out callback: +0.50 WETH from the pool, 0.49 ETH paid to the swapper -> +0.01 ETH = $30, flat
@@ -246,6 +277,9 @@ def test_sample_per_reactor_and_tail():
 
         def bs_get(self, url):
             return {"items": []}
+
+        def bs_pages(self, url):
+            return []
 
     recs = []
     for i in range(1000):

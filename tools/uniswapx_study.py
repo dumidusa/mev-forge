@@ -56,6 +56,8 @@ import liq_survey_multi as m  # noqa: E402  (RPC, rpc_url, PUBLIC_RPC, block_at,
 # ------------------------------------------------------------------ topics / selectors (keccak-verified in the test)
 T_FILL = "0x78ad7ec0e9f89e74012afa58738b6b661c024cb0fd185ee2f616c0a28924bd66"      # Fill(bytes32,address,address,uint256)
 T_TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"  # Transfer(address,address,uint256)
+T_WETH_DEPOSIT = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c"  # Deposit(address,uint256)
+T_WETH_WITHDRAW = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65"  # Withdrawal(address,uint256)
 SEL = {"execute": "0x3f62192e", "executeWithCallback": "0x0d335884", "executeBatch": "0x0d7a16c3",
        "executeBatchWithCallback": "0x13fb72c7", "feeController": "0x6999b377", "permit2": "0x12261ee7"}
 PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3"
@@ -402,6 +404,20 @@ class Src:
                 time.sleep(600)
         raise RuntimeError("Blockscout: rate limited for ~1 h, stopping (re-run resumes from the cache)")
 
+    def bs_pages(self, url, max_pages=20):
+        """all items of a Blockscout v2 list endpoint (50 per page). next_page_params booleans must be lowercase
+        (Python's True -> HTTP 422, OBSERVED). More than max_pages -> RuntimeError (never a silently cut list)"""
+        items, q = [], ""
+        for _ in range(max_pages):
+            d = self.bs_get(url + q)
+            items += d.get("items") or []
+            nxt = d.get("next_page_params")
+            if not nxt:
+                return items
+            q = ("&" if "?" in url else "?") + "&".join(
+                f"{k}={str(v).lower() if isinstance(v, bool) else v}" for k, v in nxt.items())
+        raise RuntimeError(f"more than {max_pages} pages: {url[:80]}")
+
     def bs_logs(self, address, start, end):
         """adaptive span: aim at ~600 logs per call (the cap is 1,000) -> no wasted oversize calls"""
         out, a_ = [], start
@@ -634,13 +650,33 @@ def dex_counts(logs):
     return sum(1 for t in t0s if t in sw), sum(1 for t in t0s if t in fl)
 
 
-def tx_flows(logs, addrs):
+def tx_flows(logs, addrs, native=None, weth=None):
     """net ERC-20 flow (token -> int, + = received) of the filler side (Fill.filler + tx.from) in one tx.
-    WETH Deposit/Withdrawal and native ETH are not Transfer logs: WETH and ETH are treated as one coin, and the
-    order's native outputs are subtracted at valuation. Profit swept to a third address = outflow (LOWER bound)."""
+    native=None (logs only): WETH and ETH are treated as one coin and the order's native outputs are subtracted at
+    valuation; a DEX/router paying native ETH to the filler is then invisible.
+    native=[(from, to, wei), ...] (internal txs + the top-level value): FULL accounting, ETH booked under `weth`,
+    WETH Deposit/Withdrawal of the filler side booked too (wrap/unwrap is not a Transfer) -> nothing is subtracted
+    later (the ETH paid to the reactor is in `native`). Profit swept to a third address = outflow (LOWER bound)."""
     if logs is None:
         return None
     net = Counter()
+    if native is not None and weth:
+        for frm, to, wei in native:
+            v = int(wei)
+            if to in addrs and frm not in addrs:
+                net[weth] += v
+            elif frm in addrs and to not in addrs:
+                net[weth] -= v
+        for lg in logs:
+            tp = [(x or "").lower() for x in (lg.get("topics") or [])]
+            adr = lg.get("address") if isinstance(lg.get("address"), str) else (lg.get("address") or {}).get("hash")
+            if (adr or "").lower() == weth and len(tp) >= 2 and tp[0] in (T_WETH_DEPOSIT, T_WETH_WITHDRAW) \
+                    and topic_addr(tp[1]) in addrs:
+                try:
+                    wad = int((lg.get("data") or "0x")[:66], 16)
+                except ValueError:
+                    continue
+                net[weth] += wad if tp[0] == T_WETH_DEPOSIT else -wad
     for lg in logs:
         tp = [(x or "").lower() for x in (lg.get("topics") or [])]
         if len(tp) >= 3 and tp[0] == T_TRANSFER and (lg.get("data") or "0x") != "0x":
@@ -800,17 +836,20 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
         pick += top + rng.sample(body, min(len(body), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
     pick = list({r["tx"]: r for r in pick}.values())
     for i, r in enumerate(pick):
-        if r["tx"] not in cache:
+        c0 = cache.get(r["tx"])
+        if not (isinstance(c0, dict) and c0.get("v") == 2):       # v2 cache = all log pages + native ETH moves
             try:
-                d = src.bs_get(f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}/logs")
+                base = f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}"
                 logs = [dict(address=(x.get("address") or {}).get("hash", "").lower(),
                              topics=[(t or "").lower() for t in (x.get("topics") or []) if t],
-                             data=x.get("data") or "0x") for x in d.get("items") or []]
-                gu = None
-                if src.v2:
-                    t = src.bs_get(f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}")
-                    gu = int(t.get("gas_used") or 0) or None
-                cache[r["tx"]] = dict(logs=logs, gas_used=gu)
+                             data=x.get("data") or "0x") for x in src.bs_pages(base + "/logs")]
+                t = src.bs_get(base)
+                native = [((x.get("from") or {}).get("hash", "").lower(), (x.get("to") or {}).get("hash", "").lower(),
+                           str(x.get("value") or "0")) for x in src.bs_pages(base + "/internal-transactions")
+                          if int(x.get("value") or 0) and x.get("success", True) is not False]
+                native.append(((t.get("from") or {}).get("hash", "").lower(), ((t.get("to") or {}) or {}).get("hash", "").lower(),
+                               str(t.get("value") or "0")))       # the top-level call's own value
+                cache[r["tx"]] = dict(v=2, logs=logs, native=native, gas_used=int(t.get("gas_used") or 0) or None)
             except Exception as e:
                 cache[r["tx"]] = None
                 say(f"    tx logs {r['tx'][:12]} failed ({str(e)[:40]})")
@@ -834,7 +873,9 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
             r["swaps"], r["flash"] = dex_counts(lg)
             r["n_logs"] = len(lg) if lg is not None else None
             r["check"] = transfer_check(r, lg)
-            r["flows"] = tx_flows(lg, {r["filler"], r["tx_from"]})
+            nat = c.get("native") if c else None
+            r["flows"] = tx_flows(lg, {r["filler"], r["tx_from"]}, native=nat, weth=WETH["ethereum"])
+            r["native_seen"] = nat is not None
     return len(pick)
 
 
@@ -917,6 +958,8 @@ def realize(recs, cache, bucket, weth):
         b = rs[0]["ts"] // bucket
         net = Counter({t: int(v) for t, v in rs[0]["flows"].items()})
         for r in rs:
+            if r.get("native_seen"):                  # full accounting: the ETH paid out is already in the flows
+                continue
             for o in r["outputs"]:
                 if o[0] == NATIVE:
                     net[weth] -= int(o[1])
