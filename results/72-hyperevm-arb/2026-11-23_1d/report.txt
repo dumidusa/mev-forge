@@ -1,0 +1,108 @@
+====================================================================================================
+IDEA F  HyperEVM DEX arbitrage   blocks 51,912,380..52,000,220  (1.00 days)   read-only, public RPC
+====================================================================================================
+
+BLOCKS (OBSERVED, 3 runs of consecutive headers; official docs not reachable from here -> measured, not read)
+  small blocks: gas limit 3,000,000 · timestamp step p50 1.0 s · 1.02 blocks/s · txs p50 3.0
+  big blocks:   gas limit 30,000,000 · 1.8 % of blocks · every 61.0 blocks (~60.0 s) · txs p50 2.0
+  base fee p50 0.100 gwei · HYPE $62.36 (DefiLlama, period median)
+
+VENUES (factory() of every pool that swapped; VERIFIED = factory lookup returns the pool, OBSERVED)
+  factory                                      name (on-chain name())              pools    swaps  verified
+  0xff7b3e8c00e57ea31477c32a5b52a58eea47b072   PRJX V3 Positions NFT-V1              122   38,045  ✅ getPool(fee)
+  0xf77bd082c627aa54591cf2f2eaa811fd1ab3b1f3   Nest Positions NFT-V2                  63   24,053  ✅ poolByPair
+  0x07e60782535752be279929e2dffdd136db2e6b45   ?                                      52   21,210  ✅ getPool(tickSpacing)
+  0x5f95e92c338e6453111fc55ee66d4aafcce661a7   Algebra Positions NFT-V2               25   10,631  ✅ poolByPair
+  0xb1c0fa0b789320044a6f623cfe5ebda9562602e3   Hyperswap V3 Positions NFT-V1         124    9,800  ✅ getPool(fee)
+  0x32b9da73215255d50d84feb51540b75acc1324c2   Hybra Position NFT                     47    6,393  ✅ getPool(tickSpacing)
+  0x724412c00059bf7d6ee7d4a1d0d5cd4de3ea1c48   Hyperswap LP                           67    2,845  ✅ getPair
+  0x2566163ea012c9e67c1c7080e0a073f20b548030   ?                                      18    2,054  ✅ getPool(fee)
+  0xd883a0b7889475d362cea8fdf588266a3da554a1   UltraSolid CL Positions NFT            34    1,653  ✅ getPool(fee)
+  0x2dc0ec0f0db8baf250ecccf268d7dfbf59346e5e   ?                                      31    1,591  ✅ getPool(fee)
+  0x4afc2e4ca0844ad153b090dc32e207c1dd74a8e4   Ring V2                                 2      959  ✅ getPair
+  0x2e08f5ff603e4343864b14599caedb19918bdcaf   ?                                      20      390  ✅ getPool(tickSpacing)
+  0xd0a07e160511c40ccd5340e94660e9c9c01b0d27   Ramses Volatile - WHYPE/RAM            13      203  ❌ not verified
+  0xc72d2695a203696243aa3edd6cc98e43262e007e   ?                                       2      162  ✅ getPool(fee)
+  0x1cd8363dfada19911f745ba984fce02b42c943bf   ?                                       4      142  ✅ getPool(fee)
+  0x40059a6f242c3de0e639693973004921b04d96ad   ?                                      12      108  ✅ getPool(fee)
+  0x0742d64925e4c78cb1baffce2fa1dceba8cf133c   ?                                       1      108  ✅ getPool(fee)
+  0x10253594a832f967994b44f33411940533302acb   ?                                       7      102  ✅ poolByPair
+  0xa87c8308722237f6442ef4762b7287afb84fb191   ?                                       2       96  ✅ getPool(tickSpacing)
+  0x418cb4e449869e97db45586ebd9350e1d0424f95   ?                                       3       90  ✅ getPool(fee)
+  swaps on pools without factory() (V4 / Balancer / Curve / custom): 3,938 of 124,923
+
+ARBITRAGE (OBSERVED txs, USD ESTIMATED with DefiLlama hourly; NET = GROSS - gas of the arb tx)
+  arb txs 3,463 · priced 3,462 · unpriced 1 · skipped 96
+  GROSS $90.41 · gas $62.30 · NET $28.12  in 1.00 d  -> NET $843 / 30 d (all bots)
+  per arb NET: p10 $0.0000 · median $0.0003 · p90 $0.0078 · max $4.47
+  gas per arb tx: median $0.0032 (p90 $0.0211) · gas used p50 252,345 · gas price p50 0.19 gwei (OBSERVED)
+  arbs with NET < 0 after their own gas: 159 (5 %)
+
+WHO WINS (bot = tx.to contract; EOAs = senders)
+  bots 22 · leader 28 % of NET · top 5 76 %
+   0xfc4e4eb33730b62034b1a174dfcc6e9fd148ff52   2,820 arbs  NET      $7.93 (28.1 %)  EOAs   1
+   0xf000042d2b48921c234f15d167e7874f594f303e       1 arbs  NET      $4.47 (15.8 %)  EOAs   1
+   0xd87dfd3a821ab96811445464b17927376f1e8e3e      10 arbs  NET      $3.46 (12.2 %)  EOAs   1
+   0xff151cf3f8cb9d68ae97208ed8cc56af710f560f     131 arbs  NET      $2.88 (10.2 %)  EOAs  74
+   0x000000000018aeb8c7add43e50ef64310c5e0adb       1 arbs  NET      $2.63 ( 9.3 %)  EOAs   1
+   0x8c79d5b0035ecba295a8f74b643ad6173887b7a9      82 arbs  NET      $2.31 ( 8.2 %)  EOAs   1
+   0x11ae56279d06f15965da2429cc67b86c4e4f3a42      42 arbs  NET      $2.08 ( 7.4 %)  EOAs   6
+   0x8a8a215e6df7de2ef00244ec9fa35ac685a53490     260 arbs  NET      $1.14 ( 4.0 %)  EOAs  10
+  SPAM sample (every receipt of 600 blocks, 2,750 txs, 592 failed; OBSERVED):
+   0xfc4e4eb33730b62034b1a174dfcc6e9fd148ff52  ok arbs   37 · ok other    0 · FAILED    5  gas $ arbs 0.1356 · other 0.0000 · failed 0.0018
+   0xff151cf3f8cb9d68ae97208ed8cc56af710f560f  ok arbs    0 · ok other    0 · FAILED   15  gas $ arbs 0.0000 · other 0.0000 · failed 0.0148
+   0x0418f78085f1f2949657e3441c05f34d42d403e1  ok arbs    0 · ok other    5 · FAILED    9  gas $ arbs 0.0000 · other 0.5465 · failed 0.0938
+   0x8a8a215e6df7de2ef00244ec9fa35ac685a53490  ok arbs    5 · ok other    0 · FAILED    9  gas $ arbs 0.0139 · other 0.0000 · failed 0.0170
+   0x8c79d5b0035ecba295a8f74b643ad6173887b7a9  ok arbs    2 · ok other    0 · FAILED    1  gas $ arbs 0.0250 · other 0.0000 · failed 0.0029
+   0x11ae56279d06f15965da2429cc67b86c4e4f3a42  ok arbs    1 · ok other    0 · FAILED    1  gas $ arbs 0.0161 · other 0.0000 · failed 0.0007
+
+TRIGGER: the newest user swap on the arb's pools (window 50 blocks)
+  SAME-NEXT      59 arbs ( 1.7 %)  NET      $4.85 ( 17.3 %)
+  SAME-LATER    227 arbs ( 6.6 %)  NET      $7.25 ( 25.8 %)
+  +1            994 arbs (28.7 %)  NET      $9.59 ( 34.1 %)
+  +2..5         857 arbs (24.8 %)  NET      $4.75 ( 16.9 %)
+  +6..20        819 arbs (23.7 %)  NET      $1.00 (  3.6 %)
+  +21..         304 arbs ( 8.8 %)  NET    $0.2970 (  1.1 %)
+  NONE          202 arbs ( 5.8 %)  NET    $0.3806 (  1.4 %)
+
+GAP DURATION after big user swaps (>= $5,000, non-arb txs): 1,669 swaps
+  first arb on that pool: same block 12 · 1 block 65 · 2-5 153 · 6-50 378 · never within 50 blocks 1,061 (64 %)
+  blocks to the first arb: p50 12.0 · p90 36.0 (1 block ≈ 1.0 s)
+
+PAIRS / DAYS / VENUES (concentration: one row > 50 % -> flag)
+  by pair:
+    0x555555/0xb88339                                               507  NET     $11.72 (41.5 %)
+    0x555555/0x876e7f/0xb8ce59                                        5  NET      $2.97 (10.5 %)
+    0x038327/0x555555                                                40  NET      $2.37 ( 8.4 %)
+    0x360c14/0xfd739d                                                 4  NET      $2.20 ( 7.8 %)
+    0x555555/0xb8ce59                                               602  NET      $1.77 ( 6.3 %)
+    0x555555/0xb88339/0xe2d295                                       73  NET    $0.9977 ( 3.5 %)
+  by day:
+    2026-11-22                                                    2,832  NET     $20.16 (71.7 %)
+    2026-11-23                                                      630  NET      $7.96 (28.3 %)
+  ⚠ concentration: day 2026-11-22 = 72 % of NET
+  by venues:
+    0x07e60782+PRJX V3 Positions NFT-V1                              74  NET      $5.12 (18.1 %)
+    Algebra Positions NFT-V2+PRJX V3 Positions NFT-V1                60  NET      $3.30 (11.7 %)
+    0x2566163e+Hyperswap LP                                           9  NET      $2.97 (10.5 %)
+    Hyperswap LP+Hyperswap V3 Positions NFT-V1                       51  NET      $2.39 ( 8.5 %)
+    ?+PRJX V3 Positions NFT-V1                                       87  NET      $2.34 ( 8.3 %)
+    PRJX V3 Positions NFT-V1                                        170  NET      $2.26 ( 8.0 %)
+
+FLASH SOURCES (on-chain: code + fee where readable; events = flash events in the period)
+  v3 flash               events      0 · inside arb txs     0
+  aave-fork flashLoan    events      8 · inside arb txs     0
+  morpho flashLoan       events    756 · inside arb txs     3
+  balancer flashLoan     events      0 · inside arb txs     0
+  HyperLend (Aave V3 fork pool, config/hyperevm.json)  code  1,853 B · FLASHLOAN_PREMIUM_TOTAL 4 bps
+  Morpho Blue (config/hyperevm.json)                   code 15,582 B
+  Balancer V2 Vault (same address on every chain)      code  2,109 B
+  V2 forks: flash swap = the pair's swap fee (UniV2 code: 0.3 % ASSUMED per fork) · V3 forks: flash() fee = the pool fee tier
+
+EST. FOR US (NET / 30 d, ESTIMATED; share ASSUMED = a random slice of the arbs at the winners' gas)
+  all bots $843 / 30 d -> 5 % $42.17 · 10 % $84.35 · 20 % $169
+  per arb we would win: p10 $0.0000 · median $0.0003 · p90 $0.0078
+  a lost try costs ~ the gas of a revert: ≤ median arb gas $0.0032 (OBSERVED upper bound)
+  FIRST-DOLLAR verdict at 10 %: ❌ below the first-dollar line
+
+rpc calls 792
