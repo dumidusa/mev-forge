@@ -394,3 +394,52 @@ func TestOverlayEqualsSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A node whose eth_call ignores the block parameter (Book.Head set): a load holds SOME block up to the head read
+// right after it. Inside that window a Swap log (whole new state) is applied, a Mint / Burn (a delta that the
+// loaded state may already hold) reloads the pool instead; after the window Mints apply normally.
+func TestBookLatestOnlyNode(t *testing.T) {
+	ctx := context.Background()
+	f := chainPool()
+	b := newBook(f, logsByHash{})
+	head := uint64(12)
+	heads := 0
+	b.Head = func(context.Context) (uint64, error) { heads++; return head, nil }
+	b.Start(hdr(10, "h10", "h9"))
+	if err := b.Add(ctx, bookPool); err != nil || heads != 1 {
+		t.Fatalf("add: %v (%d head reads)", err, heads)
+	}
+	s := b.Snapshot(bookPool)
+	if s == nil {
+		t.Fatal("a latest-only load is clean at once (its state is at a block >= the book's head)")
+	}
+	// block 11: a Swap inside the window -> applied (it carries the whole state), no reload
+	sw := swapLog(bookPool, &s.SqrtPriceX96, s.Liquidity.Uint64(), s.Tick)
+	if err := b.ApplyLogs(ctx, hdr(11, "h11", "h10"), []eth.Log{sw}, []string{bookPool}); err != nil {
+		t.Fatal(err)
+	}
+	if b.Stats.Swaps != 1 || b.Stats.Reloads != 0 {
+		t.Fatalf("swap in the window: %+v", b.Stats)
+	}
+	// block 12: a Mint inside the window -> NOT applied (could be doubled), reloaded; the new window ends at 13
+	head = 13
+	if err := b.ApplyLogs(ctx, hdr(12, "h12", "h11"), []eth.Log{mintLog(bookPool, 250, 400, 2e17)}, []string{bookPool}); err != nil {
+		t.Fatal(err)
+	}
+	if b.Stats.ReloadUnsure != 1 || b.Stats.Mints != 0 || b.Stats.Reloads != 1 || b.Snapshot(bookPool) == nil {
+		t.Fatalf("mint in the window: %+v", b.Stats)
+	}
+	if b.Snapshot(bookPool).Liquidity.Uint64() != 1e18 {
+		t.Fatal("the reload took the chain's state, the Mint was not added on top")
+	}
+	// block 14 (after the window): a Mint is applied as usual
+	if err := b.ApplyLogs(ctx, hdr(13, "h13", "h12"), nil, []string{bookPool}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ApplyLogs(ctx, hdr(14, "h14", "h13"), []eth.Log{mintLog(bookPool, -300, 300, 1e17)}, []string{bookPool}); err != nil {
+		t.Fatal(err)
+	}
+	if b.Stats.Mints != 1 || b.Stats.ReloadUnsure != 1 || b.Snapshot(bookPool).Liquidity.Uint64() != 11e17 {
+		t.Fatalf("mint after the window: %+v L %s", b.Stats, b.Snapshot(bookPool).Liquidity.Dec())
+	}
+}

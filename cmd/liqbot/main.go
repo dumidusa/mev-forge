@@ -41,6 +41,7 @@ func usage() {
   liqbot mevshare-listen [--duration 48h] [--out-dir results/mevshare]
       ETH track #3: READ-ONLY MEV-Share hint listener (SSE): hints/day by kind, swap pools, raw events saved (sends nothing)
   liqbot m3-detect [--duration 1h] [--max-usd 20000] [--tip-share 0.56]
+  liqbot hyper-arb [--duration 1h] [--max-usd 2000] [--poll 4s]   HyperEVM 2-pool arb DRY RUN (idea F, sends nothing)
       M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)
   liqbot backtest (--from N --to M | --races <recorded races.csv>) [--offline] [--compare <live decisions.csv>]
       B1: replay past blocks through the real detector + M1 + Runner: per race our plan, our bid, the winner's bid,
@@ -83,6 +84,8 @@ func main() {
 		os.Exit(cmdClmmCheck(os.Args[2:]))
 	case "m3-detect":
 		os.Exit(cmdM3Detect(os.Args[2:]))
+	case "hyper-arb":
+		os.Exit(cmdHyperArb(os.Args[2:]))
 	case "mevshare-listen":
 		os.Exit(cmdMevShareListen(os.Args[2:]))
 	case "backtest":
