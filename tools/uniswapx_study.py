@@ -391,12 +391,12 @@ class Src:
             return -1
 
     # --- Ethereum: Blockscout Fill logs (gasPrice + gasUsed come with every log)
-    def bs_get(self, url):
+    def bs_get(self, url, timeout=120, retries=4):
         """one Blockscout call; a 429 that outlasts http_json's own retries -> pause and try again (bounded: ~1 h).
         2026-11-22: the keyless /api answered 429 for many minutes after ~30 calls from the cloud (OBSERVED)"""
         for attempt in range(6):
             try:
-                return da.http_json(url, lim=self.lim_bs, timeout=120, retries=4)
+                return da.http_json(url, lim=self.lim_bs, timeout=timeout, retries=retries)
             except RuntimeError as e:
                 if "too many retries" not in str(e) and "429" not in str(e):
                     raise
@@ -409,7 +409,7 @@ class Src:
         (Python's True -> HTTP 422, OBSERVED). More than max_pages -> RuntimeError (never a silently cut list)"""
         items, q = [], ""
         for _ in range(max_pages):
-            d = self.bs_get(url + q)
+            d = self.bs_get(url + q, timeout=45, retries=2)        # internal-txs is slow: fail fast, skip the tx
             items += d.get("items") or []
             nxt = d.get("next_page_params")
             if not nxt:
@@ -810,6 +810,19 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
     return recs
 
 
+def needs_full(c, rs):
+    """a logs-only cache entry is exact enough UNLESS: the log list may be cut (exactly 50 = one Blockscout page), a
+    fill pays native ETH, a fill is in the TAIL, or the logs-only flows leave a negative WETH leg (ETH that moved
+    without a Transfer). Only those txs pay the 3+ extra calls (internal txs is a slow endpoint, OBSERVED)"""
+    lg = c.get("logs")
+    if lg is None or len(lg) == 50:
+        return True
+    if any(r.get("tail") or any(o[0] == NATIVE for o in r["outputs"]) for r in rs):
+        return True
+    f = tx_flows(lg, {rs[0]["filler"], rs[0]["tx_from"]}) or {}
+    return int(f.get(WETH["ethereum"], "0")) < 0
+
+
 def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
     """Ethereum: Blockscout v2 logs for a sample of fill txs (per reactor: top `tail` addressable by |GROSS| + n random
     addressable + n/4 others) -> DEX swaps + self-check + token flows"""
@@ -835,9 +848,14 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
         body = [r for r in addr if not r.get("tail")]
         pick += top + rng.sample(body, min(len(body), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
     pick = list({r["tx"]: r for r in pick}.values())
+    by_tx = defaultdict(list)
+    for r in recs:
+        by_tx[r["tx"]].append(r)
     for i, r in enumerate(pick):
         c0 = cache.get(r["tx"])
-        if not (isinstance(c0, dict) and c0.get("v") == 2):       # v2 cache = all log pages + native ETH moves
+        if isinstance(c0, list):
+            c0 = cache[r["tx"]] = dict(logs=c0, gas_used=None)
+        if not (isinstance(c0, dict) and (c0.get("v") == 2 or not needs_full(c0, by_tx[r["tx"]]))):
             try:
                 base = f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}"
                 logs = [dict(address=(x.get("address") or {}).get("hash", "").lower(),
@@ -851,17 +869,14 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
                                str(t.get("value") or "0")))       # the top-level call's own value
                 cache[r["tx"]] = dict(v=2, logs=logs, native=native, gas_used=int(t.get("gas_used") or 0) or None)
             except Exception as e:
-                cache[r["tx"]] = None
-                say(f"    tx logs {r['tx'][:12]} failed ({str(e)[:40]})")
+                cache[r["tx"]] = c0 if isinstance(c0, dict) else None      # keep the logs-only entry (approx.)
+                say(f"    tx logs {r['tx'][:12]} failed ({str(e)[:40]})" + (" -> logs-only kept" if c0 else ""))
         if (i + 1) % 50 == 0:
             say(f"    DEX check {i + 1}/{len(pick)} txs")
             with open(path, "w") as f:
                 json.dump(cache, f)
     with open(path, "w") as f:
         json.dump(cache, f)
-    by_tx = defaultdict(list)
-    for r in recs:
-        by_tx[r["tx"]].append(r)
     for h in {r["tx"] for r in pick}:
         c = cache.get(h)
         if isinstance(c, list):                       # cache from before gas_used was stored
