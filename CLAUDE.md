@@ -31,8 +31,8 @@ CLAUDE.md
 │     server: docs/DEPLOY.md (docker compose up -d; liqbot latency --label <region>)
 │     backtest (B1): make backtest → then make backtest ARGS=-offline (results/55-backtest: replay past blocks, never sends)
 │     python3 tools/test_liq_stage1.py; test_backrun_study.py; test_arb_bribes.py; test_l2_arb_scan.py
-│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py; test_bid_ev.py; test_bootstrap_ci.py; test_bid_experiment.py; test_session_study.py; test_arb_anatomy.py; test_door_scan.py; test_new_market_study.py; test_redstone_check.py; test_redemption_scan.py; test_oev_bids.py; test_rpc_url.py; test_arb_token_check.py; test_race_winners.py; test_svr_public.py; test_flash_census.py; test_svr_slot_check.py; test_mevshare_study.py
-│     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2) / research-lanes (X4) / research-ci (X7) / research-bidx (X2) / research-sessions / research-anatomy (M3.1d) / research-doors (I12) / research-newmarkets (idea A) / research-lending (idea C) / research-unmeasured (M4 I1 M5 R14 I11 I9/I10) / research-arbtokens / research-winners / research-svrpublic (H1b) / research-flash (H8) / research-mevshare (track #3) / fuzz (X13)   research steps in one go → ONE log in results/_runs/ to attach
+│        test_liq_net_stage2.py; test_market_oracle_check.py; test_bid_study.py; test_arb_validity_study.py; test_race_svr_split.py; test_news_days.py; test_cex_lead.py; test_lane_eval.py; test_bid_ev.py; test_bootstrap_ci.py; test_bid_experiment.py; test_session_study.py; test_arb_anatomy.py; test_door_scan.py; test_new_market_study.py; test_redstone_check.py; test_redemption_scan.py; test_oev_bids.py; test_rpc_url.py; test_arb_token_check.py; test_race_winners.py; test_svr_public.py; test_flash_census.py; test_svr_slot_check.py; test_mevshare_study.py; test_liquity_study.py
+│     make research / research-quick / research-bids (R6) / research-arb (R9) / research-races / research-news / research-cex (O2) / research-lanes (X4) / research-ci (X7) / research-bidx (X2) / research-sessions / research-anatomy (M3.1d) / research-doors (I12) / research-newmarkets (idea A) / research-lending (idea C) / research-unmeasured (M4 I1 M5 R14 I11 I9/I10) / research-arbtokens / research-winners / research-svrpublic (H1b) / research-flash (H8) / research-mevshare (track #3) / research-liquity (idea D) / fuzz (X13)   research steps in one go → ONE log in results/_runs/ to attach
 │        (Dumidu does not want to run scripts one by one: add every new research script to tools/research_all.sh)
 │     keys: ALCHEMY_KEY, ENVIO_API_TOKEN (from env, never write into files)
 │     every script writes to results/<study>/ (flag --out-dir)
@@ -137,6 +137,9 @@ CLAUDE.md
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
+│     Idea D Liquity v2 ✅ ETH (results/70, 180 d, OBSERVED): 16 liqs (all BOLD, USDaf 0), reward EXACT 0.0375 WETH + coll/200
+│        NET all bots $376/30d, median $100/liq, gas $1.34; 11 rivals, p50 1 block after the oracle; 64 % one day (Jun 5)
+│        est. you 10–20 % = $38–75 → ❌ below $100 first-dollar bar · HyperEVM (Felix) / Arbitrum / Scroll ⏳ A1 run
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

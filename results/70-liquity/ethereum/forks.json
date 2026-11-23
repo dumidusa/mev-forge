@@ -1,0 +1,201 @@
+{
+ "chain": "ethereum",
+ "blocks": [
+  25184014,
+  26475174
+ ],
+ "days": 180.0,
+ "tms": {
+  "0x7bcb64b2c9206a5b699ed43363f6f98d4776cf5a": {
+   "fork": "BOLD",
+   "registry": "0xf949982b91c8c61e952b3ba942cbbfaef5386684",
+   "coll_token": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+   "branch": 0,
+   "sp": "0x5721cbbd64fc7ae3ef44a0a3f9a790a9264cf9bf",
+   "coll_sym": "WETH",
+   "borrower_ops": "0x372abd1810eaf23cb9d941bbe7596dfb2c46bc65",
+   "mcr": 1100000000000000000,
+   "price_feed": "0xcc5f8102eb670c89a4a3c567c13851260303c24f",
+   "last_good_price": 1733140000000000000000,
+   "cl_proxy": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0xa2895d6a3bf110561dfe4b71ca539d84e1928b22": {
+   "fork": "BOLD",
+   "registry": "0xf949982b91c8c61e952b3ba942cbbfaef5386684",
+   "coll_token": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+   "branch": 1,
+   "sp": "0x9502b7c397e9aa22fe9db7ef7daf21cd2aebe56b",
+   "coll_sym": "wstETH",
+   "borrower_ops": "0xa741a32f9dcfe6adba088fd0f97e90742d7d5da3",
+   "mcr": 1200000000000000000,
+   "price_feed": "0xe7aa2ba9e086a379d3beb224098bc634a46e314e",
+   "last_good_price": 2178646017041719945893,
+   "cl_proxy": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0xb2b2abeb5c357a234363ff5d180912d319e3e19e": {
+   "fork": "BOLD",
+   "registry": "0xf949982b91c8c61e952b3ba942cbbfaef5386684",
+   "coll_token": "0xae78736cd615f374d3085123a210448e74fc6393",
+   "branch": 2,
+   "sp": "0xd442e41019b7f5c4dd78f50dc03726c446148695",
+   "coll_sym": "rETH",
+   "borrower_ops": "0xe8119fc02953b27a1b48d2573855738485a17329",
+   "mcr": 1200000000000000000,
+   "price_feed": "0x34f1e9c7dcc279ec70d3c4488eb2d80fba8b7b2b",
+   "last_good_price": 2023787789414866924211,
+   "cl_proxy": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0xf8a25a2e4c863bb7cea7e4b4eeb3866bb7f11718": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0x23346b04a7f55b8760e5860aa5a77383d63491cd",
+   "branch": 0,
+   "sp": "0x83e5bde77d7477ecd972e338541b90af57675536",
+   "coll_sym": "ysyBOLD",
+   "borrower_ops": "0x57bd20ae68f845b35b76fe6e0239c9929eb48469",
+   "mcr": 1100000000000000000,
+   "price_feed": "0x7f575323ddedfbad449fef5459fad031fe49520b",
+   "last_good_price": 1106595470000000000,
+   "cl_proxy": "0xc1ed3729cfcf9f93a7dbe1e4669bc67793182d03",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0x7aff0173e3d7c5416d8caa3433871ef07568220d": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0x0655977feb2f289a4ab78af67bab0d17aab84367",
+   "branch": 1,
+   "sp": "0xd48dc7cddc481f596bd9a97755c7ac696ad4ea87",
+   "coll_sym": "scrvUSD",
+   "borrower_ops": "0x9e601005deaaee8294c686e28e1affd04cc13830",
+   "mcr": 1100000000000000000,
+   "price_feed": "0xf125c72ae447efdf3fa3601eda9ac0ebec06cbb8",
+   "last_good_price": 1112501260000000000,
+   "cl_proxy": "0x5a0605efb3a50adc9f81dd456812953655aa4ec9",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0x53ce82ac43660aab1f80fecd1d74afe7a033d505": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
+   "branch": 2,
+   "sp": "0xb571781cedf07257d60d6b252a3d8b24150ded97",
+   "coll_sym": "sUSDS",
+   "borrower_ops": "0x336d9c5ecb9d6ce79c8c077d35426e714969b41d",
+   "mcr": 1100000000000000000,
+   "price_feed": "0x2113468843cf2d0fd976690f4ec6e4213df46911",
+   "last_good_price": 1117226380000000000,
+   "cl_proxy": "0x9d09d5175783f0caa56d6d1e7590c2b935082d10",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0x478e7c27193aca052964c3306d193446027630b0": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0xcf62f905562626cfcdd2261162a51fd02fc9c5b6",
+   "branch": 3,
+   "sp": "0x446f358e3a927cc68f342141d78aa2d1c54e18f0",
+   "coll_sym": "sfrxUSD",
+   "borrower_ops": "0x2538cd346429ea59902e02448bb7a7c098e4554e",
+   "mcr": 1100000000000000000,
+   "price_feed": "0x653df748bf7a692555dcdbf4c504a8c84807f7c7",
+   "last_good_price": 1221604640000000000,
+   "cl_proxy": "0x48ba7b711a8d5dadc6690de2e86533f70ee5b433",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0xfb17d0402ae557e3efa549812b95e931b2b63bce": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0x18084fba666a33d37592fa2633fd49a74dd93a88",
+   "branch": 4,
+   "sp": "0x545a7ddfd863bd7ea0bfc689125169598085f75e",
+   "coll_sym": "tBTC",
+   "borrower_ops": "0xda9af112edfd837eebc1780433481426a52556e0",
+   "mcr": 1200000000000000000,
+   "price_feed": "0xeaf3b36748d89d64ef1b6b3e1d7637c3e4745094",
+   "last_good_price": 61343048582610000000000,
+   "cl_proxy": "0x39fca0f77ba22926e8e5ec5df68271eb49a3a775",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  },
+  "0x7bd47eca45ee18609d3d64ba683ce488ca9320a3": {
+   "fork": "USDaf",
+   "registry": "0x33d68055cd54061991b2e98b9ab326ffce4d60fe",
+   "coll_token": "0xe065bc161b90c9c4bba2de7f1e194b70a3267c47",
+   "branch": 5,
+   "sp": "0x922faa141e95e43a9deeab8dade3ac8d4a32ad5c",
+   "coll_sym": "WBTC18",
+   "borrower_ops": "0x664507f1445657d36d8064663653b7810971f411",
+   "mcr": 1200000000000000000,
+   "price_feed": "0x4b74d043336678d2f62dae6595bc42dccabc3bb1",
+   "last_good_price": 61343048582610000000000,
+   "cl_proxy": "0x1919de21635276a80aa3384a852df8189e1b7205",
+   "cl_decimals": 8,
+   "source": {
+    "ETH_GAS_COMPENSATION": "0.0375 ether",
+    "COLL_GAS_COMPENSATION_DIVISOR": "200",
+    "COLL_GAS_COMPENSATION_CAP": "2 ether",
+    "MIN_DEBT": "2000e18",
+    "verified_name": "TroveManager"
+   }
+  }
+ },
+ "redemption_emitters": {},
+ "failed": []
+}

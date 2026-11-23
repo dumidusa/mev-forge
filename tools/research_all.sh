@@ -36,6 +36,10 @@
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
+#   make research-liquity  idea D: Liquity v2 (BOLD) + forks liquidation rewards (gas comp + 0.5 % coll), 180 d: count, $,
+#                          reward vs gas -> NET, leader share, blocks after the oracle crossing, batching, troves near MCR now.
+#                          Ethereum = Blockscout v2 (no key); other chains need ENVIO_API_TOKEN (HyperSync).
+#                          LIQUITY_CHAINS=ethereum,hyperevm,arbitrum,scroll LIQUITY_DAYS=180 (sample: LIQUITY_DAYS=7)
 #   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
 #                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
 #                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
@@ -99,6 +103,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
+[ "$MODE" = "liquity" ] && KEYS=""      # Blockscout v2 (ETH) + public RPC + DefiLlama; other chains only with ENVIO_API_TOKEN
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -300,6 +305,16 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "dutch" ]; then
   done
   say ""
   say "Report:  results/67-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "liquity" ]; then
+  # 2026-11-22 idea D: Liquity v2 + forks, one chain at a time (non-Ethereum chains are skipped without ENVIO_API_TOKEN)
+  for c in $(echo "${LIQUITY_CHAINS:-ethereum,hyperevm,arbitrum,scroll}" | tr ',' ' '); do
+    run "idea D Liquity v2 liquidations: $c, ${LIQUITY_DAYS:-180} days" "$PY" tools/liquity_study.py --chains "$c" --days "${LIQUITY_DAYS:-180}" --redemptions
+  done
+  say ""
+  say "Report:  results/70-liquity/<chain>/report.txt · txs.csv · liquidations.csv · monthly.csv · live.csv · forks.json"
   ok=0
 fi
 

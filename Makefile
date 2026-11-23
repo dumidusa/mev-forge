@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch research-liquity backtest
 
 test:
 	go test ./... -count=1
@@ -137,6 +137,10 @@ research-flash:
 # track #1 Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d. Base needs ENVIO_API_TOKEN
 research-dutch:
 	./tools/research_all.sh dutch
+
+# idea D: Liquity v2 (BOLD) + forks liquidation rewards, 180 d. Non-Ethereum chains need ENVIO_API_TOKEN
+research-liquity:
+	./tools/research_all.sh liquity
 
 # who won the newest dry run's races (priority, gas per liquidation, batching); PUBLIC=1 recommended
 research-winners:
