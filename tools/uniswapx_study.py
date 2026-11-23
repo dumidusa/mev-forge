@@ -356,6 +356,7 @@ class Src:
         self.use_hs = chain != "ethereum" or os.environ.get("UNIX_HYPERSYNC") == "1"
         self.hs = None
         self.spans = {}
+        self.idle_assumed = []
         self.v2 = False
         if not self.use_hs:
             mode = a.bs_logs
@@ -455,16 +456,33 @@ class Src:
             cur = None if stop else d.get("next_page_params")
         return out
 
-    def has_fills(self, address, start, end, span=100_000):
+    def has_fills(self, address, start, end):
         """cheap presence check before the per-window loop: an idle reactor costs ~7 calls for 90 days, not 90"""
         if self.v2:
-            d = self.bs_get(f"https://eth.blockscout.com/api/v2/addresses/{address}/logs?block_number={end + 1}&index=0")
+            # an idle address makes v2 scan far back and time out (OBSERVED 2026-11-23: 4 x 120 s on an idle
+            # reactor, busy ones answer in ~1 s) -> short, bounded try; a timeout = treated as idle, and SAID
+            try:
+                d = da.http_json(f"https://eth.blockscout.com/api/v2/addresses/{address}/logs?block_number={end + 1}"
+                                 f"&index=0", lim=self.lim_bs, timeout=30, retries=2)
+            except Exception as e:
+                self.say(f"  ⚠ presence check for {address} failed ({type(e).__name__}) -> treated as NO fills "
+                         f"(an idle reactor; busy ones answer at once)")
+                self.idle_assumed.append(address)
+                return False
             return any(int(x["block_number"]) >= start for x in d.get("items") or [])
-        for a_ in range(start, end + 1, span):
-            d = self.bs_get(f"https://eth.blockscout.com/api?module=logs&action=getLogs&fromBlock={a_}"
-                            f"&toBlock={min(a_ + span - 1, end)}&address={address}&topic0={T_FILL}")
-            if d.get("result"):
-                return True
+        # /api getLogs over 100k blocks of an idle address timed out too (OBSERVED 2026-11-23) -> 25k-block steps,
+        # newest first (a live reactor answers in the first step), bounded; a failure = treated as idle, and SAID
+        span = 25_000
+        try:
+            for b_ in range(end, start - 1, -span):
+                d = da.http_json(f"https://eth.blockscout.com/api?module=logs&action=getLogs&fromBlock="
+                                 f"{max(b_ - span + 1, start)}&toBlock={b_}&address={address}&topic0={T_FILL}",
+                                 lim=self.lim_bs, timeout=60, retries=2)
+                if d.get("result"):
+                    return True
+        except Exception as e:
+            self.say(f"  ⚠ presence check for {address} failed ({type(e).__name__}) -> treated as NO fills")
+            self.idle_assumed.append(address)
         return False
 
     def tx_bodies(self, hashes):
@@ -1137,6 +1155,8 @@ def run_chain(chain, a, say):
         except Exception as e:
             say(f"  failed-tx query not measured ({str(e)[:80]})")
     L, summ = report(chain, a, recs, reactors, days, failed, n_dex, say)
+    for addr in src.idle_assumed:
+        L.insert(1, f"⚠ reactor {addr}: presence check timed out -> ASSUMED no fills (0 in the 3-day sample)")
     if skipped:
         L.insert(1, f"⚠ HyperSync skipped {skipped:,} blocks ({100 * skipped / max(head - start, 1):.2f} %): LOWER bound")
     with open(os.path.join(out, "report.txt"), "w") as f:
