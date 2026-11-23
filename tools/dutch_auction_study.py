@@ -634,6 +634,8 @@ def run_chain(name, a, say):
             f"Run with ENVIO_API_TOKEN set (HyperSync).")
         return None
     head, now = ch.head()
+    if a.end_block:                                   # pinned window: a re-run reuses the disk cache exactly
+        head = a.end_block
     start = max(head - int(a.days * 86400 / ch.cfg["block_s"]), 1)
     say(f"\n{name}: blocks {start:,}-{head:,} (~{a.days} d, block time {ch.cfg['block_s']} s ASSUMED for the range) "
         f"· logs via {'HyperSync' if ch.use_hs else 'Blockscout'}")
@@ -744,6 +746,7 @@ def main():
     ap.add_argument("--max-tx", type=int, default=400, help="tx look-ups (winner, swaps) per protocol, biggest first")
     ap.add_argument("--max-vaults", type=int, default=0, help="Euler: first N vaults only (0 = all; smoke tests)")
     ap.add_argument("--out-dir", default="results/67-dutch-auctions")
+    ap.add_argument("--end-block", type=int, default=0, help="pin the window end (0 = head); same value = cache hits")
     a = ap.parse_args()
     for c in a.chains.split(","):
         if c.strip() not in CHAIN_CFG:

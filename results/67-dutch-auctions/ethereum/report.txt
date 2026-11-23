@@ -1,0 +1,59 @@
+DUTCH-AUCTION LIQUIDATIONS · ethereum · last 365.0 days · 2026-11-22 · OBSERVED unless marked
+
+== Sky/Maker Clipper (take) ==
+  auctions started 84 · winning takes 94 (7.7/30 d)
+  size (collateral bought, USD): total $61,511,676 (≈ $5,055,754/30 d) · per take p50 $73,476 p90 $3,532,837 max $4,989,986
+  taker GROSS (collateral at market - paid, ESTIMATED): positive sum $82,494 (≈ $6,780/30 d) · per take p10 $-139 p50 $136 p90 $2,994 · priced 94/94
+  discount vs market at the take: p10 -0.0 % p50 0.4 % p90 1.2 %
+  time from auction start to the take: p10 10.4 min p50 17.0 min p90 22.2 min · in the first 60 s: 0 %
+  per month (takes · GROSS $): 2025-11 3 $12,122 · 2025-12 2 $4,466 · 2026-01 41 $21,594 · 2026-02 16 $16,884 · 2026-06 24 $22,973 · 2026-11 8 $4,455
+  winners (tx.from, $-weighted on the 94 looked-up takes): 16 distinct · leader 0xcaab55e52a2c5dd3fb37407e333beee98720a86b 21 % · top 3 57 %
+  called contract (tx.to) top 3: 0x42df00ac2e… 27 · 0x39c8d8e66a… 21 · 0x03c7d1d759… 18
+  flash-style (DEX swap or flash loan in the same tx): 73/94 takes (80 % of their GROSS) · with a flash loan 24
+  winners' max priority fee: p50 0.11 gwei p90 5.00 gwei
+  keeper reward for bark/redo (Kick.coin = tip + chip x tab, DAI, EXACT): sum $18,290 · per kick p50 $259.15 max $1,232.32 · redo 1 · barkers 13
+  curve check (event price / abacus price from today's cut+step): p50 1.0000 (1.0000 = curve unchanged since the take)
+  ETH-A                buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+  GUNIV3DAIUSDC2-A     buf 1.02 · cut 0.9990/60 s → price halves in 692.8 min · tail 55 min · cusp 0.95 · chip 0.000 % · tip $0
+  GUNIV3DAIUSDC1-A     buf 1.02 · cut 0.9990/60 s → price halves in 692.8 min · tail 55 min · cusp 0.95 · chip 0.000 % · tip $0
+  ETH-C                buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+  WSTETH-B             buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+  ETH-B                buf 1.10 · cut 0.9900/60 s → price halves in 69.0 min · tail 80 min · cusp 0.45 · chip 0.100 % · tip $250
+  WSTETH-A             buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+  WBTC-A               buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+  WBTC-B               buf 1.10 · cut 0.9900/60 s → price halves in 69.0 min · tail 80 min · cusp 0.45 · chip 0.100 % · tip $250
+  WBTC-C               buf 1.10 · cut 0.9900/90 s → price halves in 103.5 min · tail 120 min · cusp 0.45 · chip 0.100 % · tip $250
+
+== Ajna take (auction price, callee callback) ==
+  auctions started 99 · winning takes 52 (4.3/30 d)
+  size (collateral bought, USD): total $465,450 (≈ $38,256/30 d) · per take p50 $36 p90 $27,371 max $143,603
+  taker GROSS (collateral at market - paid, ESTIMATED): positive sum $135,285 (≈ $11,119/30 d) · per take p10 $-791 p50 $1 p90 $151 · priced 50/52
+  discount vs market at the take: p10 -8704.7 % p50 4.9 % p90 89.2 %
+  time from auction start to the take: p10 60.4 min p50 554.2 min p90 1459.2 min · in the first 60 s: 0 %
+  per month (takes · GROSS $): 2025-12 6 $5,444 · 2026-02 4 $150 · 2026-03 2 $0 · 2026-04 1 $1,076 · 2026-07 2 $26 · 2026-08 26 $128,583 · 2026-09 6 $3 · 2026-10 3 $1 · 2026-11 2 $1
+  ⚠ one month = 95 % of GROSS (concentration)
+  winners (tx.from, $-weighted on the 52 looked-up takes): 26 distinct · leader 0xaac9a2a1c013d1a3bcfc58eb90e2caa6950fc0bd 95 % · top 3 99 %
+  called contract (tx.to) top 3: 0x000000ae38… 7 · 0xd1c6aca7ea… 6 · 0xa599317132… 5
+  flash-style (DEX swap or flash loan in the same tx): 44/52 takes (100 % of their GROSS) · with a flash loan 18
+  winners' max priority fee: p50 0.04 gwei p90 2.00 gwei
+
+== Ajna bucketTake (pays with bucket deposit, no quote token) ==
+  auctions started 0 · winning takes 113 (9.3/30 d)
+  size (collateral bought, USD): total $17,948 (≈ $1,475/30 d) · per take p50 $0 p90 $154 max $5,209
+  taker GROSS (collateral at market - paid, ESTIMATED): positive sum $3 (≈ $0/30 d) · per take p10 $-12,703 p50 $-0 p90 $-0 · priced 110/113
+  discount vs market at the take: p10 -497556236.4 % p50 -53646.8 % p90 -13.0 %
+  time from auction start to the take: p10 1.0 min p50 324.0 min p90 1302.0 min · in the first 60 s: 12 %
+  per month (takes · GROSS $): 2025-12 2 $3 · 2026-02 7 $0 · 2026-03 2 $0 · 2026-06 4 $0 · 2026-07 3 $0 · 2026-08 61 $0 · 2026-09 29 $0 · 2026-10 4 $0 · 2026-11 1 $0
+  ⚠ one month = 92 % of GROSS (concentration)
+  winners (tx.from, $-weighted on the 113 looked-up takes): 23 distinct · leader 0x23b2348ca2d7224de3d688667cb221132d4d3fb6 92 % · top 3 100 %
+  called contract (tx.to) top 3: 0xa599317132… 42 · 0xbcda8ee352… 11 · 0x2feef99a71… 5
+  flash-style (DEX swap or flash loan in the same tx): 24/113 takes (0 % of their GROSS) · with a flash loan 7
+  winners' max priority fee: p50 0.05 gwei p90 1.10 gwei
+  ajna kicks 99 · kicker bond (capital locked) p50 $12 max $1,403
+
+⚠ 8 address x topic log calls FAILED (counted as 0 logs -> numbers are a LOWER bound): 0xaaa91f2f… too many retries: https://eth.blockscout; 0xb60f9a76… too many retries: https://eth.blockscout; 0xb637bf09… too many retries: https://eth.blockscout; 0x0598c1fe… too many retries: https://eth.blockscout; 0x1b3ca2a7… too many retries: https://eth.blockscout
+
+== est. NET for us (ESTIMATED; CLAUDE.md §6: ≥ $2k focus · $500-2k cheap add-on · < $500 no work) ==
+  maker        GROSS all takers ≈ $6,780/30 d · leader 21 % · us at 5 % ≈ $339 · at 20 % ≈ $1,356 (before gas)
+  ajna         GROSS all takers ≈ $11,119/30 d · leader 95 % · us at 5 % ≈ $556 · at 20 % ≈ $2,224 (before gas)
+  ajna_bucket  GROSS all takers ≈ $0/30 d · leader 92 % · us at 5 % ≈ $0 · at 20 % ≈ $0 (before gas)
