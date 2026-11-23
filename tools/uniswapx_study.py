@@ -690,15 +690,34 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
     bps = (head - start) / max(t_head - t_start, 1)              # blocks per second, measured
     win = max(int(86400 * bps * a.window_days), 100)
     recs = []
-    wins = [(s, min(s + win - 1, head)) for s in range(start, head + 1, win)]
-    for i, (ws, we) in enumerate(wins):
-        path = os.path.join(cache_dir, f"{chain}_{ws}_{we}_{len(reactors)}.json")
-        if os.path.exists(path):
-            with open(path) as f:
-                got = json.load(f)
+    # any cached window that covers blocks we need is reused (a re-run has a new head -> other window edges;
+    # 2026-11-23: a worker restart killed a 90-day run after ~50 windows), only the gaps are fetched
+    cached = []
+    for fn in os.listdir(cache_dir):
+        pr = fn[:-5].split("_") if fn.endswith(".json") else []
+        if len(pr) == 4 and pr[0] == chain and pr[3] == str(len(reactors)) and pr[1].isdigit() and pr[2].isdigit():
+            cached.append((int(pr[1]), int(pr[2]), os.path.join(cache_dir, fn)))
+    cached.sort()
+    wins, pos = [], start
+    while pos <= head:
+        hit = [c for c in cached if c[0] <= pos <= c[1]]
+        if hit:
+            c = max(hit, key=lambda c: c[1])
+            wins.append((pos, min(c[1], head), c[2]))
+            pos = c[1] + 1
+            continue
+        nxt = min([c[0] for c in cached if c[0] > pos] or [head + 1])
+        we = min(pos + win - 1, nxt - 1, head)
+        wins.append((pos, we, None))
+        pos = we + 1
+    for i, (ws, we, cpath) in enumerate(wins):
+        if cpath:
+            with open(cpath) as f:
+                got = [r for r in json.load(f) if ws <= r["block"] <= we]
             recs += got
             say(f"  window {i + 1}/{len(wins)} blocks {ws:,}-{we:,}: {len(got):,} fills (cache)")
             continue
+        path = os.path.join(cache_dir, f"{chain}_{ws}_{we}_{len(reactors)}.json")
         t0 = time.time()
         if not src.use_hs:
             fills = []
