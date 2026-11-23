@@ -356,6 +356,19 @@ class Src:
         self.use_hs = chain != "ethereum" or os.environ.get("UNIX_HYPERSYNC") == "1"
         self.hs = None
         self.spans = {}
+        self.v2 = False
+        if not self.use_hs:
+            mode = a.bs_logs
+            if mode == "auto":
+                try:
+                    req = urllib.request.Request("https://eth.blockscout.com/api?module=block&action=eth_block_number",
+                                                 headers=da.UA)
+                    urllib.request.urlopen(req, timeout=30).read()
+                    mode = "api"
+                except Exception:
+                    mode = "v2"
+            self.v2 = mode == "v2"
+            say(f"  Ethereum logs: Blockscout {'v2 (keyless /api answers 429 -> v2 pages, gas used ESTIMATED from the sample)' if self.v2 else '/api getLogs'}")
         if self.use_hs:
             if not self.token:
                 raise SystemExit(f"{chain}: needs ENVIO_API_TOKEN (HyperSync); only Ethereum works without it")
@@ -417,8 +430,36 @@ class Src:
         self.spans[address] = span
         return out
 
+    def bs_logs_v2(self, address, start, end):
+        """Blockscout v2 /addresses/{a}/logs, keyset cursor (block_number, index), newest first, 50 per page.
+        Used when the keyless /api answers 429 (OBSERVED 2026-11-22 from the cloud; v2 kept answering 200).
+        No gasUsed / gasPrice here: gas comes from the tx body (price) and the sampled txs (used, ESTIMATED)."""
+        out, cur = [], dict(block_number=end + 1, index=0)
+        while cur:
+            d = self.bs_get(f"https://eth.blockscout.com/api/v2/addresses/{address}/logs?block_number="
+                            f"{cur['block_number']}&index={cur['index']}")
+            stop = False
+            for x in d.get("items") or []:
+                bn = int(x["block_number"])
+                if bn < start:
+                    stop = True
+                    break
+                if bn > end:
+                    continue
+                tp = [(y or "").lower() for y in (x.get("topics") or []) if y]
+                if not tp or tp[0] != T_FILL:
+                    continue
+                out.append(dict(address=address.lower(), topics=tp, data=x.get("data") or "0x", block=bn,
+                                ts=iso_ts(x.get("block_timestamp")), tx=x["transaction_hash"].lower(),
+                                log_index=int(x.get("index") or 0), gas_used=None, gas_price=None))
+            cur = None if stop else d.get("next_page_params")
+        return out
+
     def has_fills(self, address, start, end, span=100_000):
         """cheap presence check before the per-window loop: an idle reactor costs ~7 calls for 90 days, not 90"""
+        if self.v2:
+            d = self.bs_get(f"https://eth.blockscout.com/api/v2/addresses/{address}/logs?block_number={end + 1}&index=0")
+            return any(int(x["block_number"]) >= start for x in d.get("items") or [])
         for a_ in range(start, end + 1, span):
             d = self.bs_get(f"https://eth.blockscout.com/api?module=logs&action=getLogs&fromBlock={a_}"
                             f"&toBlock={min(a_ + span - 1, end)}&address={address}&topic0={T_FILL}")
@@ -484,6 +525,12 @@ class Src:
         for bt in self.hs.all(q, start, end, f"{self.chain} failed txs", min_span=200, skip_failed=False):
             out += bt.get("transactions") or []
         return out
+
+
+def iso_ts(s):
+    """'2026-09-03T23:13:59.000000Z' -> unix seconds (UTC)"""
+    import calendar
+    return calendar.timegm(time.strptime((s or "1970-01-01T00:00:00")[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
 def topic_addr(t):
@@ -569,6 +616,29 @@ def dex_counts(logs):
     return sum(1 for t in t0s if t in sw), sum(1 for t in t0s if t in fl)
 
 
+def tx_flows(logs, addrs):
+    """net ERC-20 flow (token -> int, + = received) of the filler side (Fill.filler + tx.from) in one tx.
+    WETH Deposit/Withdrawal and native ETH are not Transfer logs: WETH and ETH are treated as one coin, and the
+    order's native outputs are subtracted at valuation. Profit swept to a third address = outflow (LOWER bound)."""
+    if logs is None:
+        return None
+    net = Counter()
+    for lg in logs:
+        tp = [(x or "").lower() for x in (lg.get("topics") or [])]
+        if len(tp) >= 3 and tp[0] == T_TRANSFER and (lg.get("data") or "0x") != "0x":
+            try:
+                amt = int(lg["data"][:66], 16)
+            except ValueError:
+                continue
+            tok = (lg.get("address") if isinstance(lg.get("address"), str) else (lg.get("address") or {}).get("hash")) or ""
+            frm, to = topic_addr(tp[1]), topic_addr(tp[2])
+            if to in addrs and frm not in addrs:
+                net[tok.lower()] += amt
+            elif frm in addrs and to not in addrs:
+                net[tok.lower()] -= amt
+    return {k: str(v) for k, v in net.items() if v}
+
+
 # ------------------------------------------------------------------ per-chain collection (cached per window)
 def check_reactors(src, chain, say):
     ok = []
@@ -615,7 +685,7 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
         if not src.use_hs:
             fills = []
             for _, addr, _, _ in reactors:
-                fills += src.bs_logs(addr, ws, we)
+                fills += src.bs_logs_v2(addr, ws, we) if src.v2 else src.bs_logs(addr, ws, we)
             hashes = sorted({f["tx"] for f in fills})
             bodies = src.tx_bodies(hashes)
             meta = {}
@@ -623,7 +693,8 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
             for h in hashes:
                 b = bodies.get(h) or {}
                 meta[h] = dict(input=b.get("input"), to=b.get("to"), **{"from": b.get("from")},
-                               gas_used=gas[h][0], gas_price=gas[h][1],
+                               gas_used=gas[h][0], gas_price=gas[h][1] if gas[h][1] is not None else
+                               (int(b["gasPrice"], 16) if b.get("gasPrice") else None),
                                max_prio=int(b["maxPriorityFeePerGas"], 16) if b.get("maxPriorityFeePerGas") else None)
             got = build_records(chain, kind_of, fills, meta, {})
             missing = sum(1 for h in hashes if h not in bodies)
@@ -655,6 +726,7 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
                 r["n_logs"] = len(ls) if lg2 is not None else None
                 r["swaps"], r["flash"] = dex_counts(lg2)
                 r["check"] = transfer_check(r, lg2)
+                r["flows"] = tx_flows(lg2, {r["filler"], r["tx_from"]})
         got.sort(key=lambda r: (r["block"], r["log_index"]))
         with open(path, "w") as f:
             json.dump(got, f)
@@ -672,17 +744,26 @@ def dex_sample_eth(src, recs, n, cache_dir, say):
     if os.path.exists(path):
         with open(path) as f:
             cache = json.load(f)
+    # the question is "what can a permissionless no-inventory filler get" -> sample the ADDRESSABLE fills (outside the
+    # RFQ window) first; a smaller random sample of the rest keeps the overall callback-share line honest
     priced = [r for r in recs if r.get("in_usd")]
-    big = sorted(priced, key=lambda r: -r["in_usd"])[:n // 2]
-    rnd = random.Random(7).sample(priced, min(len(priced), n - len(big)))
-    pick = list({r["tx"]: r for r in big + rnd}.values())
+    addr = [r for r in priced if r.get("phase") in ADDRESSABLE]
+    rest = [r for r in priced if r.get("phase") not in ADDRESSABLE]
+    rng = random.Random(7)
+    pick = rng.sample(addr, min(len(addr), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
+    pick = list({r["tx"]: r for r in pick}.values())
     for i, r in enumerate(pick):
         if r["tx"] not in cache:
             try:
                 d = src.bs_get(f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}/logs")
-                cache[r["tx"]] = [dict(address=(x.get("address") or {}).get("hash", "").lower(),
-                                       topics=[(t or "").lower() for t in (x.get("topics") or []) if t],
-                                       data=x.get("data") or "0x") for x in d.get("items") or []]
+                logs = [dict(address=(x.get("address") or {}).get("hash", "").lower(),
+                             topics=[(t or "").lower() for t in (x.get("topics") or []) if t],
+                             data=x.get("data") or "0x") for x in d.get("items") or []]
+                gu = None
+                if src.v2:
+                    t = src.bs_get(f"https://eth.blockscout.com/api/v2/transactions/{r['tx']}")
+                    gu = int(t.get("gas_used") or 0) or None
+                cache[r["tx"]] = dict(logs=logs, gas_used=gu)
             except Exception as e:
                 cache[r["tx"]] = None
                 say(f"    tx logs {r['tx'][:12]} failed ({str(e)[:40]})")
@@ -696,11 +777,17 @@ def dex_sample_eth(src, recs, n, cache_dir, say):
     for r in recs:
         by_tx[r["tx"]].append(r)
     for h in {r["tx"] for r in pick}:
-        lg = cache.get(h)
+        c = cache.get(h)
+        if isinstance(c, list):                       # cache from before gas_used was stored
+            c = dict(logs=c, gas_used=None)
+        lg = c.get("logs") if c else None
         for r in by_tx[h]:
+            if c and c.get("gas_used") and not r.get("gas_used"):
+                r["gas_used"], r["gas_est"] = c["gas_used"], False
             r["swaps"], r["flash"] = dex_counts(lg)
             r["n_logs"] = len(lg) if lg is not None else None
             r["check"] = transfer_check(r, lg)
+            r["flows"] = tx_flows(lg, {r["filler"], r["tx_from"]})
     return len(pick)
 
 
@@ -717,6 +804,7 @@ def price_all(chain, recs, a, cache_dir, say):
         if r.get("decoded"):
             b = r["ts"] // a.price_bucket
             need[b] |= {r["input_token"], weth} | {(o[0] if o[0] != NATIVE else weth) for o in r["outputs"]}
+            need[b] |= set((r.get("flows") or {}).keys())
     todo = [b for b, toks in need.items() if any((b, t) not in cache for t in toks)]
     say(f"  prices: {len(need):,} {a.price_bucket // 60}-min buckets, {len(todo):,} to fetch from DefiLlama")
     lock, done, last = threading.Lock(), [0], [time.time()]
@@ -756,16 +844,73 @@ def price_all(chain, recs, a, cache_dir, say):
         r["out_usd"] = sum(int(o[1]) / 10 ** p[1] * p[0] for o, p in zip(r["outputs"], outs)) if all(outs) else None
         r["fee_usd"] = sum(int(o[1]) / 10 ** p[1] * p[0] for o, p in zip(r["outputs"], outs)
                            if o[2] != r["swapper"]) if all(outs) else None
-        gas_wei = (r["gas_used"] or 0) * (r["gas_price"] or 0) + (r["l1_fee"] or 0)
-        r["gas_usd"] = gas_wei / 1e18 * pe[0] / max(r["fills_in_tx"], 1) if pe else None
+        r["eth_usd"] = pe[0] if pe else None
+        r["realized"] = r["flat"] = None
         if r["in_usd"] is not None and r["out_usd"] is not None:
             r["gross"] = r["in_usd"] - r["out_usd"]
-            r["net"] = r["gross"] - (r["gas_usd"] or 0)
             # a margin > 20 % of the order = a bad price (mock / illiquid token): kept in counts, out of $ stats
             r["outlier"] = abs(r["gross"]) > 0.2 * max(r["in_usd"], 1e-9)
             r["stable_pair"] = r["in_sym"].upper() in m.STABLE and r["out_sym"].upper() in m.STABLE
         else:
             r["gross"] = r["net"] = None
+    realize(recs, cache, a.price_bucket, weth)
+
+
+def realize(recs, cache, bucket, weth):
+    """REALIZED profit per tx from the filler side's token flows (tx_flows), WETH and ETH as one coin: the order's
+    native outputs are taken off the WETH balance (unwrap + pay is not a Transfer). flat = no leg left over bigger than
+    5 % of the tx's input $ -> the filler bought the outputs in the same tx (callback). A DEX that pays native ETH
+    straight to the filler is invisible -> a big -WETH leg -> not flat -> excluded (not counted as a loss).
+    The tx's realized $ is split over its fills by input $."""
+    by_tx = defaultdict(list)
+    for r in recs:
+        if r.get("decoded") and r.get("flows") is not None:
+            by_tx[r["tx"]].append(r)
+    for h, rs in by_tx.items():
+        b = rs[0]["ts"] // bucket
+        net = Counter({t: int(v) for t, v in rs[0]["flows"].items()})
+        for r in rs:
+            for o in r["outputs"]:
+                if o[0] == NATIVE:
+                    net[weth] -= int(o[1])
+        vals, ok = [], True
+        for t, v in net.items():
+            if not v:
+                continue
+            p = cache.get((b, t))
+            if not p:
+                ok = False
+                break
+            vals.append(v / 10 ** p[1] * p[0])
+        tin = sum(r["in_usd"] or 0 for r in rs)
+        if not ok or tin <= 0 or any(r.get("in_usd") is None for r in rs):
+            continue
+        real = sum(vals)
+        flat = max([abs(x) for x in vals] or [0]) <= 0.05 * tin
+        for r in rs:
+            r["realized"], r["flat"] = real * r["in_usd"] / tin, flat
+
+
+def apply_gas(recs):
+    """gas share of each fill in USD, NET = GROSS - gas. A fill without gas_used (Blockscout v2) takes the median
+    gas_used per fill of the sampled txs of the same filler (else of all sampled) -> gas_est = True (ESTIMATED)"""
+    known = defaultdict(list)
+    for r in recs:
+        if r.get("gas_used") and not r.get("gas_est"):
+            known[r["filler"]].append(r["gas_used"] / max(r["fills_in_tx"], 1))
+    allk = sorted(x for v in known.values() for x in v)
+    med = {f: sorted(v)[len(v) // 2] for f, v in known.items()}
+    for r in recs:
+        if not r.get("gas_used") or r.get("gas_est"):
+            g = med.get(r["filler"]) or (allk[len(allk) // 2] if allk else None)
+            r["gas_used"], r["gas_est"] = (int(g * max(r["fills_in_tx"], 1)) if g else None), True
+        if r.get("eth_usd") is None:
+            r["gas_usd"] = None
+        else:
+            wei = (r["gas_used"] or 0) * (r["gas_price"] or 0) + (r["l1_fee"] or 0)
+            r["gas_usd"] = wei / 1e18 * r["eth_usd"] / max(r["fills_in_tx"], 1)
+        r["net"] = r["gross"] - (r["gas_usd"] or 0) if r.get("gross") is not None else None
+        r["realized_net"] = r["realized"] - (r["gas_usd"] or 0) if r.get("realized") is not None else None
 
 
 # ------------------------------------------------------------------ report
@@ -819,6 +964,9 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
         bp = [10000 * r["gross"] / r["in_usd"] for r in pr if r["in_usd"]]
         L.append(f"  GROSS in bps of the order: p10 {fmt(pct(bp, .1), 1)} p50 {fmt(pct(bp, .5), 1)} p90 {fmt(pct(bp, .9), 1)}"
                  f" · gas per fill p50 ${fmt(pct([r['gas_usd'] for r in pr if r.get('gas_usd') is not None], .5), 3)}")
+        ge = sum(1 for r in pr if r.get("gas_est"))
+        if ge:
+            L.append(f"  gas used ESTIMATED for {ge}/{len(pr)} fills (median per filler of the sampled txs; v2 logs carry no gas)")
         st = [10000 * r["gross"] / r["in_usd"] for r in pr if r.get("stable_pair") and r["in_usd"]]
         if st:
             L.append(f"  cross-check stable->stable fills ({len(st)}, price noise ~0): GROSS bps p50 {pct(st, .5):.1f} "
@@ -871,6 +1019,26 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
         ck = [r["check"] for r in rs if r.get("check") is not None]
         if ck:
             L.append(f"  self-check decoded amounts == Transfer logs: {sum(ck)}/{len(ck)} ({100 * sum(ck) / len(ck):.0f} %)")
+        lr = [r for r in dec if r.get("realized_net") is not None]
+        cbf = [r for r in lr if (r.get("swaps") or 0) > 0 and r.get("flat")]
+        acb = [r for r in cbf if r["phase"] in ADDRESSABLE]
+        n_addr_all = sum(1 for r in dec if r.get("phase") in ADDRESSABLE)
+        n_addr_logs = sum(1 for r in lr if r["phase"] in ADDRESSABLE)
+        real30 = None
+        if lr:
+            rn = [r["realized_net"] for r in cbf]
+            L.append(f"  REALIZED on-chain (token flows of filler + sender; noise only on the leftover): fills with logs "
+                     f"{len(lr)} · flat DEX-callback {len(cbf)} ({100 * len(cbf) / len(lr):.0f} %) · their NET p10 "
+                     f"${fmt(pct(rn, .1), 2)} p50 ${fmt(pct(rn, .5), 2)} p90 ${fmt(pct(rn, .9), 2)} sum ${sum(rn):,.0f}")
+            if n_addr_logs:
+                an = [r["realized_net"] for r in acb]
+                real30 = sum(an) * (n_addr_all / n_addr_logs) * scale
+                L.append(f"  REALIZED, addressable phases: {len(acb)}/{n_addr_logs} addressable fills with logs are flat "
+                         f"DEX-callback · NET p50 ${fmt(pct(an, .5), 2)} sum ${sum(an):,.0f} -> scaled to all {n_addr_all} "
+                         f"addressable fills ≈ ${real30:,.0f}/30 d (all fillers of this kind)")
+                fa = Counter(r["filler"] for r in acb)
+                if acb:
+                    L.append(f"  flat DEX-callback fillers in the open phases: {len(fa)} · {share_line(fa, len(acb), 3)}")
         ap = [r for r in pr if r["phase"] in ADDRESSABLE]
         apn = sum(r["net"] for r in ap)
         app = sum(r["net"] for r in ap if r["net"] > 0)
@@ -902,7 +1070,7 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
                 conc.append("⚠ > 50 % concentration")
             L.append("  concentration: " + " · ".join(conc))
         summ[name] = dict(fills30=len(rs) * scale, vol30=sum(vol) * scale, net30=nsum * scale, pos30=pos * scale,
-                          addr_net30=apn * scale, addr_pos30=app * scale,
+                          addr_net30=apn * scale, addr_pos30=app * scale, real30=real30,
                           leader=cnt.most_common(1)[0][0], leader_share=cnt.most_common(1)[0][1] / len(rs))
     if failed is not None:
         cost = sum(m.ih(t.get("gas_used") or 0) * m.ih(t.get("effective_gas_price") or 0) + m.ih(t.get("l1_fee") or 0)
@@ -911,11 +1079,13 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
                  f"  {len(failed):,} txs ({len(failed) * scale:,.0f}/30 d) · gas {cost:.4f} ETH total "
                  f"({cost * scale:.4f} ETH/30 d) · senders {len({(t.get('from') or '').lower() for t in failed})}")
     L.append("\n== est. for us (ESTIMATED; RULE: build only if ≥ $500/month NET) ==")
-    L.append("  pie = ADDRESSABLE NET (fills outside the RFQ exclusive window), positive part = UPPER bound")
+    L.append("  OUR pie = REALIZED NET of flat DEX-callback fills outside the RFQ window (the only kind a no-inventory,")
+    L.append("  non-quoter filler can do). Price-based addressable NET shown for reference (5-min price noise: ± tens of bps)")
     for k, s in summ.items():
-        L.append(f"  {k:<17} fills/30 d {s['fills30']:,.0f} · leader {100 * s['leader_share']:.0f} % · addressable NET "
-                 f"${s['addr_net30']:,.0f} (pos ${s['addr_pos30']:,.0f}) → 2 % ${0.02 * s['addr_pos30']:,.0f} · 5 % "
-                 f"${0.05 * s['addr_pos30']:,.0f} · 10 % ${0.10 * s['addr_pos30']:,.0f} /month")
+        pie = max(s.get("real30") or 0, 0)
+        L.append(f"  {k:<17} fills/30 d {s['fills30']:,.0f} · leader {100 * s['leader_share']:.0f} % · price-based addressable "
+                 f"NET ${s['addr_net30']:,.0f} · REALIZED pie {'-' if s.get('real30') is None else f'${pie:,.0f}'}/30 d "
+                 f"→ 2 % ${0.02 * pie:,.0f} · 5 % ${0.05 * pie:,.0f} · 10 % ${0.10 * pie:,.0f} /month")
     if chain == "ethereum":
         L.append("  Ethereum NET is before builder tips paid in ETH (not visible in logs) -> too high")
     say("\n".join(L))
@@ -925,7 +1095,7 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
 FILL_COLS = ["ts", "block", "tx", "log_index", "kind", "reactor", "order_hash", "filler", "tx_from", "tx_to", "swapper",
              "style", "fills_in_tx", "decoded", "phase", "excl_winner", "override_bps", "after_start", "unit",
              "decay_frac", "prio_fee_wei", "improve_mps", "pair", "in_usd", "out_usd", "fee_usd", "gross", "gas_usd",
-             "net", "outlier", "swaps", "flash", "check", "max_prio", "approx"]
+             "net", "realized", "realized_net", "flat", "gas_est", "outlier", "swaps", "flash", "check", "max_prio", "approx"]
 
 
 def run_chain(chain, a, say):
@@ -956,6 +1126,9 @@ def run_chain(chain, a, say):
     n_dex = 0
     if not src.use_hs and recs and a.dex_sample:
         n_dex = dex_sample_eth(src, recs, a.dex_sample, cache_dir, say)
+        if not a.no_price:
+            price_all(chain, recs, a, cache_dir, say)          # prices for the tokens in the sampled flows
+    apply_gas(recs)
     failed = None
     if src.use_hs and recs and not a.no_failed:
         top = [f for f, _ in Counter(r["filler"] for r in recs if r["style"] == "contract").most_common(30)]
@@ -1064,7 +1237,7 @@ def probe(a, say):
                             fills[(lg.get("topic1") or "").lower()] = blocks.get(m.ih(lg["block_number"]), (0, 0))[0]
             else:
                 for _, addr, _, _ in reactors:
-                    for lg in src.bs_logs(addr, start, head):
+                    for lg in (src.bs_logs_v2(addr, start, head) if src.v2 else src.bs_logs(addr, start, head)):
                         fills[lg["topics"][1]] = lg["ts"]
         except SystemExit as e:
             L.append(f"  on-chain fills not fetched: {e}")
@@ -1101,7 +1274,9 @@ def main():
     ap.add_argument("--window-days", type=float, default=1.0, help="cache unit (one file per window)")
     ap.add_argument("--price-bucket", type=int, default=300, help="DefiLlama price bucket, seconds")
     ap.add_argument("--llama-threads", type=int, default=4)
-    ap.add_argument("--dex-sample", type=int, default=400, help="Ethereum: fill txs checked for DEX swaps (Blockscout v2)")
+    ap.add_argument("--dex-sample", type=int, default=400, help="Ethereum: addressable fill txs checked for DEX swaps + flows (Blockscout v2, 2 calls each) + 1/4 as many others")
+    ap.add_argument("--bs-logs", default="auto", choices=["auto", "api", "v2"],
+                    help="Ethereum log source: Blockscout /api getLogs or v2 pages (auto: v2 when /api answers 429)")
     ap.add_argument("--no-price", action="store_true")
     ap.add_argument("--no-failed", action="store_true", help="skip the failed-tx query (HyperSync chains)")
     ap.add_argument("--probe-minutes", type=float, default=0, help="> 0: order API probe instead of the study")

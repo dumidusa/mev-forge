@@ -181,6 +181,52 @@ def test_fill_log_and_transfer_check():
     assert u.transfer_check(rec, None) is None
 
 
+def test_iso_ts_and_gas():
+    assert u.iso_ts("2026-09-03T23:13:59.000000Z") == 1788477239       # date -u -d @1788477239 = that time
+    # filler A: one sampled tx used 200k gas for 2 fills -> 100k per fill; the unsampled single fill gets 100k
+    recs = [dict(filler="A", fills_in_tx=2, gas_used=200_000, gas_price=10 ** 9, l1_fee=0, eth_usd=3000.0, gross=5.0),
+            dict(filler="A", fills_in_tx=1, gas_used=None, gas_price=2 * 10 ** 9, l1_fee=0, eth_usd=3000.0, gross=1.0)]
+    u.apply_gas(recs)
+    assert abs(recs[0]["gas_usd"] - 0.3) < 1e-9 and abs(recs[0]["net"] - 4.7) < 1e-9 and not recs[0].get("gas_est")
+    # 100k x 2 gwei = 0.0002 ETH = $0.60
+    assert recs[1]["gas_est"] and recs[1]["gas_used"] == 100_000 and abs(recs[1]["net"] - 0.4) < 1e-9
+
+
+def test_tx_flows():
+    POOL, EOA = "0x" + "77" * 20, "0x" + "e0" * 20
+
+    def tr(token, frm, to, amt):
+        return dict(address=token, topics=[u.T_TRANSFER, "0x" + "00" * 12 + frm[2:], "0x" + "00" * 12 + to[2:]],
+                    data="0x" + format(amt, "064x"))
+    # callback: 1000 USDC in -> pool -> 0.50 WETH back -> 0.49 to the swapper -> 0.01 WETH left = profit (flat)
+    cb = [tr(USDC, SW, FILLER, 1000 * 10 ** 6), tr(USDC, FILLER, POOL, 1000 * 10 ** 6),
+          tr(WETH, POOL, FILLER, 5 * E18 // 10), tr(WETH, FILLER, SW, 49 * E18 // 100),
+          tr(WETH, FILLER, EOA, E18 // 100)]                       # sweep to the sender EOA = internal, not a loss
+    assert u.tx_flows(cb, {FILLER, EOA}) == {WETH: str(E18 // 100)}
+    # inventory: USDC stays, WETH leaves -> two big legs (not flat)
+    inv = [tr(USDC, SW, FILLER, 1000 * 10 ** 6), tr(WETH, FILLER, SW, 49 * E18 // 100)]
+    assert u.tx_flows(inv, {FILLER, EOA}) == {USDC: str(1000 * 10 ** 6), WETH: str(-49 * E18 // 100)}
+    assert u.tx_flows(None, {FILLER}) is None
+
+
+def test_realize_native_and_flat():
+    c = {(0, WETH): (3000.0, 18, "WETH")}
+    # native-out callback: +0.50 WETH from the pool, 0.49 ETH paid to the swapper -> +0.01 ETH = $30, flat
+    r = dict(tx="t", ts=0, decoded=True, flows={WETH: str(E18 // 2)}, outputs=[[u.NATIVE, str(49 * E18 // 100), SW]],
+             in_usd=1500.0)
+    u.realize([r], c, 300, WETH)
+    assert abs(r["realized"] - 30.0) < 1e-9 and r["flat"] is True
+    # DEX paid native ETH straight to the filler (no log): -0.49 ETH leg -> NOT flat (excluded, not a $1,470 loss)
+    r2 = dict(tx="t2", ts=0, decoded=True, flows={}, outputs=[[u.NATIVE, str(49 * E18 // 100), SW]], in_usd=1500.0)
+    u.realize([r2], c, 300, WETH)
+    assert r2["flat"] is False
+    # batch of 2 fills: the tx's realized $ is split by input $ (1:3)
+    a = dict(tx="b", ts=0, decoded=True, flows={WETH: str(E18 // 100)}, outputs=[], in_usd=100.0)
+    b = dict(tx="b", ts=0, decoded=True, flows={WETH: str(E18 // 100)}, outputs=[], in_usd=300.0)
+    u.realize([a, b], c, 300, WETH)
+    assert abs(a["realized"] - 7.5) < 1e-9 and abs(b["realized"] - 22.5) < 1e-9
+
+
 def test_abi_guards():
     # garbage must not decode (dirty address / offsets out of range)
     bad = b"\x00" * 31 + b"\x20" + b"\xff" * 64
