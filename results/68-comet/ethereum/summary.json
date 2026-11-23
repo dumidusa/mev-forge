@@ -1,8 +1,8 @@
 {
  "chain": "ethereum",
- "days": 7.0,
- "start": 26422827,
- "head": 26473079,
+ "days": 365.0,
+ "start": 23856909,
+ "head": 26473110,
  "markets": 6,
  "verified": 6,
  "open_now": [
@@ -13,24 +13,24 @@
   "weth",
   "wsteth"
  ],
- "for_sale_now_usd": 0.5139972062053512,
- "for_sale_open_usd": 0.5139972062053512,
- "absorbs": 45,
- "absorbed_usd30": 4609950.630191051,
- "buys": 60,
- "gross30": 279575.7090551592,
- "net30": 151255.49126907275,
- "net_month_median": 151255.49126907275,
- "buyer_leader": "0x5d1c00b0c10d2a4cf4c0ecaf091ee6d4f4f70c4a",
- "buyer_leader_share": 0.37058270157565576,
+ "for_sale_now_usd": 0.5195160023591481,
+ "for_sale_open_usd": 0.5195160023591481,
+ "absorbs": 585,
+ "absorbed_usd30": 4013654.203446419,
+ "buys": 871,
+ "gross30": 232156.85276627325,
+ "net30": 86636.08020838327,
+ "net_month_median": 1651.8354205949236,
+ "buyer_leader": "0x0037825fd75af7eeace28889665e3fac8fdb6300",
+ "buyer_leader_share": 0.20626038062388963,
  "top_market": "usdc",
- "top_market_share": 0.7334562073842054,
- "top_day": "2026-11-21",
- "top_day_share": 0.8460522148029301,
+ "top_market_share": 0.6573703745939753,
+ "top_day": "2026-01-31",
+ "top_day_share": 0.4778181013204415,
  "flash_style": [
-  58,
-  60
+  149,
+  150
  ],
- "disc_p50": 0.06133650007246405,
+ "disc_p50": 0.0602872800233798,
  "failed_calls": 0
 }

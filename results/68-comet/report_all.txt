@@ -1,5 +1,6 @@
 COMET all chains (from <chain>/summary.json) · $ per 30 d · ESTIMATED unless marked
   chain     days  mk   abs/30d $   buys     GROSS       NET     5 %    10 %    20 %  lead    for sale now (open)
-  ethereum     7   6   4,609,951     60   279,576   151,255   7,563  15,126  30,251   37%          1 (1)
-  TOTAL NET all buyers ≈ $151,255/30 d · us 5 % $7,563 · 10 % $15,126 · 20 % $30,251
-  rule: build only if est. NET for us >= $500/month -> ✅ at 20 %
+  ethereum   365   6   4,013,654    871   232,157    86,636   4,332   8,664  17,327   21%          1 (1)
+  TOTAL NET all buyers ≈ $86,636/30 d · us 5 % $4,332 · 10 % $8,664 · 20 % $17,327
+  median months summed ≈ $1,652/30 d all buyers · us 5 % $83
+  rule (5 % share, mean AND median month >= $500): 🟡 crash-only: mean $4,332 passes, a normal (median) month $83 does not -> only as a cheap add-on, never a focus

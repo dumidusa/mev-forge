@@ -155,6 +155,30 @@ def buy_economics(base_amt, coll_amt, p_base, p_coll):
     return base_usd, coll_usd, gross, (1 - base_usd / coll_usd) if coll_usd else None
 
 
+MAX_DISC = 0.15        # biggest protocol discount seen now on any market (EXACT, section 1)
+ORACLE_MARGIN = 0.10   # discount vs DefiLlama this far above the protocol's own -> oracle != market (ASSUMED)
+
+
+def oracle_mismatch(disc_mkt, disc_now, margin=ORACLE_MARGIN, cap=MAX_DISC):
+    """True when the buyer's discount vs DefiLlama is far outside what quoteCollateral can give:
+    above the asset's protocol discount (or the cap if the asset is gone) + margin, or a premium below -margin.
+    -> the protocol oracle did not match the market (broken feed / mock price): CLAUDE.md says exclude it."""
+    if disc_mkt is None:
+        return False
+    return disc_mkt > (disc_now if disc_now is not None else cap) + margin or disc_mkt < -margin
+
+
+def verdict_text(mean_us, median_us, rule=500):
+    """RULE: build only if est. NET for us >= $500/month. Mean AND the median month must pass:
+    a mean carried by crash months alone is not a monthly income."""
+    if mean_us >= rule and median_us >= rule:
+        return f"✅ >= ${rule}/month (mean ${mean_us:,.0f} · median month ${median_us:,.0f})"
+    if mean_us >= rule:
+        return (f"🟡 crash-only: mean ${mean_us:,.0f} passes, a normal (median) month ${median_us:,.0f} does not "
+                f"-> only as a cheap add-on, never a focus")
+    return f"❌ < ${rule}/month (mean ${mean_us:,.0f} · median month ${median_us:,.0f})"
+
+
 def link_absorbs_buys(absorbs, buys):
     """per (comet, asset): each buy -> the last absorb at or before it (same tx = 0 delay); each absorb -> first buy after.
     rows need comet, asset, block, ts, tx, log_index. Mutates: buy['since_absorb_blocks'/'_s'], buy['same_tx_absorb'],
@@ -556,11 +580,15 @@ def run_chain(name, a, say):
         markets = {k: v for k, v in markets.items() if k in a.markets.split(",")}
 
     # head: RPC, else HyperSync height
-    try:
-        head, head_ts = ch.head()
-    except Exception:
-        head = ch.head_hs() - 1
+    if a.head:
+        head = a.head
         head_ts = ch.block_ts(head)
+    else:
+        try:
+            head, head_ts = ch.head()
+        except Exception:
+            head = ch.head_hs() - 1
+            head_ts = ch.block_ts(head)
     start = ch.start_block(head, head_ts, a.days)
     say(f"\n{name}: blocks {start:,}-{head:,} ({a.days} d, start found by timestamp) · logs via "
         f"{'HyperSync' if ch.use_hs else 'Blockscout'} · {len(markets)} markets")
@@ -621,6 +649,10 @@ def run_chain(name, a, say):
             b["base_amt"] or 0, b["coll_amt"] or 0, pb[0] if pb else None, pc[0] if pc else None) \
             if b["base_amt"] is not None and b["coll_amt"] is not None else (None, None, None, None)
         b["disc_now"] = ai["disc"] if ai else None
+        if oracle_mismatch(b["disc_mkt"], b["disc_now"]):
+            # keep the raw numbers in the CSV, drop the row from every $ sum (CLAUDE.md: oracle != DefiLlama -> exclude)
+            b["flag"], b["gross_raw"], b["lot_raw"] = "oracle_mismatch", b["gross"], b["lot_usd"]
+            b["gross"] = b["lot_usd"] = None
         if time.time() - t_last > 15:
             t_last = time.time()
             say(f"    prices {i + 1}/{len(buys)}")
@@ -662,6 +694,15 @@ def run_chain(name, a, say):
         with open(txc, "w") as f:
             json.dump(ch.tx_cache, f)
     px.save()
+    # bribe for buys NOT looked up = their GROSS x the $-weighted bribe share of the looked-up ones (ESTIMATED)
+    seen = [b for b in buys if b.get("bribe_usd") is not None and (b.get("gross") or 0) > 0]
+    bshare = (sum(b["bribe_usd"] for b in seen) / sum(b["gross"] for b in seen)) if seen else None
+    if bshare is not None:
+        for b in buys:
+            if b.get("bribe_usd") is None and b.get("gross") is not None:
+                b["bribe_usd"], b["bribe_src"] = max(b["gross"], 0) * bshare, "share"
+            elif b.get("bribe_usd") is not None and not b.get("bribe_src"):
+                b["bribe_src"] = "tx"
     gas_seen = [b["gas_usd"] for b in buys if b.get("gas_usd") is not None]
     gas_med = statistics.median(gas_seen) if gas_seen else 0.0
     for b in buys:
@@ -681,7 +722,7 @@ def run_chain(name, a, say):
                "to_buy_blocks", "to_buy_s", "same_tx_buy"])
     write_csv(os.path.join(out, "buys.csv"), buys,
               ["ts", "block", "tx", "market", "comet", "sym", "asset", "base_sym", "base_amt", "coll_amt", "base_usd",
-               "lot_usd", "gross", "disc_mkt", "disc_now", "gas_usd", "gas_src", "bribe_usd", "bribe_capped", "exit_usd", "net", "buyer", "winner",
+               "lot_usd", "gross", "disc_mkt", "disc_now", "flag", "gross_raw", "lot_raw", "gas_usd", "gas_src", "bribe_usd", "bribe_src", "bribe_capped", "exit_usd", "net", "buyer", "winner",
                "contract", "sel", "swaps", "flash", "prio_gwei", "since_absorb_blocks", "since_absorb_s", "same_tx_absorb"])
     mrows = []
     for s in states.values():
@@ -836,6 +877,12 @@ def report(name, a, ch, states, absorbs, debts, buys, start, head, head_ts):
     if g:
         L.append(f"  GROSS all buyers: +sum ${gpos:,.0f} (≈ ${gpos * scale:,.0f}/30 d) · per buy p10 ${fmt(pct(g, .1), 2)} "
                  f"p50 ${fmt(pct(g, .5), 2)} p90 ${fmt(pct(g, .9), 2)}")
+    bad = [r for r in buys if r.get("flag") == "oracle_mismatch"]
+    if bad:
+        L.append(f"  EXCLUDED {len(bad)} buys: oracle price != DefiLlama (discount > protocol + {ORACLE_MARGIN:.0%}) · "
+                 f"raw GROSS ${sum(r['gross_raw'] or 0 for r in bad):,.0f} · "
+                 + ", ".join(sorted({f"{r['market']}/{r['sym']} {time.strftime('%Y-%m-%d', time.gmtime(r['ts']))} "
+                                     f"disc {r['disc_mkt']:.0%}" for r in bad})))
         L.append(f"  NET (- gas OBSERVED/median, - builder bribe OBSERVED (ETH), - DEX exit {a.exit_bps} bps ASSUMED): +sum ${npos:,.0f} "
                  f"(≈ ${npos * scale:,.0f}/30 d) · per buy p10 ${fmt(pct(net, .1), 2)} p50 ${fmt(pct(net, .5), 2)} "
                  f"p90 ${fmt(pct(net, .9), 2)} · negative {sum(1 for x in net if x < 0)}")
@@ -873,7 +920,7 @@ def report(name, a, ch, states, absorbs, debts, buys, start, head, head_ts):
         pr = [r["prio_gwei"] for r in buys if r.get("prio_gwei") is not None]
         L.append(f"  gas per buy tx (OBSERVED, L2 = without L1 data fee): p50 ${pct(gs, .5):.2f} p90 ${pct(gs, .9):.2f}"
                  + (f" · priority p50 {pct(pr, .5):.3f} gwei p90 {pct(pr, .9):.3f}" if pr else ""))
-    brs = [r for r in buys if r.get("bribe_usd") is not None]
+    brs = [r for r in buys if r.get("bribe_src") == "tx"]
     if brs:
         bsum = sum(r["bribe_usd"] for r in brs)
         gsum = sum(max(r.get("gross") or 0, 0) for r in brs)
@@ -882,6 +929,9 @@ def report(name, a, ch, states, absorbs, debts, buys, start, head, head_ts):
                  f"{100 * bsum / gsum:.0f} % of their GROSS · per buy share p50 {100 * (pct(shares, .5) or 0):.0f} % p90 "
                  f"{100 * (pct(shares, .9) or 0):.0f} % · capped look-ups {sum(1 for r in brs if r.get('bribe_capped'))}"
                  if gsum else f"  builder bribes ${bsum:,.0f} on {len(brs)} buys")
+        est = [r for r in buys if r.get("bribe_src") == "share"]
+        if est:
+            L.append(f"  the other {len(est)} buys: bribe = GROSS x {100 * bsum / gsum:.0f} % (ESTIMATED, same share)" if gsum else "")
     # --- per market x month
     L.append("\n== 4. per market x month: absorbs · absorbed $ · buys · GROSS $ · NET $ (bought = window open) ==")
     mm = defaultdict(lambda: [0, 0.0, 0, 0.0, 0.0])
@@ -920,9 +970,7 @@ def report(name, a, ch, states, absorbs, debts, buys, start, head, head_ts):
     for lbl, k, s in (("one market", km, sm), ("one day", kd, sd), ("one month", kmo, smo)):
         if s is not None:
             L.append(f"  concentration {lbl}: {k} = {100 * s:.0f} % of NET" + ("  ⚠ > 50 %" if s > 0.5 else ""))
-    best = 0.2 * net30
-    verdict = "✅ >= $500/month at 20 %" if best >= 500 else "❌ < $500/month even at 20 % share"
-    L.append(f"  verdict ({name} alone): {verdict}")
+    L.append(f"  verdict ({name} alone, 5 % share = a new bot): {verdict_text(.05 * net30, .05 * (pct(mvals, .5) or 0))}")
     L.append("  lost try: ETH = private bundle (no fee if not included) · L2 = public mempool/sequencer: a reverted buy "
              "pays gas (cents)")
     if ch.failed:
@@ -960,7 +1008,9 @@ def merge(out_dir):
                  f"{fmt(r.get('for_sale_now_usd')):>10} ({fmt(r.get('for_sale_open_usd'))})")
     L.append(f"  TOTAL NET all buyers ≈ ${tot:,.0f}/30 d · us 5 % ${.05 * tot:,.0f} · 10 % ${.1 * tot:,.0f} · "
              f"20 % ${.2 * tot:,.0f}")
-    L.append("  rule: build only if est. NET for us >= $500/month -> " + ("✅ at 20 %" if .2 * tot >= 500 else "❌ even at 20 %"))
+    med = sum(r.get("net_month_median") or 0 for r in rows)   # sum of per-chain median months (rough, ESTIMATED)
+    L.append(f"  median months summed ≈ ${med:,.0f}/30 d all buyers · us 5 % ${.05 * med:,.0f}")
+    L.append("  rule (5 % share, mean AND median month >= $500): " + verdict_text(.05 * tot, .05 * med))
     with open(os.path.join(out_dir, "report_all.txt"), "w") as f:
         f.write("\n".join(L) + "\n")
     print("\n".join(L))
@@ -975,6 +1025,7 @@ def main():
     ap.add_argument("--max-tx", type=int, default=400, help="tx look-ups (winner, swaps, gas) per chain, biggest buys first")
     ap.add_argument("--exit-bps", type=float, default=30, help="DEX exit cost of the bought collateral (ASSUMED 0.30 %%)")
     ap.add_argument("--out-dir", default="results/68-comet")
+    ap.add_argument("--head", type=int, default=0, help="pin the end block (re-use cached logs of an earlier run)")
     ap.add_argument("--state-only", action="store_true", help="verify markets + reserves/target/for sale NOW, no logs")
     ap.add_argument("--merge", action="store_true", help="only merge <chain>/summary.json into report_all.txt")
     a = ap.parse_args()

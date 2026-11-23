@@ -85,6 +85,22 @@ def test_buy_economics():
     assert c.buy_economics(1, 1, None, 2.0) == (None, None, None, None)
 
 
+def test_oracle_mismatch():
+    # 2026-05-09 rsETH case (OBSERVED): 12,426 rsETH bought for 0.000124 WETH -> discount 100 % vs protocol 2.8 %
+    assert c.oracle_mismatch(1.0, 0.028) is True
+    assert c.oracle_mismatch(0.0603, 0.06) is False          # normal buy: market discount = protocol discount
+    assert c.oracle_mismatch(0.213, 0.15) is False           # COMP 21.3 % vs 15 %: inside +10 pp (5-min price lag)
+    assert c.oracle_mismatch(0.26, None) is True             # asset gone: cap 15 % + 10 pp = 25 %
+    assert c.oracle_mismatch(-0.11, 0.05) is True            # paid 11 % ABOVE market -> wrong price too
+    assert c.oracle_mismatch(None, 0.05) is False
+
+
+def test_verdict_text():
+    assert c.verdict_text(600, 550).startswith("✅")
+    assert c.verdict_text(4332, 83).startswith("🟡")          # ETH 365 d: crash months carry the mean
+    assert c.verdict_text(400, 900).startswith("❌")
+
+
 def test_int256():
     assert c.to_int256(5) == 5
     assert c.to_int256((1 << 256) - 7) == -7          # negative reserves -> always open (reserves < target)
