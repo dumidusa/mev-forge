@@ -718,9 +718,18 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
             with open(key) as f:
                 act = json.load(f)
         else:
-            act = [r[1] for r in reactors if src.has_fills(r[1], start, head)]
-            with open(key, "w") as f:
-                json.dump(act, f)
+            # a reactor with fills in ANY cached window is active, no presence call (2026-11-23: a timed-out check
+            # marked ExclDutch, 60k fills, as idle). Only reactors never seen in the cache are checked.
+            seen = set()
+            for fn in os.listdir(cache_dir):
+                pr = fn[:-5].split("_") if fn.endswith(".json") else []
+                if len(pr) == 4 and pr[0] == chain and pr[1].isdigit() and pr[2].isdigit() and pr[3].isdigit():
+                    with open(os.path.join(cache_dir, fn)) as f:
+                        seen |= {x.get("reactor") for x in json.load(f)}
+            act = [r[1] for r in reactors if r[1] in seen or src.has_fills(r[1], start, head)]
+            if not src.idle_assumed:                          # a failed check is never cached
+                with open(key, "w") as f:
+                    json.dump(act, f)
         say(f"  reactors with fills in the range: {len(act)}/{len(reactors)} (the others are not queried per window)")
         reactors = [r for r in reactors if r[1] in act]
     bps = (head - start) / max(t_head - t_start, 1)              # blocks per second, measured
