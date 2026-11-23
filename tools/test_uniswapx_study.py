@@ -237,6 +237,36 @@ def test_abi_guards():
         pass
 
 
+def test_sample_per_reactor_and_tail():
+    # 2 reactors: A has 1,000 addressable fills, B only 10 -> B must still be sampled; the top-2 |GROSS| of A are TAIL
+    import tempfile
+
+    class FakeSrc:
+        v2 = False
+
+        def bs_get(self, url):
+            return {"items": []}
+
+    recs = []
+    for i in range(1000):
+        recs.append(dict(tx=f"0xa{i:05d}", reactor="A", in_usd=100.0, gross=float(i % 7), phase="open",
+                         filler="0xf", tx_from="0xe", outputs=[], ts=0, fills_in_tx=1, outlier=False))
+    recs[3]["gross"], recs[9]["gross"] = 50_000.0, -80_000.0          # the tail (|GROSS|), sign does not matter
+    recs[5]["gross"], recs[5]["outlier"] = 9e9, True                   # price outlier never counts as tail
+    for i in range(10):
+        recs.append(dict(tx=f"0xb{i:05d}", reactor="B", in_usd=100.0, gross=1.0, phase="decay",
+                         filler="0xf", tx_from="0xe", outputs=[], ts=0, fills_in_tx=1, outlier=False))
+    with tempfile.TemporaryDirectory() as d:
+        n = u.dex_sample_eth(FakeSrc(), recs, 20, d, lambda *_: None, tail=2)
+    tails = sorted(r["tx"] for r in recs if r.get("tail"))
+    assert len(tails) == 4, tails                                       # 2 per reactor
+    assert {"0xa00003", "0xa00009"} <= set(tails) and "0xa00005" not in tails
+    sampled_b = sum(1 for r in recs if r["reactor"] == "B" and r.get("flows") is not None)
+    assert sampled_b == 10                                             # all of B (10 < n) despite A's 1,000
+    sampled_a = sum(1 for r in recs if r["reactor"] == "A" and r.get("flows") is not None)
+    assert sampled_a == 22 and n == 32                                 # A: 2 tail + 20 body (no non-addressable rows)
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

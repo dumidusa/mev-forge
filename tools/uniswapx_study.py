@@ -774,8 +774,9 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
     return recs
 
 
-def dex_sample_eth(src, recs, n, cache_dir, say):
-    """Ethereum: Blockscout v2 logs for a sample of fill txs (biggest $ half + random half) -> DEX swaps + self-check"""
+def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
+    """Ethereum: Blockscout v2 logs for a sample of fill txs (per reactor: top `tail` addressable by |GROSS| + n random
+    addressable + n/4 others) -> DEX swaps + self-check + token flows"""
     path = os.path.join(cache_dir, "ethereum_txlogs.json")
     cache = {}
     if os.path.exists(path):
@@ -783,11 +784,20 @@ def dex_sample_eth(src, recs, n, cache_dir, say):
             cache = json.load(f)
     # the question is "what can a permissionless no-inventory filler get" -> sample the ADDRESSABLE fills (outside the
     # RFQ window) first; a smaller random sample of the rest keeps the overall callback-share line honest
-    priced = [r for r in recs if r.get("in_usd")]
-    addr = [r for r in priced if r.get("phase") in ADDRESSABLE]
-    rest = [r for r in priced if r.get("phase") not in ADDRESSABLE]
+    # PER REACTOR (one busy reactor must not eat the whole sample) + the TAIL: the top-`tail` addressable fills by
+    # price-based |GROSS| are always checked on-chain, because a few huge fills decide the pie and their price-based
+    # margin is the noisiest (crash minutes: 5-min prices lag the market by up to ~10 %, OBSERVED 2026-10-29)
     rng = random.Random(7)
-    pick = rng.sample(addr, min(len(addr), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
+    pick = []
+    for reactor in sorted({r["reactor"] for r in recs}):
+        priced = [r for r in recs if r["reactor"] == reactor and r.get("in_usd") and r.get("gross") is not None]
+        addr = [r for r in priced if r.get("phase") in ADDRESSABLE]
+        rest = [r for r in priced if r.get("phase") not in ADDRESSABLE]
+        top = sorted((r for r in addr if not r.get("outlier")), key=lambda r: -abs(r["gross"]))[:tail]
+        for r in top:
+            r["tail"] = True
+        body = [r for r in addr if not r.get("tail")]
+        pick += top + rng.sample(body, min(len(body), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
     pick = list({r["tx"]: r for r in pick}.values())
     for i, r in enumerate(pick):
         if r["tx"] not in cache:
@@ -1068,11 +1078,30 @@ def report(chain, a, recs, reactors, days, failed, n_dex, say):
                      f"{len(lr)} · flat DEX-callback {len(cbf)} ({100 * len(cbf) / len(lr):.0f} %) · their NET p10 "
                      f"${fmt(pct(rn, .1), 2)} p50 ${fmt(pct(rn, .5), 2)} p90 ${fmt(pct(rn, .9), 2)} sum ${sum(rn):,.0f}")
             if n_addr_logs:
-                an = [r["realized_net"] for r in acb]
-                real30 = sum(an) * (n_addr_all / n_addr_logs) * scale
-                L.append(f"  REALIZED, addressable phases: {len(acb)}/{n_addr_logs} addressable fills with logs are flat "
-                         f"DEX-callback · NET p50 ${fmt(pct(an, .5), 2)} sum ${sum(an):,.0f} -> scaled to all {n_addr_all} "
-                         f"addressable fills ≈ ${real30:,.0f}/30 d (all fillers of this kind)")
+                # BODY = random addressable sample, scaled to all non-tail addressable fills · TAIL = the top fills by
+                # |price GROSS|, all checked on-chain -> counted exactly once, never scaled
+                n_tail = sum(1 for r in dec if r.get("phase") in ADDRESSABLE and r.get("tail"))
+                body_logs = sum(1 for r in lr if r["phase"] in ADDRESSABLE and not r.get("tail"))
+                an = [r["realized_net"] for r in acb if not r.get("tail")]
+                tl = [r for r in acb if r.get("tail")]
+                body30 = sum(an) * ((n_addr_all - n_tail) / body_logs) * scale if body_logs else 0.0
+                tail30 = sum(r["realized_net"] for r in tl) * scale
+                real30 = body30 + tail30
+                L.append(f"  REALIZED, addressable BODY (random sample): {len(an)}/{body_logs} sampled fills are flat "
+                         f"DEX-callback · NET p10 ${fmt(pct(an, .1), 2)} p50 ${fmt(pct(an, .5), 2)} p90 ${fmt(pct(an, .9), 2)} "
+                         f"sum ${sum(an):,.0f} -> scaled to {n_addr_all - n_tail} fills ≈ ${body30:,.0f}/30 d")
+                tl_all = [r for r in lr if r["phase"] in ADDRESSABLE and r.get("tail")]
+                if tl_all:
+                    gp = sum(r["net"] for r in tl_all if r.get("net") is not None)
+                    L.append(f"  REALIZED, addressable TAIL (top {n_tail} by |price GROSS|, all checked): {len(tl_all)} with logs · "
+                             f"price-based NET ${gp:,.0f} vs REALIZED (flat callback only) ${sum(r['realized_net'] for r in tl):,.0f} "
+                             f"({len(tl)} flat) ≈ ${tail30:,.0f}/30 d")
+                    for r in sorted(tl, key=lambda r: -r["realized_net"])[:5]:
+                        L.append(f"    {time.strftime('%Y-%m-%d', time.gmtime(r['ts']))} {r['phase']:<11} {r['pair']:<14} "
+                                 f"in ${r['in_usd']:,.0f} · price NET ${r['net']:,.0f} · REALIZED ${r['realized_net']:,.0f} · "
+                                 f"filler {r['filler'][:10]} · tx {r['tx'][:12]}")
+                L.append(f"  REALIZED pie (body + tail) ≈ ${real30:,.0f}/30 d (all fillers of this kind)"
+                         + (f" · ⚠ tail = {100 * tail30 / real30:.0f} %" if real30 > 0 and tail30 / real30 > .5 else ""))
                 fa = Counter(r["filler"] for r in acb)
                 if acb:
                     L.append(f"  flat DEX-callback fillers in the open phases: {len(fa)} · {share_line(fa, len(acb), 3)}")
@@ -1162,7 +1191,7 @@ def run_chain(chain, a, say):
         price_all(chain, recs, a, cache_dir, say)
     n_dex = 0
     if not src.use_hs and recs and a.dex_sample:
-        n_dex = dex_sample_eth(src, recs, a.dex_sample, cache_dir, say)
+        n_dex = dex_sample_eth(src, recs, a.dex_sample, cache_dir, say, a.tail_top)
         if not a.no_price:
             price_all(chain, recs, a, cache_dir, say)          # prices for the tokens in the sampled flows
     apply_gas(recs)
@@ -1313,6 +1342,7 @@ def main():
     ap.add_argument("--window-days", type=float, default=1.0, help="cache unit (one file per window)")
     ap.add_argument("--price-bucket", type=int, default=300, help="DefiLlama price bucket, seconds")
     ap.add_argument("--llama-threads", type=int, default=4)
+    ap.add_argument("--tail-top", type=int, default=25, help="Ethereum: the top N addressable fills per reactor by |price GROSS| are always checked on-chain (the tail decides the pie)")
     ap.add_argument("--dex-sample", type=int, default=400, help="Ethereum: addressable fill txs checked for DEX swaps + flows (Blockscout v2, 2 calls each) + 1/4 as many others")
     ap.add_argument("--bs-logs", default="auto", choices=["auto", "api", "v2"],
                     help="Ethereum log source: Blockscout /api getLogs or v2 pages (auto: v2 when /api answers 429)")
