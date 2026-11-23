@@ -1,0 +1,58 @@
+{
+ "chain": "ethereum",
+ "days": 3.0,
+ "start_block": 26453886,
+ "head_block": 26475408,
+ "reactors": [
+  [
+   "V2Dutch",
+   "0x00000011f84b9aa48e5f8aa8b9897600006289be",
+   "v2",
+   false
+  ],
+  [
+   "V3Dutch",
+   "0x0000000015757c461808ea25eb309638b62681cf",
+   "v3",
+   false
+  ],
+  [
+   "ExclDutch",
+   "0x6000da47483062a0d734ba3dc7576ce6a0b645c4",
+   "excl",
+   false
+  ],
+  [
+   "ExclDutch-v1.0",
+   "0xe80bf394d190851e215d5f67b67f8f5a52783f1e",
+   "excl",
+   false
+  ]
+ ],
+ "price_bucket_s": 300,
+ "dex_sample": 485,
+ "summary": {
+  "V2Dutch": {
+   "fills30": 56170.0,
+   "vol30": 1508508966.1636677,
+   "net30": 1499428.0547165067,
+   "pos30": 2367038.1881795563,
+   "addr_net30": 284118.7318766592,
+   "addr_pos30": 407903.6569628941,
+   "real30": 39377.55615663959,
+   "leader": "0x225a38bc71102999dd13478bfabd7c4d53f2dc17",
+   "leader_share": 0.45985401459854014
+  },
+  "ExclDutch": {
+   "fills30": 6460.0,
+   "vol30": 197098910.88738066,
+   "net30": -167135.88459062815,
+   "pos30": 300570.4039531908,
+   "addr_net30": -167135.88459062815,
+   "addr_pos30": 300570.4039531908,
+   "real30": -4051.2714785351386,
+   "leader": "0xeff6cb8b614999d130e537751ee99724d01aa167",
+   "leader_share": 0.21826625386996903
+  }
+ }
+}
