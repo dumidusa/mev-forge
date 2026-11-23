@@ -58,6 +58,7 @@ contracts/test/fixtures/progress*.txt
 docs/private/
 /results/57-svr-public/cache/
 /results/58-flash-census/_cache/
+/results/71-eth-liq-bundle/cache.json
 /results/65-drill/_run/
 /results/65-drill/anvil.log
 /results/65-drill/drill_*.md

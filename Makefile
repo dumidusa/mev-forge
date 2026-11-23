@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch research-ethbundle backtest
 
 test:
 	go test ./... -count=1
@@ -137,6 +137,10 @@ research-flash:
 # track #1 Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d. Base needs ENVIO_API_TOKEN
 research-dutch:
 	./tools/research_all.sh dutch
+
+# idea E: Ethereum liquidations by Flashbots-style bundle, 90 d (ENVIO_API_TOKEN); ETHB_DAYS=7 = sample first
+research-ethbundle:
+	./tools/research_all.sh ethbundle
 
 # who won the newest dry run's races (priority, gas per liquidation, batching); PUBLIC=1 recommended
 research-winners:

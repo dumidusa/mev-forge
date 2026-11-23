@@ -36,6 +36,10 @@
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
+#   make research-ethbundle  idea E: Ethereum liquidations by Flashbots-style bundle (Aave v3 + Spark + Morpho, 90 d):
+#                          SVR / public split, winners' builder payment, est. for us at 2/5/10 %. Needs ENVIO_API_TOKEN
+#                          (HyperSync logs); bribes via Blockscout, prices DefiLlama, no other key (~20-40 min)
+#                          (ETHB_DAYS=7 for a sample first · ETHB_SOURCE=rpc ETHB_BLOCKS=7000 = last ~1 day, no key)
 #   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
 #                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
 #                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
@@ -99,6 +103,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
 [ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
+[ "$MODE" = "ethbundle" ] && KEYS=""    # HyperSync via ENVIO_API_TOKEN (checked by the tool) or ETHB_SOURCE=rpc; Blockscout + DefiLlama
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -290,6 +295,20 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "flash" ]; then
   done
   say ""
   say "Report:  results/58-flash-census/<chain>_<date>_<N>d/report.txt · clusters.csv · bots.csv · txs.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "ethbundle" ]; then
+  # 2026-11-22 idea E step 1: Ethereum liquidations by bundle -> SVR share, open part, bribes, est. for us
+  if [ "${ETHB_SOURCE:-auto}" = "rpc" ]; then
+    run "idea E ETH bundle liqs: last ${ETHB_BLOCKS:-7000} blocks (rpc)" "$PY" tools/eth_bundle_liq.py --source rpc --blocks "${ETHB_BLOCKS:-7000}"
+  elif [ -n "${ENVIO_API_TOKEN:-}" ]; then
+    run "idea E ETH bundle liqs: ${ETHB_DAYS:-90} days (HyperSync)" "$PY" tools/eth_bundle_liq.py --source hypersync --days "${ETHB_DAYS:-90}"
+  else
+    skip "idea E ETH bundle liqs" "ENVIO_API_TOKEN not set (or ETHB_SOURCE=rpc for the last ~1 day)"
+  fi
+  say ""
+  say "Report:  results/71-eth-liq-bundle/report.txt · liqs.csv · summary.json"
   ok=0
 fi
 
