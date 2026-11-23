@@ -820,16 +820,15 @@ def collect(chain, a, src, reactors, start, head, t_start, t_head, cache_dir, sa
 
 
 def needs_full(c, rs):
-    """a logs-only cache entry is exact enough UNLESS: the log list may be cut (exactly 50 = one Blockscout page), a
-    fill pays native ETH, a fill is in the TAIL, or the logs-only flows leave a negative WETH leg (ETH that moved
-    without a Transfer). Only those txs pay the 3+ extra calls (internal txs is a slow endpoint, OBSERVED)"""
+    """the extra 3+ calls (all log pages, internal txs = native ETH) are paid only where the number matters and
+    logs-only can be wrong: the TAIL (a few huge fills decide the pie) and V2 open-phase fills whose log list may be
+    cut (exactly 50 = one Blockscout page). Cloud Blockscout allows ~30 calls then 429 for ~10 min (OBSERVED
+    2026-11-23) -> full accounting for all ~950 sampled txs ≈ 10 h. Body fills stay logs-only (invisible native ETH
+    -> not flat -> excluded = LOWER bound); other cut lists are left unmeasured (flows None)"""
     lg = c.get("logs")
-    if lg is None or len(lg) == 50:
+    if any(r.get("tail") for r in rs):
         return True
-    if any(r.get("tail") or any(o[0] == NATIVE for o in r["outputs"]) for r in rs):
-        return True
-    f = tx_flows(lg, {rs[0]["filler"], rs[0]["tx_from"]}) or {}
-    return int(f.get(WETH["ethereum"], "0")) < 0
+    return lg is not None and len(lg) == 50 and any(r["kind"] == "v2" and r.get("phase") in ADDRESSABLE for r in rs)
 
 
 def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
@@ -898,7 +897,8 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
             r["n_logs"] = len(lg) if lg is not None else None
             r["check"] = transfer_check(r, lg)
             nat = c.get("native") if c else None
-            r["flows"] = tx_flows(lg, {r["filler"], r["tx_from"]}, native=nat, weth=WETH["ethereum"])
+            cut = lg is not None and len(lg) == 50 and c.get("v") != 2      # maybe one page of more -> not measured
+            r["flows"] = None if cut else tx_flows(lg, {r["filler"], r["tx_from"]}, native=nat, weth=WETH["ethereum"])
             r["native_seen"] = nat is not None
     return len(pick)
 
