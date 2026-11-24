@@ -78,6 +78,7 @@ Score ≥ 6 → research now · 4–5 → queue · < 4 → park.
 | I11 | other OEV markets (API3 OEV, RedStone Atom) on smaller chains | 6 | 2 scored | 🟡 tool ✅ 2026-11-03 (`tools/oev_bids.py`, results/51: bid / GROSS per chain, like R20) · run `make research-unmeasured` |
 | H8-C1 | Base flash arb through DEX venues we do not decode (H8 "other" cluster) | 7 | 2 scored | measure inside M3: name the venues (results/58) |
 | H8-C2 | Ethereum vault mint/redeem flash arb (Yield Basis, ERC-4626) — data for F1 | 5 | 2 scored | queue with F1; one bot 98 % in 22 h, NET needs traces |
+| S1 | ⭐ **startup: verified signing machine** (reproducible OS + verified state + revm sim; v2 post-quantum) — not MEV, own company | – | 💡 idea | plan in `docs/STARTUP.md` · no code before Dec 11 checkpoint |
 | I12 | **hidden-door scan**: who profits, by calling WHICH function? → unknown doors | 7 | ✅ tested 2026-11-01 | ❌ Base, 3 windows: no open door ≥ $500/month (results/48); `make research-doors` monthly |
 
 ## Cards: flash-loan ideas (2026-10-21)
