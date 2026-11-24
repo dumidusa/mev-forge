@@ -40,6 +40,9 @@ func usage() {
       X5: local Uniswap V3 / Slipstream quotes vs the DEX quoter at the same block (wei-exact or exit 1)
   liqbot mevshare-listen [--duration 48h] [--out-dir results/mevshare]
       ETH track #3: READ-ONLY MEV-Share hint listener (SSE): hints/day by kind, swap pools, raw events saved (sends nothing)
+  liqbot mevshare-dry [--duration 24h] [--gas 250000] [--bid-share 0.90] [--out-dir results/75-mevshare-dry]
+      ETH track #3 step 1 DRY RUN: per V2/V3 swap hint, the best 2-pool backrun on cloned pools (GROSS, NET), then
+      did it land, was it backrun, by whom. Report every 10 min + CSV (sends nothing)
   liqbot m3-detect [--duration 1h] [--max-usd 20000] [--tip-share 0.56]
   liqbot hyper-arb [--duration 1h] [--max-usd 2000] [--poll 4s]   HyperEVM 2-pool arb DRY RUN (idea F, sends nothing)
       M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)
@@ -84,6 +87,8 @@ func main() {
 		os.Exit(cmdClmmCheck(os.Args[2:]))
 	case "m3-detect":
 		os.Exit(cmdM3Detect(os.Args[2:]))
+	case "mevshare-dry":
+		os.Exit(cmdMevShareDry(os.Args[2:]))
 	case "hyper-arb":
 		os.Exit(cmdHyperArb(os.Args[2:]))
 	case "mevshare-listen":

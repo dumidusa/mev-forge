@@ -240,7 +240,7 @@ func cmdHyperArb(args []string) int {
 	d := fs.Duration("duration", time.Hour, "how long to follow")
 	maxUSD := fs.Float64("max-usd", 2000, "largest arb input searched, USD (also capped by Morpho's balance)")
 	minNet := fs.Float64("min-net-usd", 0.01, "log a gap when NET >= this")
-	gas := fs.Uint64("gas", 260000, "gas per arb tx (OBSERVED p50 of winners 252k, results/72; flash + 2 swaps)")
+	gas := fs.Uint64("gas", 320000, "gas per arb tx: HyperArb.arb() 294k (CL+CL) / 238k (CL+V2) on a fork + 21k base + calldata (OBSERVED 2026-11-23)")
 	prio := fs.Float64("prio-gwei", 0.1, "priority fee we would pay (winners' gas price p50 0.19 gwei at base 0.1, results/72)")
 	span := fs.Int("span", 3, "bitmap words loaded each side of the price word")
 	maxRange := fs.Uint64("max-range", 200, "blocks per eth_getLogs (node limit 1,000)")

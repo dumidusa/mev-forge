@@ -584,3 +584,23 @@ func TestStaleRepeatedReparksYieldTheLane(t *testing.T) {
 		t.Fatal("an included plan's age must be reset")
 	}
 }
+
+// 2026-11-24 bug: a plan that keeps re-parking must keep its age past 6 h (the A1 lanes were held for 5 days).
+func TestPruneKeepsAgeOfRepark(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := &Sender{}
+	s.SetClock(func() time.Time { return now })
+	s.firstPark = map[string]time.Time{"hog": now.Add(-48 * time.Hour), "gone": now.Add(-48 * time.Hour)}
+	s.lastPark = map[string]time.Time{"hog": now.Add(-1 * time.Minute), "gone": now.Add(-7 * time.Hour)}
+	s.pruneParkedLocked()
+	if got, ok := s.firstPark["hog"]; !ok || !got.Equal(now.Add(-48*time.Hour)) {
+		t.Fatalf("hog lost its age: %v %v", got, ok)
+	}
+	if _, ok := s.firstPark["gone"]; ok {
+		t.Fatal("a position not parked for 7 h must be forgotten")
+	}
+	// priority after 48 h of holding: 10 min / (10 min + 48 h) ≈ 0.35 % of the original
+	if a := agedPriority(500, 48*time.Hour); a != 1 {
+		t.Fatalf("aged priority %d, want 1 (500 x 600 / 173400 = 1.73 -> 1)", a)
+	}
+}

@@ -99,3 +99,45 @@ Fork replay of real liquidations (writes `test/fixtures/replays.json`, not in gi
     forge test --match-contract ReplayMorpho -vv
 
 `make research` (full) runs all of this too.
+
+---
+
+# HyperArb.sol: idea F step 2 (HyperEVM DEX arbitrage, Morpho flash, nothing deployed)
+
+```text
+bot ──arb(token, amountIn, minProfit, deadline, route)──► HyperArb
+        Morpho.flashLoan(token, amountIn)  (fee 0)
+          └► onMorphoFlashLoan: hop 1 (token → X) ─► hop 2 (X → token) [2..4 hops]
+             approve Morpho exactly amountIn ─► Morpho pulls it back
+        profit = balance after − before ≥ minProfit, else REVERT (only gas lost: ~$0.004 at 0.2 gwei)
+        profit → OWNER in the same tx
+```
+
+| Rule (guidelines) | How |
+|---|---|
+| only the bot starts, only the owner sweeps (§2) | immutable `BOT`, `OWNER` (must differ; no extra bots) |
+| callbacks: real caller AND our own call (§2) | `onMorphoFlashLoan`: `msg.sender == MORPHO` + transient `stage == ARB`; swap callbacks: `msg.sender == expectedPool`, once, at most what we offered |
+| never lose money (§3) | balance before/after, `minProfit`, `deadline`, `CannotRepay` early revert |
+| weird tokens (§4) | no-return tokens OK; exact approve to Morpho (pulled fully → allowance back to 0, USDT-style safe) |
+| HyperEVM specifics (VERIFY) | Cancun opcodes (TSTORE/TLOAD, PUSH0, MCOPY) run on HyperEVM: eth_call of test init code (OBSERVED 2026-11-23) · callback names from each pool's bytecode: `uniswapV3SwapCallback` (PRJX, UltraSolid, Hybra clone impl `0xa421…`, CL 0x07e6, V3 0x2dc0), `hyperswapV3SwapCallback` 0xfa85398b (HyperSwap V3) · HyperSwap V2 fee 30 bps EXACT on 19/19 swaps |
+
+Route = hops of 41 bytes `pool (20) | flags (1) | tokenOut (20)`; flags bit0 = Uniswap V2 fork pair (else a V3-style
+CL pool); the last tokenOut must be the borrowed token.
+
+| Suite | Runs | Proves |
+|---|---|---|
+| `HyperArb.t.sol` (26) | offline, mocks with the real call order (V2 pair with the real K check) | hand-computed profit 34,816,575 (CL → V2), both callback names, USDT-style token, saved tokens never count as profit, 9 attacks / re-entry that must fail, every error path, 256-run fuzz: profit == the V2 formula exactly |
+| `HyperArbFork.t.sol` (4) | fork of HyperEVM (`HYPEREVM_FORK_RPC`), real Morpho + real pools | a whale swap opens a gap: CL→CL (HyperSwap V3 → PRJX) profit == the pools' own swap-and-revert quotes **to the wei** (24.25 USDC, 294k gas); CL→V2 (PRJX → HyperSwap V2) == quote + 30 bps hand formula to the wei (238k gas); no gap → revert; stranger → NotBot |
+
+Coverage (offline suite): `HyperArb.sol` 98.9 % lines · 99.3 % statements · **100 % branches** · 100 % functions.
+
+Slither 0.10.4 on HyperArb: 14 results, 0 real: divide-before-multiply = the route-length check · reentrancy-1/2/3 =
+transient bookkeeping guarded by `stage` + `expectedPool` (re-entry test: Busy) · unused return = getReserves'
+timestamp · timestamp = the deadline · low-level calls = the SafeERC20-style token calls · naming = immutables.
+
+Run (cloud): `tools/forge_cloud.sh --match-contract HyperArb` · fork:
+`HYPEREVM_FORK_RPC=https://rpc.hyperliquid.xyz/evm tools/forge_cloud.sh --match-contract HyperArbFork --rpc-url $HYPEREVM_FORK_RPC --fork-retries 12 --fork-retry-backoff 5000`.
+The public node answers state reads at "latest" whatever block the fork pins (OBSERVED): fine for these equality
+tests; an archive RPC pins one block properly.
+
+Before deploy (guidelines §10): a fresh-eyes review of HyperArb.sol by a separate agent or person: NOT done yet.

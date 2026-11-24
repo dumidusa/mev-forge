@@ -703,6 +703,8 @@ type rawReceipt struct {
 	Status            string   `json:"status"`
 	GasUsed           string   `json:"gasUsed"`
 	EffectiveGasPrice string   `json:"effectiveGasPrice"`
+	From              string   `json:"from"`
+	To                string   `json:"to"`
 	Logs              []rawLog `json:"logs"`
 }
 
@@ -787,7 +789,8 @@ func (c *Client) BlockReceipts(ctx context.Context, n uint64) ([]Receipt, error)
 	p := &parser{}
 	out := make([]Receipt, 0, len(rr))
 	for _, r := range rr {
-		rc := Receipt{TxHash: strings.ToLower(r.TxHash), TxIndex: p.qty(r.TxIndex), Status: p.qty(r.Status), GasUsed: p.qty(r.GasUsed)}
+		rc := Receipt{TxHash: strings.ToLower(r.TxHash), TxIndex: p.qty(r.TxIndex), Status: p.qty(r.Status), GasUsed: p.qty(r.GasUsed),
+			From: strings.ToLower(r.From), To: strings.ToLower(r.To)}
 		rc.EffectiveGasPrice = p.big(r.EffectiveGasPrice)
 		for _, rl := range r.Logs {
 			l, err := rl.parse()
