@@ -33,3 +33,11 @@ interface IAavePool {
     function liquidationCall(address collateralAsset, address debtAsset, address user, uint256 debtToCover, bool receiveAToken)
         external;
 }
+
+/// Uniswap V2 pair (Uniswap/v2-core contracts/UniswapV2Pair.sol) and its forks (HyperSwap V2 on HyperEVM:
+/// getReserves read by liqbot hyper-arb, fee 30 bps EXACT on 19/19 real swaps, results/73): input is sent
+/// first, then swap(amount0Out, amount1Out, to, data) checks K with the 0.3 % fee; empty data = no callback.
+interface IUniV2Pair {
+    function getReserves() external view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast);
+    function swap(uint256 amount0Out, uint256 amount1Out, address to, bytes calldata data) external;
+}

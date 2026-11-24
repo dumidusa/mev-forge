@@ -48,3 +48,18 @@ the server (all 138 pools) gives the real "would send" count and the catchable $
 Algebra pools (Nest, `0x5f95…`: 2nd-largest venue by swaps), PancakeSwap-V3-style `0x2566…`, V4-style / custom PMMs:
 no exact maths in `internal/clmm` yet · 3-pool cycles · HyperCore legs · ordering inside a block (official docs not
 reachable from the cloud session).
+
+## Step 2: the contract (`contracts/src/HyperArb.sol`, nothing deployed)
+
+Morpho flash (fee 0) → 2–4 hops (V3-style CL with either callback name, Uniswap V2 pairs) → repay → profit ≥ minProfit
+to OWNER, else revert. Details + test table: `contracts/README.md` (HyperArb section).
+
+| Proof | Result | Label |
+|---|---|---|
+| Fork, CL→CL (HyperSwap V3 → PRJX), real Morpho | profit = the pools' own quotes **to the wei** (24.25 USDC on a whale-opened gap) | EXACT |
+| Fork, CL→V2 (PRJX → HyperSwap V2 WHYPE/USD₮0) | = PRJX quote + 30 bps hand formula, to the wei | EXACT |
+| Gas of `arb()` | 294k (CL+CL) / 238k (CL+V2) + 21k base → dry run `--gas` default now **320k** | OBSERVED |
+| Offline | 26 tests, 100 % branches, fuzz 256 runs | — |
+| V2 liquidity | HyperSwap V2 WHYPE/USDC pair ≈ $1 · WHYPE/USD₮0 ≈ $950 (the deepest V2 pair in the list) | OBSERVED |
+
+Gas in $ (ESTIMATED): 320k × (0.1 base + 0.1 tip) gwei × HYPE $62 ≈ **$0.004 per try** (a lost try = a revert costs less).
