@@ -1,0 +1,86 @@
+# 75 · MEV-Share backrun DRY RUN (track #3 step 1)
+
+**Question:** for every MEV-Share hint with a visible Uniswap V2 / V3 swap on a pool we model, what is the best
+2-pool backrun (size, GROSS, NET after gas + bid)? Then, did the hint land, and was it backrun, by whom?
+
+Tool: `liqbot mevshare-dry` (cmd/liqbot/mevshare_dry.go). It never signs or sends anything. No keys.
+
+```text
+SSE hint ──► V2/V3 swap with amounts on a watched pool? ──no──► counted (hidden / other DEX / not watched)
+               │ yes (unknown pool: load its pair's pools on the fly, tokens marked * = UNVERIFIED)
+               ▼
+   clone the pair's pools (book head) ──► hint swap = tx 0 ──► backrun.Replay ──► best 2-pool cycle
+   (V3: the log IS the new state · V2: reserves + in − out)                       size · GROSS · NET
+                                                                                   └► "WOULD SEND" if NET ≥ $0.10
+block N ──► receipts ──► book (exact) + replay of the real block (the real gap at the user's tx)
+                     └► landing check: hint's swap log (pool + topic + data) in N? tx index · next tx = rival?
+```
+
+NET = GROSS − gas × base fee − bid · bid = 90 % × (GROSS − gas) to the builder (ASSUMED) · gas 250k (ASSUMED,
+step 2 fork tests replace it).
+
+## Checks (2026-11-23, this cloud session, public RPC)
+
+| Check | Result | Label |
+|---|---|---|
+| unit tests (V2 maths, hint → state, NET, landing, selftest pick) | pass, hand-computed (V2 backrun: profit 2,144.431969 Y, NET $213.69) | EXACT |
+| book vs replay end state, mainnet | 1,320 / 1,320 (selftest 4 min) · 2,004 / 2,004 (live 5 min) | OBSERVED |
+| `-selftest`: first swap per pair in each block = a fake hint, decided on the pre-block state | 52 hints, 52 landed; the one gap: predicted **$0.0126**, real block **$0.0126** | OBSERVED |
+| real hints carry swap amounts? (60 s sample, 767 hints) | 45 V2 + 39 V3 swaps WITH data · 10 V3 hidden (`0x`) | OBSERVED |
+
+## First live window (15 min, 2026-11-23 ~10:17 UTC) — too short for $, only "does it work"
+
+All OBSERVED unless marked.
+
+| Line | 15 min |
+|---|---|
+| hints · swap hints | 12,974 · 1,291 (≈ 1.25M hints/day, ≈ 124k swap hints/day ESTIMATED ×96) |
+| V2/V3 amounts hidden · other DEX only · pool not watched | 109 · 271 · 583 |
+| evaluated on our pools (start 61 pools / 12 pairs → 133 / 38 after 26 found from hints) | 328 |
+| gaps ≥ $0.50 after a hint | **0** (biggest $0.16, XEN*/WETH) |
+| landed within 3 blocks | 225 / 328 (69 %) |
+| next tx touched the pair (rival backrun) | 8 (4 % of landed) · 0x5597…9ce5 6, 0x1f2f…f387 2 ⚠️ one = 75 % |
+| real blocks, all senders: gaps ≥ $0.50 | 1 (biggest **$174.68 WXRP*/WETH**, not from a hint) |
+| book vs replay end state | 7,481 / 7,481 exact |
+| decision time, hint → decided | p50 647 ms · p90 1.85 s ⚠️ (queue behind block RPC + pool lookups; fixed, see below) |
+
+```text
+── mevshare-dry (FINAL, 15m0s, OBSERVED unless marked) ──
+hints 12974 · swap hints 1291 · V2/V3 amounts hidden 109 · other DEX only 271 · pool not watched 583 · evaluated 328 (no gap ≥ $0.50: 328)
+book: 133 pools on 38 pairs (discovered 26, lookups failed 0) · blocks 78 (fails 10) · replay end state exact 7481 / 7481 · V2 hint off-state 0
+real blocks (all txs on our pools, any sender): gaps ≥ $0.50 1 · closed by the next tx on the pair 0 · biggest gap seen $174.6754 (WXRP*/WETH) · biggest after a hint $0.1625 (XEN*/WETH)
+decision time (hint received -> decided, incl. queue): p50 646.683ms p90 1.851447s max 4.679334s
+finished rows 328 · landed 225 (69 %) · next tx touched the pair (a rival backrun) 8 (4 % of landed)
+```
+
+## Second window (10 min, after the latency fix: block RPC in its own goroutine)
+
+| Line | 10 min (OBSERVED) |
+|---|---|
+| hints · swap hints · evaluated | 10,391 · 815 · 222 |
+| gaps after a hint ≥ $0.50 | **11**, GROSS p50 $0.93 · max $1.17 · sum $9.11 → none had NET ≥ $0.10 after gas (WOULD SEND 0) |
+| real blocks, all senders: gaps ≥ $0.50 | 23 (8 closed by the next tx) · biggest **$1,504 USDC/WETH**, not from a hint |
+| landed · rival backrun | 106 / 222 (48 %) · 16 (15 % of landed), 4 bots, top 31 % |
+| decision time, known pools | p50 **2.3 ms** (was 647 ms) · p90 2.0 s ⚠️ |
+| decision time, after a pool lookup (19 hints) | p50 1.7 s |
+| replay exact | 4,313 / 4,313 |
+
+⚠️ p90 2 s: a pool lookup (RPC, ~1.7 s) still runs inline and the hints behind it wait. OK for a dry run (it measures
+$); must go async before live sending (step 3).
+
+## What this means (so far)
+
+- Matches results/66 (est. you ~$187/month): 2-pool V2/V3 backruns of MEV-Share hints are SMALL. 15 min proves
+  the tool, not the money. → the 24 h run on the A1 decides.
+- `pool not watched` is big (216 of 489 swap hints in 5 min): most are long-tail tokens with ONE pool on our
+  venues (no 2nd pool = no 2-pool arb). Multi-hop (A → WETH → B) and V4 are the next coverage levers, but only if
+  the 24 h data shows money near them.
+
+## Run
+
+```bash
+./bin/liqbot mevshare-dry -duration 24h
+```
+
+Out: `results/75-mevshare-dry/mevshare_dry_<block>.csv` (one row per hint × pair, git-ignored) + raw hints
+`raw-YYYYMMDD.jsonl.gz` + a report every 10 min on stdout.

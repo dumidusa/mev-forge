@@ -38,6 +38,7 @@ type V2Pool struct {
 	R0, R1         uint256.Int
 	FeeBps         uint64 // getFee: out of 10,000
 	Factory        string
+	Uni            bool // a Uniswap V2 pair (univ2.go): 997/1000 maths, Sync(uint112,uint112), fixed fee
 }
 
 func mul(a, b *uint256.Int) (*uint256.Int, error) {
@@ -209,6 +210,9 @@ func (p *V2Pool) AmountOut(amountIn *uint256.Int, zeroForOne bool) (*uint256.Int
 	if amountIn == nil || amountIn.IsZero() {
 		return nil, ErrBadInput
 	}
+	if p.Uni {
+		return p.uniAmountOut(amountIn, zeroForOne)
+	}
 	fee, err := mul(amountIn, uint256.NewInt(p.FeeBps))
 	if err != nil {
 		return nil, err
@@ -279,7 +283,11 @@ func (p *V2Pool) AmountOut(amountIn *uint256.Int, zeroForOne bool) (*uint256.Int
 
 // Apply a Sync log (the only event that changes what a swap reads). Other logs: no change.
 func (p *V2Pool) Apply(l eth.Log) (bool, error) {
-	if len(l.Topics) == 0 || strings.ToLower(l.Topics[0]) != TopicSyncV2 {
+	want := TopicSyncV2
+	if p.Uni {
+		want = TopicSyncUniV2
+	}
+	if len(l.Topics) == 0 || strings.ToLower(l.Topics[0]) != want {
 		return false, nil
 	}
 	if len(l.Data) < 64 {

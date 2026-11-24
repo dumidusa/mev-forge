@@ -302,10 +302,29 @@ func cmdMevShareListen(args []string) int {
 	}()
 	fmt.Printf("mevshare  READ-ONLY listener on %s for %s · raw events -> %s (gzip JSONL per UTC day) · sends nothing\n", *url, *dur, *outDir)
 	bad := 0
+	msStream(ctx, *url, func(p []byte) {
+		var e msEvent
+		if json.Unmarshal(p, &e) != nil {
+			bad++
+			return
+		}
+		st.add(e)
+		_ = raw.write(stampLine(p, time.Now()))
+	})
+	save()
+	if bad > 0 {
+		fmt.Printf("mevshare  %d payloads were not valid JSON (skipped)\n", bad)
+	}
+	return 0
+}
+
+// msStream follows the SSE stream until ctx ends: every data payload to onData (same goroutine); reconnects with
+// a backoff of 1 s doubling to 32 s after a drop, an HTTP error or 90 s of silence (not even a keepalive).
+func msStream(ctx context.Context, url string, onData func([]byte)) {
 	wait := time.Second
 	client := &http.Client{} // no overall timeout: a stream stays open; idle is watched by readSSE
 	for ctx.Err() == nil {
-		req, _ := http.NewRequestWithContext(ctx, "GET", *url, nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 		req.Header.Set("Accept", "text/event-stream")
 		resp, err := client.Do(req)
 		if err == nil && resp.StatusCode != 200 {
@@ -314,15 +333,7 @@ func cmdMevShareListen(args []string) int {
 		}
 		if err == nil {
 			wait = time.Second
-			err = readSSE(ctx, resp.Body, 90*time.Second, func(p []byte) {
-				var e msEvent
-				if json.Unmarshal(p, &e) != nil {
-					bad++
-					return
-				}
-				st.add(e)
-				_ = raw.write(stampLine(p, time.Now()))
-			})
+			err = readSSE(ctx, resp.Body, 90*time.Second, onData)
 			resp.Body.Close()
 		}
 		if ctx.Err() != nil {
@@ -337,9 +348,4 @@ func cmdMevShareListen(args []string) int {
 			wait *= 2
 		}
 	}
-	save()
-	if bad > 0 {
-		fmt.Printf("mevshare  %d payloads were not valid JSON (skipped)\n", bad)
-	}
-	return 0
 }

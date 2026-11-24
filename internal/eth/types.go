@@ -46,6 +46,7 @@ type Receipt struct {
 	Status            uint64
 	GasUsed           uint64
 	EffectiveGasPrice *big.Int
+	From, To          string // lowercase (To empty for a contract creation)
 	Logs              []Log
 }
 

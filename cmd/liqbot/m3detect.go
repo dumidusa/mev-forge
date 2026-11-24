@@ -670,6 +670,11 @@ func receiptLogs(ctx context.Context, c *eth.Client, h chain.Header, ours map[st
 	if err != nil {
 		return nil, err
 	}
+	return poolLogs(rs, h, ours)
+}
+
+// poolLogs: the pool events of block h's receipts kept for `ours` (nil = all), each stamped with its tx index.
+func poolLogs(rs []eth.Receipt, h chain.Header, ours map[string]bool) ([]eth.Log, error) {
 	var out []eth.Log
 	for _, r := range rs {
 		for _, l := range r.Logs {
@@ -680,7 +685,7 @@ func receiptLogs(ctx context.Context, c *eth.Client, h chain.Header, ours map[st
 				continue
 			}
 			switch strings.ToLower(l.Topics[0]) {
-			case clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn, clmm.TopicSyncV2:
+			case clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn, clmm.TopicSyncV2, clmm.TopicSyncUniV2:
 				l.TxIndex = r.TxIndex
 				out = append(out, l)
 			}
