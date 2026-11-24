@@ -380,7 +380,7 @@ func (m *M1) detectWaiting(ev strategy.Event, a *Anticipated) []strategy.Opportu
 		}
 		h := g[0].h
 		return append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: a.Block.Number,
-			Key: WaitKey(h.Key, &w), EstNetCents: cents(est), Payload: c, Groups: gs})
+			Key: WaitKey(h.Key, &w), EstNetCents: cents(est), Payload: c, Groups: gs, Waiting: true})
 	}
 	var out []strategy.Opportunity
 	// W6.6 step 3: an SVR round's leftovers always share ONE tx per market (1 lane = 1 batch); its order is the

@@ -108,3 +108,27 @@ func TestEarlySkipsAlreadyLiquidatable(t *testing.T) {
 		t.Fatal("stuck positions are not early chances")
 	}
 }
+
+// AUDIT 2026-11-24: a liquidation our price calls healthy before AND after its block was always UNEXPLAINED. Two
+// known causes get their own class: the tx wrote the SVR price itself (AUCTION), or the market is priced by a POLLED
+// feed (SVR, read once per range batch). Position: healthy at ETH 2,000 (max borrow 17,200 > 17,000 debt).
+func TestClassifyAuctionAndPolled(t *testing.T) {
+	d, _, o := earlyDetector(t)
+	d.classes, d.firstLive = map[string]int{}, 50
+	var k morpho.PosKey
+	for pk := range d.ms.S.Positions {
+		k = pk
+	}
+	pos := *d.ms.S.Positions[k]
+	x := morphoLiq{key: k, pre: &pos, preM: *d.ms.S.Markets[k.Market], prePrice: o.Price, preOK: true, tx: "0x1"}
+	b := chain.Header{Number: 100, Timestamp: 1_700_000_000}
+	d.classifyMorpho(x, b, true)
+	x.auction = true
+	d.classifyMorpho(x, b, true)
+	x.auction = false
+	o.Feeds[0].Mode = oracle.FeedPolled // an SVR feed: polled, no event
+	d.classifyMorpho(x, b, true)
+	if d.classes[ClsUnexplained] != 1 || d.classes[ClsAuction] != 1 || d.classes[ClsPolled] != 1 {
+		t.Fatalf("classes %v, want UNEXPLAINED 1 (event feed) + AUCTION 1 + POLLED 1", d.classes)
+	}
+}

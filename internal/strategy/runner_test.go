@@ -496,3 +496,36 @@ func TestMayResend(t *testing.T) {
 		t.Fatal("not live")
 	}
 }
+
+// AUDIT 2026-11-24: under validity-only a normal hit is refused BEFORE Simulate (no quotes, no L1 fee read); a
+// waiting chance is still simulated, and the post-Simulate rule stays for a plan that is not waiting after all.
+type countSim struct {
+	fake
+	sims int
+}
+
+func (c *countSim) Simulate(ctx context.Context, o Opportunity) (Plan, error) {
+	c.sims++
+	return c.fake.Simulate(ctx, o)
+}
+
+func TestValidityOnlyRefusesNormalHitsBeforeSimulate(t *testing.T) {
+	normal, wait, liar := opp("normal", 900), opp("wait", 900), opp("liar", 900)
+	wait.Waiting, liar.Waiting = true, true
+	f := &countSim{fake: fake{name: "m1", opps: []Opportunity{normal, wait, liar}, plans: map[string]Plan{
+		"normal": {NetCents: 800, SizeCents: 1}, "wait": {NetCents: 800, SizeCents: 1, Waiting: true}, "liar": {NetCents: 800, SizeCents: 1}}}}
+	l := lim
+	l.ValidityOnly = true
+	r := NewRunner(nil, nil, nil)
+	if err := r.Add(f, l); err != nil {
+		t.Fatal(err)
+	}
+	ds := r.Handle(context.Background(), Event{})
+	got := map[string]string{}
+	for _, d := range ds {
+		got[d.Key] = d.Action
+	}
+	if f.sims != 2 || got["normal"] != validityOnlyWhy || got["wait"] != "dry-run" || got["liar"] != validityOnlyWhy {
+		t.Fatalf("simulated %d (want 2: wait + liar), decisions %v", f.sims, got)
+	}
+}

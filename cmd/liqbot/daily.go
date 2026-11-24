@@ -84,8 +84,8 @@ func dailyReport(day string, liqs, races map[string]int, st strategy.Stats, bals
 	fmt.Fprintf(&b, "chain: %d liquidations by all bots (%s)\n", total, strings.Join(parts, " · "))
 	if len(races) > 0 { // our plan vs each real Morpho race: in time = we were in it (won or outbid)
 		in := races["in-time"] + races["in-time-waiting"]
-		fmt.Fprintf(&b, "races: in time %d (waiting %d) · late %d · dropped %d · no plan %d\n",
-			in, races["in-time-waiting"], races["late"], races["dropped"], races["no-plan"])
+		fmt.Fprintf(&b, "races: in time %d (waiting %d, on a lane at the race %d) · late %d · dropped %d · no plan %d\n",
+			in, races["in-time-waiting"], races["waiting-on-lane"], races["late"], races["dropped"], races["no-plan"])
 	}
 	fmt.Fprintf(&b, "M1 since start: detected %d · simulated %d · sent %d · landed %d · reverted %d · lost %d\n",
 		st.Detected, st.Simulated, st.Sent, st.Landed, st.Reverted, st.Lost)

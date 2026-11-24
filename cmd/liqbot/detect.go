@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/protocols/aave"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/dumidu/mev-sim/internal/validity"
 	"github.com/holiman/uint256"
 )
 
@@ -421,6 +423,14 @@ func cmdDetect(args []string) int {
 	fmt.Printf("svr feeds %d known Chainlink SVR aggregators -> %d of our feeds polled from the start (%s + %s)\n",
 		len(svrFeeds), nSVR, filepath.Join("config", cfg.Chain+"_svr_feeds.json"), svrPath)
 	logs.addrs = append(logs.addrs, osy.S.Aggregators)
+	// AUDIT 2026-11-24: the SVR aggregators left the list above (polled), so the classifier never saw their
+	// SecondaryRoundIdUpdated and every auction liquidation looked UNEXPLAINED. Their logs ride on the same call
+	// (-range-whole: filtered here, 0 extra RPC; else 12 more addresses in one filter)
+	svrAddrs := make([]string, len(svrFeeds))
+	for i, a := range svrFeeds {
+		svrAddrs[i] = a.String()
+	}
+	logs.addrs = append(logs.addrs, func() []string { return svrAddrs })
 	var svrLeft *svrLeftState
 	if *m1SVR && *m1Wait {
 		if *svrProvenPath == "" {
@@ -1718,6 +1728,12 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 		tx               string
 	}
 	var aLiqs []aLiq
+	svrTx := map[string]bool{} // txs that wrote an SVR price (their liquidations = the auction)
+	for _, l := range all {
+		if len(l.Topics) > 0 && strings.EqualFold(l.Topics[0], oracle.TopicSecondaryRoundIdUpdated) {
+			svrTx[l.TxHash] = true
+		}
+	}
 	for _, l := range all {
 		if len(l.Topics) == 0 {
 			continue
@@ -1729,6 +1745,7 @@ func (d *detector) applyBlock(ctx context.Context, b chain.Header, live bool) er
 			if !ok {
 				continue
 			}
+			x.auction = svrTx[x.tx]
 			if p := d.ms.S.Positions[x.key]; p != nil {
 				pc := *p
 				x.pre = &pc
@@ -2086,6 +2103,7 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 			Payload: &liquidation.Batch{Block: tip, Hits: d.m1Hits, Env: d.snapshot(d.m1Hits)}})
 		d.m1Hits = nil // handed off: the next block starts a new slice
 	}
+	d.unstick(closed)
 	for _, f := range closed {
 		m := d.ms.S.Markets[f.Key.Market]
 		why := "healthy again"
@@ -2196,6 +2214,7 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 				f.Key.String(), d.sym(h.Best.Coll)+"/"+d.sym(h.Best.Debt), fmt.Sprintf("%.6f", h.HF), "", "", "", "", fmt.Sprintf("%.2f", h.Best.BonusUSD))
 		}
 		for _, f := range closed {
+			delete(d.aStuck, f.Key) // see unstick
 			d.out.Printf("GONE   aave   %s after %d blocks\n", short(f.Key), tip.Number-f.FirstBlock)
 		}
 	}
@@ -2208,6 +2227,16 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		d.anticipateSVR(tip) // W6.6: leftover plans for the primary rounds of this scan
 	}
 	return s
+}
+
+// unstick (AUDIT 2026-11-24): "stuck" = unhealthy when we started (left alone by every bot so far), so no plan. It
+// was never cleared: a position that later turned healthy (repaid, price up) and came back NEAR liquidation was
+// skipped by the waiting planner for the whole run (A1: 5 days, 16 STUCK liquidations by others on Nov 21). A flag
+// that closes (healthy again, debt gone) ends it: the next time the position is a normal one.
+func (d *detector) unstick(closed []*liq.Flag[morpho.PosKey, liq.MorphoHit]) {
+	for _, f := range closed {
+		delete(d.stuck, f.Key)
+	}
 }
 
 // buildTxs (W3.4): encode our Liquidator call for every Morpho hit, as the executor will.
@@ -2540,6 +2569,8 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 			cls = ClsUnexplained
 		case !hBefore.Healthy:
 			cls = ClsMissed
+		case x.auction:
+			cls = ClsAuction
 		case o != nil && o.OK:
 			if hAfter, err := morpho.CheckHealth(x.pre, &a, &o.Price); err == nil && !hAfter.Healthy {
 				cls = ClsSameBlock
@@ -2548,6 +2579,9 @@ func (d *detector) classifyMorpho(x morphoLiq, b chain.Header, live bool) {
 			}
 		default:
 			cls = ClsUnexplained
+		}
+		if cls == ClsUnexplained && polledPrice(o) {
+			cls = ClsPolled
 		}
 	}
 	if cls == ClsMissed && m != nil && d.dustMiss(m.Params.LoanToken, x.repaid) {
@@ -2700,6 +2734,12 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 	d.raceN[r]++
 	d.auction.note(tx, k.Market)
 	d.mon.raceVerdict(r)
+	if r == "in-time-waiting" && d.dsh != nil && d.dsh.lanes != nil && onLane(d.dsh.lanes(), k) {
+		// AUDIT 2026-11-24: "in-time-waiting" = parked at SOME point before the race (maybe days ago, then queued
+		// behind other plans). This one counts only a position whose tx sat on a lane when the race was seen.
+		d.raceN["waiting-on-lane"]++
+		d.mon.raceVerdict("waiting-on-lane")
+	}
 	if (r == "in-time" || r == "in-time-waiting") && len(d.raceBids) < 200_000 {
 		d.raceBids = append(d.raceBids, raceBid{tx: tx, ourTip: ps.tip, waiting: ps.waiting})
 	}
@@ -2713,6 +2753,38 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
 		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip), grossCell(grossUSD))
+}
+
+// polledPrice: is this oracle's price read by a poll (a polled oracle, or a feed with no usable event: SVR)? Such a
+// price is fresh only at the batch's last block, so a liquidation in an earlier block of the range cannot be judged.
+func polledPrice(o *oracle.Oracle) bool {
+	if o == nil {
+		return false
+	}
+	if o.Kind == oracle.KindPolled {
+		return true
+	}
+	for _, f := range o.Feeds {
+		if f != nil && f.Mode == oracle.FeedPolled {
+			return true
+		}
+	}
+	return false
+}
+
+// onLane: does a parked validity tx (or the one it replaced, still possibly in the pool) cover position k? Pure.
+func onLane(parked []validity.Parked, k morpho.PosKey) bool {
+	for _, p := range parked {
+		for q := &p; q != nil; q = q.Old {
+			if q.Key == "v:"+liquidation.PosGroup(k) { // the lane key of an event-feed plan = its first position
+				return true
+			}
+			if keys, _, _, ok := liquidation.PlanInfo(q.Plan); ok && slices.Contains(keys, k) { // a batch's others
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // grossCell: races.csv gross_usd ("" = unknown: no market or no USD price).
@@ -2775,8 +2847,8 @@ func (d *detector) raceLine() string {
 	for _, v := range d.raceN {
 		n += v
 	}
-	return fmt.Sprintf("%d real Morpho liquidations · in-time %d (waiting plan %d) · late %d · dropped %d · no-plan %d (races.csv; OBSERVED)",
-		n, d.raceN["in-time"]+d.raceN["in-time-waiting"], d.raceN["in-time-waiting"], d.raceN["late"], d.raceN["dropped"], d.raceN["no-plan"])
+	return fmt.Sprintf("%d real Morpho liquidations · in-time %d (waiting plan %d, on a lane at the race %d) · late %d · dropped %d · no-plan %d (races.csv; OBSERVED)",
+		n, d.raceN["in-time"]+d.raceN["in-time-waiting"], d.raceN["in-time-waiting"], d.raceN["waiting-on-lane"], d.raceN["late"], d.raceN["dropped"], d.raceN["no-plan"])
 }
 
 func (d *detector) classLine() string {

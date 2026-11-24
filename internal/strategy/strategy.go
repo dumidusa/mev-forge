@@ -59,6 +59,11 @@ type Opportunity struct {
 	EstNetCents int64 // pre-filter estimate (ESTIMATED); Simulate gives the exact number
 	Payload     any
 
+	// Waiting: this chance can only become a validity (waiting) tx. Under Limits.ValidityOnly every other one is
+	// refused BEFORE Simulate (AUDIT 2026-11-24: it was refused after it, so each normal hit of a crash spent DEX
+	// quotes + an L1 fee read on the module's urgent RPC client, in front of the waiting plans that can still win).
+	Waiting bool
+
 	// Groups are the positions this chance touches (O5 cooldown unit, e.g. "market:borrower" for each
 	// borrower of a batch). Empty = the Key alone. A group that reverted recently is skipped by the Runner.
 	Groups []string

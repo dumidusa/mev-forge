@@ -72,8 +72,8 @@ func TestWaitingTx(t *testing.T) {
 	blk := chain.Header{Number: 500, Timestamp: 1_000, BaseFee: 5_000_000}
 	w := Watch{Aggregator: "0xagg", TxSlotBase: 43, NextRound: 8, Morpho: "0xmorpho", Trigger: tr}
 	ops := m.Detect(context.Background(), strategy.Event{Payload: &Anticipated{Block: blk, Hits: []liq.MorphoHit{v}, Watches: []Watch{w}}})
-	if len(ops) != 1 || !strings.HasPrefix(ops[0].Key, "v:") || !strings.HasSuffix(ops[0].Key, ":r8") {
-		t.Fatalf("ops %+v", ops)
+	if len(ops) != 1 || !strings.HasPrefix(ops[0].Key, "v:") || !strings.HasSuffix(ops[0].Key, ":r8") || !ops[0].Waiting {
+		t.Fatalf("ops %+v (a waiting chance must say so: validity-only refuses the others before Simulate)", ops)
 	}
 	p, err := m.Simulate(context.Background(), ops[0])
 	if err != nil {

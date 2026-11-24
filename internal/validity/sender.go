@@ -187,13 +187,16 @@ type queued struct {
 const maxQueued = 64 // bounded: the lowest priority leaves first
 
 var (
-	ErrNoLane   = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
-	ErrParked   = errors.New("validity: this key already has a waiting tx")
-	ErrExpiry   = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
-	ErrLanePoor = errors.New("validity: the lane cannot pay even the base fee part of gas limit x max fee (refill it)")
-	maxExpiryMs = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
-	defaultMul  = uint64(4)      // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
-	defaultExMs = uint64(20_000) // ASSUMED 20 s: short = a dead tx (round moved, price stayed) frees its lane fast
+	ErrNoLane = errors.New("validity: every lane has a waiting tx (queued for the next free lane)")
+	ErrParked = errors.New("validity: this key already has a waiting tx")
+	// ErrParkedNewer (AUDIT 2026-11-24) is ErrParked for a re-priced plan that is kept: it replaces the parked
+	// calldata at that lane's next bound (<= 20 s), nothing is sent now.
+	ErrParkedNewer = fmt.Errorf("%w (re-priced plan kept: it takes over at the lane's next bound)", ErrParked)
+	ErrExpiry      = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
+	ErrLanePoor    = errors.New("validity: the lane cannot pay even the base fee part of gas limit x max fee (refill it)")
+	maxExpiryMs    = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
+	defaultMul     = uint64(4)      // maxFee = 4 x base fee + tip: still valid if the base fee rises while parked
+	defaultExMs    = uint64(20_000) // ASSUMED 20 s: short = a dead tx (round moved, price stayed) frees its lane fast
 )
 
 func (s *Sender) blockMs() uint64 {
@@ -264,7 +267,7 @@ type Sender struct {
 	mu        sync.Mutex
 	lanes     []lane
 	queue     map[string]queued
-	firstPark map[string]time.Time // key -> its first park: lane priority ages from here (2026-11-14), reset when it fires or dies
+	firstPark map[string]time.Time // key -> its first park: lane priority ages from here (2026-11-14), reset when it fires or after 6 h without a park
 	lastPark  map[string]time.Time // key -> its latest park: a firstPark entry is forgotten only 6 h after THIS (2026-11-24)
 	Sent      int
 	Preempted int // parked txs replaced by a better plan
@@ -335,6 +338,16 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	li := -1
 	for i := range s.lanes {
 		if p := s.lanes[i].parked; (p != nil && (p.Key == c.Key || (p.Old != nil && p.Old.Key == c.Key))) || s.lanes[i].incoming == c.Key {
+			// AUDIT 2026-11-24: a RE-PRICED plan of a parked position was thrown away here (the Runner booked "send: ...
+			// already has a waiting tx"): the lane kept the old calldata until its contract deadline (360 s), then the
+			// position had NO plan until the next re-price (up to ~260 s on a quiet feed), and that "contract deadline"
+			// drop also reset the lane age, so the same few positions won the lanes back every ~10 min. Now the newer
+			// plan waits in the queue and takes over at this lane's next bound (Refill keeps the newest plan per key).
+			if p == nil || p.MaxBlock == 0 || p.Tx.Cond == nil || built(p.Tx) < built(tx) {
+				s.enqueue(module, tx, c)
+				s.mu.Unlock()
+				return ErrParkedNewer
+			}
 			s.mu.Unlock()
 			return ErrParked
 		}
@@ -775,6 +788,16 @@ func (s *Sender) enqueue(module string, tx strategy.Tx, c *Cond) {
 	s.queue[c.Key] = queued{tx: tx, module: module}
 }
 
+// holdsLocked: does a lane hold (or reserve, or replace towards) key right now? Caller holds s.mu.
+func (s *Sender) holdsLocked(key string) bool {
+	for i := range s.lanes {
+		if p := s.lanes[i].parked; (p != nil && (p.Key == key || (p.Old != nil && p.Old.Key == key))) || s.lanes[i].incoming == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Queued is how many plans wait for a lane (status line).
 func (s *Sender) Queued() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.queue) }
 
@@ -809,6 +832,9 @@ func (s *Sender) Settle(ctx context.Context, head uint64) ([]Result, error) {
 		}
 		if n > p.Nonce {
 			delete(s.firstPark, p.Key) // it fired: a later plan of this position starts fresh
+			// and a re-priced plan queued behind it must not re-park in this same tick: the receipt (won, or reverted
+			// -> O5 cooldown) is booked only after Refill. The scanner hands the position again if it still matters.
+			delete(s.queue, p.Key)
 		}
 		ln.parked = nil
 		s.mu.Unlock()
@@ -983,6 +1009,9 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			delete(s.queue, k) // too close to its contract deadline: the plan is re-priced on its own schedule
 			continue
 		}
+		if s.holdsLocked(k) {
+			continue // a re-priced plan of a position that is parked right now: it takes over at that lane's bound
+		}
 		add(q.tx, q.module, q.tx.Cond.(*Cond).reparks > 0)
 	}
 	s.mu.Unlock()
@@ -1008,7 +1037,10 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 		return cs[i].key < cs[j].key
 	})
 	var notes []string
-	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); delete(s.firstPark, key); s.mu.Unlock() }
+	// drop: the plan's CALLDATA is dead (contract deadline, position word moved, round passed, Runner refusal), not
+	// necessarily the position: its lane age stays (AUDIT 2026-11-24: deleting it here gave a plan that reached its
+	// 360 s deadline full priority back at its next re-price; only a fired tx (Settle) or 6 h without a park reset it)
+	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); s.mu.Unlock() }
 	s.mu.Lock()
 	s.pruneParkedLocked()
 	s.mu.Unlock()
@@ -1057,8 +1089,7 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 			notes = append(notes, fmt.Sprintf("%s parked (priority %d)", c.key, c.prio))
 		case errors.Is(err, ErrNoLane): // another plan took the lane meanwhile: Send queued it
 			free = 0
-		case errors.Is(err, ErrParked):
-			drop(c.key)
+		case errors.Is(err, ErrParked): // parked meanwhile by another path: Send kept this plan if it is the newer one
 		case strings.HasPrefix(err.Error(), "nonce: ") || strings.HasPrefix(err.Error(), "not sent: "): // a read failed / out of time: nothing was sent
 			keep(i, err.Error())
 			return notes

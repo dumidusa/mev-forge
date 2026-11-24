@@ -128,7 +128,7 @@ func TestDetect(t *testing.T) {
 	m := New(Config{MinGrossUSD: 1}, env{}, quoter{}, gas{}, nil)
 	o := detectOne(t, m)
 	// estimate = GROSS bonus at the oracle price, in cents
-	if want := int64(h.Liq.Bonus.Uint64() / 10_000); o.EstNetCents != want || o.Block != 100 || o.Module != Name {
+	if want := int64(h.Liq.Bonus.Uint64() / 10_000); o.EstNetCents != want || o.Block != 100 || o.Module != Name || o.Waiting {
 		t.Fatalf("estimate %d want %d (%+v)", o.EstNetCents, want, o)
 	}
 	if got := New(Config{MinGrossUSD: 1}, env{unverified: true}, quoter{}, gas{}, nil).Detect(context.Background(),

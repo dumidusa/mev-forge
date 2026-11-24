@@ -4,9 +4,11 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/chainconf"
+	"github.com/dumidu/mev-sim/internal/liq"
 	"github.com/dumidu/mev-sim/internal/modules/liquidation"
 	"github.com/dumidu/mev-sim/internal/oracle"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
@@ -119,7 +121,7 @@ func TestRaces(t *testing.T) {
 			t.Fatalf("%s = %d, want %d (%v)", r, d.raceN[r], n, d.raceN)
 		}
 	}
-	if !strings.Contains(d.raceLine(), "5 real Morpho liquidations · in-time 2 (waiting plan 1) · late 1 · dropped 1 · no-plan 1") {
+	if !strings.Contains(d.raceLine(), "5 real Morpho liquidations · in-time 2 (waiting plan 1, on a lane at the race 0) · late 1 · dropped 1 · no-plan 1") {
 		t.Fatal(d.raceLine())
 	}
 }
@@ -222,5 +224,35 @@ func TestAnticipateHandsAChangedPositionAgain(t *testing.T) {
 	d.anticipate(chain.Header{Number: 106, Timestamp: 1_700_000_001})
 	if len(d.mod.ch) != 1 {
 		t.Fatalf("a changed position needs a new plan now (the parked one is dead), got %d events", len(d.mod.ch))
+	}
+}
+
+// AUDIT 2026-11-24: a position unhealthy at start ("stuck") that later RECOVERS must get waiting plans again when it
+// comes back near liquidation. Before: d.stuck was never cleared, so it was skipped for the whole run (5 days in A1).
+func TestStuckEndsWhenThePositionRecovers(t *testing.T) {
+	d, agg, _ := earlyDetector(t)
+	d.cfg = &chainconf.Config{Chain: "base"}
+	d.mod = &modRunner{ch: make(chan strategy.Event, 8)}
+	d.wait = newWaitState(0.02, 20, 10)
+	d.wait.slotCh <- slotFound{agg: agg, base: 43, round: 7}
+	var k morpho.PosKey
+	for pk := range d.ms.S.Positions {
+		k = pk
+	}
+	tr := liq.NewTracker[morpho.PosKey, liq.MorphoHit](100)
+	tr.Update(50, time.Now(), []morpho.PosKey{k}, []liq.MorphoHit{{Key: k}}) // the first scan: unhealthy -> stuck
+	d.stuck[k] = true
+	d.anticipate(chain.Header{Number: 100, Timestamp: 1_700_000_000})
+	if len(d.mod.ch) != 0 {
+		t.Fatal("while stuck: no plan")
+	}
+	_, closed := tr.Update(60, time.Now(), nil, nil) // healthy again (repaid / price up): the flag closes
+	d.unstick(closed)
+	if d.stuck[k] {
+		t.Fatal("a closed flag must end 'stuck'")
+	}
+	d.anticipate(chain.Header{Number: 101, Timestamp: 1_700_000_002})
+	if len(d.mod.ch) != 1 {
+		t.Fatalf("the recovered position is near again (1.2 %%): it must get a waiting plan, skipped %v", d.wait.skipped)
 	}
 }

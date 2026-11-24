@@ -268,7 +268,10 @@ const (
 	ClsEarly       = "EARLY"       // before our first live check: not counted
 	ClsUntracked   = "UNTRACKED"   // position or oracle not in our state
 	ClsStuck       = "STUCK"       // was already unhealthy when we started (finally taken): not counted
-	ClsUnverified  = "UNVERIFIED"  // market's oracle does not match DefiLlama (mock / broken): not counted
+	// AUDIT 2026-11-24 (A1 DAILY Nov 21: 1,640 of 2,367 were UNEXPLAINED; that crash = 95 % SVR-feed markets, OBSERVED):
+	ClsAuction    = "AUCTION"    // the liquidation tx itself wrote the Chainlink SVR price (SecondaryRoundIdUpdated): the OEV auction (R2b), not our race
+	ClsPolled     = "POLLED"     // healthy by our price, but the market is priced by a POLLED feed (SVR: no event), read once per range batch: this block cannot be judged
+	ClsUnverified = "UNVERIFIED" // market's oracle does not match DefiLlama (mock / broken): not counted
 )
 
 type morphoLiq struct {
@@ -283,6 +286,7 @@ type morphoLiq struct {
 	prePrice uint256.Int
 	preOK    bool
 	tx       string
+	auction  bool // its tx carries a SecondaryRoundIdUpdated log (an SVR auction write)
 }
 
 // parseMorphoLiq reads Liquidate(id, caller, borrower; repaidAssets,

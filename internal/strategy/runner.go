@@ -183,9 +183,13 @@ func (r *Runner) one(ctx context.Context, m *module, n string, o Opportunity) De
 	r.mu.Lock()
 	m.st.Detected++
 	pre := o.EstNetCents < m.lim.MinNetCents
+	normalOnly := m.lim.ValidityOnly && !o.Waiting
 	r.mu.Unlock()
 	if pre {
 		return r.drop(m, d, "pre-filter: estimate below min profit")
+	}
+	if normalOnly { // the same answer check() gives after Simulate, without its RPC calls (Opportunity.Waiting)
+		return r.drop(m, d, validityOnlyWhy)
 	}
 	if why := r.cooling(n, o); why != "" { // before Simulate: a cooling position costs no quotes
 		return r.drop(m, d, why)
@@ -231,6 +235,8 @@ func (r *Runner) one(ctx context.Context, m *module, n string, o Opportunity) De
 	return d
 }
 
+const validityOnlyWhy = "validity-only: a normal tx can lose gas on a lost race"
+
 // check returns why a plan may not go out ("" = ok). Called before Build, so a capped plan costs nothing.
 func (r *Runner) check(m *module, p Plan) string {
 	r.mu.Lock()
@@ -243,7 +249,7 @@ func (r *Runner) check(m *module, p Plan) string {
 	case p.SizeCents > m.lim.MaxSizeCents:
 		return fmt.Sprintf("size %d¢ above cap %d¢", p.SizeCents, m.lim.MaxSizeCents)
 	case m.lim.ValidityOnly && !p.Waiting:
-		return "validity-only: a normal tx can lose gas on a lost race"
+		return validityOnlyWhy
 	case m.st.GasDayCents+budgetGas(p) > m.lim.MaxGasDayCents:
 		return fmt.Sprintf("gas budget: %d¢ spent today + %d¢ > %d¢", m.st.GasDayCents, budgetGas(p), m.lim.MaxGasDayCents)
 	case m.lim.MaxTxGasCents > 0 && p.GasCostCents > m.lim.MaxTxGasCents:
