@@ -62,3 +62,19 @@ lanes), but even a perfect lane system would have won ≈ $29 GROSS in this cras
 
 Method: one-off scripts on `base-rpc.publicnode.com` (eth_getLogs complete: 5,000-block call = 10 × 500, OBSERVED);
 SVR aggregator list = `config/base_svr_feeds.json`; selectors from `internal/oracle/oracle_test.go` (keccak-checked).
+
+## 4. Decision 1 — "now" hits as loss-free validity txs (OFF until proven)
+
+Proof first (`liqbot validity-race`, docs/VALIDITY_E2E.md "Race test", contract `contracts/src/e2e/Race.sol`):
+two parked racers promoted by one gate, the higher tip takes the position, is the lower one dropped ($0) or reverted
+(gas)? Verdict logic `judgeRace` is offline-tested (9 hand cases); the run itself needs 3 test wallets (~cents).
+
+Only after every LOSE trial + TAKEN pass, the bot change (flag OFF by default, 1 week dry run, RULE 4):
+
+| piece | rule |
+|---|---|
+| which hits | liquidatable now, verified market, NET > min; validity_only stays ON (the plan is `Waiting`) |
+| predicates | position word "=" (as today) + block bound ≈ 2 s (10 blocks): a late tx dies fast |
+| lane | its own lane class: a "now" plan never preempts a waiting plan's lane unless its aged priority wins (same rule) |
+| bid | the normal bid rule (3 % of NET), floor / cap as today; the Runner's worst case keeps revert_gas |
+| FAIL result | the path is not built; SVR leftovers stay out of scope |
