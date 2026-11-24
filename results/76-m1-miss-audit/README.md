@@ -97,3 +97,8 @@ Batch{Now} ─► M1: ONE plan per borrower ─► Simulate (normal bid rule) �
 | 3 live | `-m1-now-validity -now-lane-keys /keys/now1` (funded, `setBot`-allowed, not the bot / a waiting lane) | sent on its own lane |
 Tests: `TestNowPlansOnePerBorrowerGuardedByThePositionWord`, `TestNowPlansAreOffByDefault`, `TestValidityOnlyLetsNowPlansThrough`,
 `TestNowPlanShortBoundRepark`, `TestRouterNowPlans`, `TestSplitNow`, `TestSetupLiveNowLaneGuards`.
+
+**Decision (Dumidu 2026-11-24):** skip the dry run and the mainnet race run: `NOW_LIVE=1 ./tools/w6.sh restart` = lane 2 sends
+now plans, lane 1 keeps the waiting plans. Caps and gates unchanged ($10/day loss, kill after 2 reverts in a row, every
+live gate). Risk accepted: the re-check is proven on Sepolia only. If mainnet differs, a lost race is included and
+reverts (~$7 at our bid, ESTIMATED), so the loss cap / kill switch stop it within a day. Watch `RESULT … reverted` in the first hours.

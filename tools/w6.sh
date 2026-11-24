@@ -26,6 +26,15 @@ start)
 	docker rm -f $NAME >/dev/null 2>&1
 	git pull -q && echo "code: $(git log --oneline -1)"
 	docker compose build -q liqbot >/dev/null 2>&1 || docker compose build
+	# NOW_LIVE=1 (Dumidu 2026-11-24, results/76 §4): lane 2 sends "now" plans (SVR leftovers, position-word guard),
+	# waiting plans keep lane 1 only. Same caps and gates ($10/day loss, kill at 2 reverts in a row). Default: both lanes wait.
+	LANES=/keys/lane1,/keys/lane2
+	NOW_ARGS=()
+	if [ "${NOW_LIVE:-0}" = "1" ]; then
+		LANES=/keys/lane1
+		NOW_ARGS=(-m1-now-validity -now-lane-keys /keys/lane2)
+		echo "NOW_LIVE=1: lane 2 = \"now\" plans (SVR leftovers), lane 1 = waiting plans"
+	fi
 	read -r -s -p "bot key password: " BOT_KEY_PW; echo; export BOT_KEY_PW
 	docker run -d --name $NAME --env-file .env -e BOT_KEY_PW -u "$(id -u):$(id -g)" \
 		--log-opt max-size=50m --log-opt max-file=5 \
@@ -33,7 +42,7 @@ start)
 		-v "$PWD/results:/app/results" -v "$PWD/data:/app/data" -v "$HOME/mev-keys:/keys:ro" liqbot:latest \
 		detect -modules m1 -modules-config config/base_modules_w6.json -m1-wait-batch \
 		-live -confirm-live base -bot-key /keys/bot \
-		-validity-live -lane-keys /keys/lane1,/keys/lane2 \
+		-validity-live -lane-keys "$LANES" ${NOW_ARGS[@]+"${NOW_ARGS[@]}"} \
 		-gas-base 175000 -rpc-pool-overflow="${RPC_OVERFLOW:-false}" \
 		-metrics-addr 0.0.0.0:9108 \
 		-flashblocks=false -rps 3 -poll 2s -range-whole -range-blocks 20 -m1-wait-max 10 -duration 168h \
@@ -41,7 +50,7 @@ start)
 	unset BOT_KEY_PW
 	echo "starting... (60 s)"; sleep 60
 	echo "status: $(up)"
-	logs | grep -E '^live|^modules|^ws first|^rps|refusing|  - |^error' | clean | cut -c1-220
+	logs | grep -E '^live|^modules|^now|^ws first|^rps|refusing|  - |^error' | clean | cut -c1-220
 	[ -z "$(up)" ] && echo "❌ NOT running: read the lines above (wrong password? gate failed?)"
 	;;
 stop)
@@ -58,6 +67,7 @@ status)
 	echo "✅ running: $s   code: $(git log --oneline -1 | cut -c1-60)"
 	echo "results : landed $(grep -c 'RESULT.* landed' <<<"$L") · reverted $(grep -c 'RESULT.* reverted' <<<"$L") · not-included \$0 $(grep -c 'RESULT.* not-included' <<<"$L")"
 	echo "lanes   : replaced (preempt) $(grep -c ' replaced ' <<<"$L") · lanes full $(grep -c 'every lane has a waiting tx' <<<"$L")"
+	echo "now     : plans $(grep -c '^DECIDE M1n' <<<"$L") · sent $(grep -c '^DECIDE M1n .*: sent ·' <<<"$L")   (NOW_LIVE=1; landed / reverted are in 'results' above)"
 	echo "rpc     : 429 $(grep -c '429' <<<"$L") · 402 $(grep -c '402' <<<"$L") · timeouts $(grep -ciE 'timeout|deadline exceeded' <<<"$L")"
 	echo "alerts  : LOW_GAS $(grep -c 'LOW_GAS' <<<"$L") · KILLED $(grep -c 'M1_KILLED' <<<"$L") · panic $(grep -ciE 'panic|fatal' <<<"$L")"
 	;;
@@ -101,6 +111,7 @@ dash)
   log       live log (Ctrl-C stops the VIEW only, not the bot)
   start     pull + build + start (asks the bot password)
             RPC load is split evenly over BASE_RPC_URL + BASE_RPC_POOL (RPC_OVERFLOW=true: main first, pool only on refusal)
+            NOW_LIVE=1 ./tools/w6.sh restart : lane 2 sends "now" plans (SVR leftovers), lane 1 keeps the waiting plans
             heads come by websocket when BASE_WS_URL is set in .env (free: wss://base-rpc.publicnode.com)
   stop      save the log, then stop
   restart   stop + start (after a code update)
