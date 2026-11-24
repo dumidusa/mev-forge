@@ -1,74 +1,75 @@
-UNISWAPX FILLS · ethereum · last 90 days · 2026-11-23 · counts OBSERVED · amounts EXACT (decoded orders) · USD ESTIMATED (DefiLlama 5-min)
+UNISWAPX FILLS · ethereum · last 90 days · 2026-11-24 · counts OBSERVED · amounts EXACT (decoded orders) · USD ESTIMATED (DefiLlama 5-min)
 ⚠ reactor 0xe80bf394d190851e215d5f67b67f8f5a52783f1e: presence check timed out -> ASSUMED no fills (0 in the 3-day sample)
+⚠ reactor 0x0000000015757c461808ea25eb309638b62681cf: presence check timed out -> ASSUMED no fills (0 in the 3-day sample)
 
 == V2Dutch (v2) 0x00000011f84b9aa48e5f8aa8b9897600006289be ==
-  fills 104,922 (34,974/30 d) · txs 104,906 · decoded 104,922 (100.0 %) · priced 101,495 · price outliers 446
-  volume $3,362,944,510 (≈ $1,120,981,503/30 d) · order size p10 $426 p50 $4,034 p90 $50,829
-  fillers (Fill.filler) 191 · by count: 0x225a38bc… 45 % · 0xbee3211a… 24 % · 0xeff6cb8b… 14 % · 0x52b335fd… 4 % · 0xfbeedcfe… 4 %
+  fills 104,961 (34,987/30 d) · txs 104,945 · decoded 104,961 (100.0 %) · priced 101,525 · price outliers 446
+  volume $3,365,191,605 (≈ $1,121,730,535/30 d) · order size p10 $425 p50 $4,032 p90 $50,829
+  fillers (Fill.filler) 190 · by count: 0x225a38bc… 45 % · 0xbee3211a… 23 % · 0xeff6cb8b… 14 % · 0xfbeedcfe… 4 % · 0x52b335fd… 4 %
   by $ volume: 0x225a38bc… 66 % · 0xbee3211a… 12 % · 0xbeef0296… 5 % · 0x00000000… 3 % · 0xeff6cb8b… 3 %
   sending EOAs 677 · top 3 by count: 0xbeedd60f… 23 % · 0xa926414d… 22 % · 0x6f12b91b… 22 %
-  filler GROSS per fill (input $ - outputs $): p10 $-8.93 p50 $1.15 p90 $52.56 · sum $27,951,901 (≈ $9,317,300/30 d)
-  filler NET per fill (- gas share): p10 $-9.91 p50 $0.74 p90 $51.02 · sum $27,831,883 (≈ $9,277,294/30 d) · positive part $9,667,904/30 d · top 10 fills = 85 % of it
-  GROSS in bps of the order: p10 -11.4 p50 5.8 p90 57.1 · gas per fill p50 $0.219
-  gas used ESTIMATED for 5926/101495 fills (median per filler of the sampled txs; v2 logs carry no gas)
-  cross-check stable->stable fills (2744, price noise ~0): GROSS bps p50 1.0 p90 12.0
-  fee outputs (recipient != swapper, paid by the filler, inside GROSS): 1895 fills, sum $82,313
-  phase at fill (count · NET $): exclusive 96542 (92 %) $8,847,966 · decay 4100 (4 %) $11,140,138 · open 2574 (2 %) $126,325 · override 1431 (1 %) $77,800 · after_decay 275 (0 %) $7,639,654
-  orders with an RFQ exclusive filler: 101296 (97 %) · filled by that filler 96 % · override bps p50 100
+  filler GROSS per fill (input $ - outputs $): p10 $-8.94 p50 $1.14 p90 $52.57 · sum $27,953,339 (≈ $9,317,780/30 d)
+  filler NET per fill (- gas share): p10 $-9.91 p50 $0.73 p90 $51.05 · sum $27,833,517 (≈ $9,277,839/30 d) · positive part $9,668,758/30 d · top 10 fills = 85 % of it
+  GROSS in bps of the order: p10 -11.5 p50 5.8 p90 57.0 · gas per fill p50 $0.218
+  gas used ESTIMATED for 5977/101525 fills (median per filler of the sampled txs; v2 logs carry no gas)
+  cross-check stable->stable fills (2756, price noise ~0): GROSS bps p50 1.0 p90 11.9
+  fee outputs (recipient != swapper, paid by the filler, inside GROSS): 1894 fills, sum $82,288
+  phase at fill (count · NET $): exclusive 96582 (92 %) $8,848,733 · decay 4099 (4 %) $11,140,606 · open 2574 (2 %) $126,737 · override 1431 (1 %) $77,788 · after_decay 275 (0 %) $7,639,654
+  orders with an RFQ exclusive filler: 101340 (97 %) · filled by that filler 96 % · override bps p50 100
   fill vs decayStart (s): p10 -22 p50 -17 p90 -11 · before/at start 96 %
   open-decay fills: share of the decay used p10 0.03 p50 0.18 p90 0.78 (0 = start price, 1 = floor)
   maxPriorityFeePerGas (gwei, upper bound of the tip per gas): p50 0.35 p90 2.25
-  style: direct EOA fill (inventory) 508 · via contract 104414
-  DEX swap logs in the same tx (callback-style, no inventory needed): 209/526 fills (40 %) · their NET $18,459,059 of $18,529,874 · flash loan in 12 (sample)
-  self-check decoded amounts == Transfer logs: 502/526 (95 %)
-  REALIZED on-chain (token flows of filler + sender; noise only on the leftover): fills with logs 526 · flat DEX-callback 169 (32 %) · their NET p10 $-1.96 p50 $1.05 p90 $41.39 sum $11,294
-  REALIZED, addressable BODY (random sample): 156/401 sampled fills are flat DEX-callback · NET p10 $-0.81 p50 $1.16 p90 $34.69 sum $2,859 -> scaled to 8355 fills ≈ $19,856/30 d
-  REALIZED, addressable TAIL (top 25 by |price GROSS|, all checked): 25 with logs · price-based NET $18,509,675 vs REALIZED (flat callback only) $8,455 (8 flat) ≈ $2,818/30 d
-    2026-10-29 decay       ETHFI->USDC    in $193,486 · price NET $-33,611 · REALIZED $5,889 · filler 0x80bf7db6 · tx 0x89e3fee943
-    2026-10-29 decay       stETH->USDC    in $171,013 · price NET $-7,752 · REALIZED $2,606 · filler 0x80bf7db6 · tx 0x90a062d41a
-    2026-11-12 decay       NVDAon->USDT   in $496,109 · price NET $9,469 · REALIZED $305 · filler 0xe08d97e1 · tx 0x671b892b21
-    2026-10-29 after_decay UNI->USDC      in $56,727 · price NET $-8,305 · REALIZED $58 · filler 0xad3b67bc · tx 0x35a1672181
-    2026-11-23 open        USDT->NVDAon   in $99,923 · price NET $-8,234 · REALIZED $4 · filler 0xdeadc0de · tx 0x37dd1238d8
-  REALIZED pie (body + tail) ≈ $22,674/30 d (all fillers of this kind)
-  flat DEX-callback fillers in the open phases: 48 · 0x5fdebb59… 13 % · 0xbeef0296… 10 % · 0xec4fb7e7… 8 %
-  ADDRESSABLE for a permissionless filler (phase open/decay/after/override): 7230 fills, NET $6,327,972/30 d (positive part $6,404,402/30 d)
-  per month (fills · volume · NET · leader share): 2026-08 6111 $141,258,308 $148,450 38 % · 2026-09 33912 $978,924,881 $1,408,425 42 % · 2026-10 33215 $1,304,731,969 $25,377,667 45 % · 2026-11 31684 $935,229,690 $897,340 48 %
+  style: direct EOA fill (inventory) 508 · via contract 104453
+  DEX swap logs in the same tx (callback-style, no inventory needed): 214/525 fills (41 %) · their NET $18,455,798 of $18,526,758 · flash loan in 12 (sample)
+  self-check decoded amounts == Transfer logs: 509/525 (97 %)
+  REALIZED on-chain (token flows of filler + sender; noise only on the leftover): fills with logs 523 · flat DEX-callback 196 (37 %) · their NET p10 $-2.10 p50 $0.85 p90 $40.07 sum $314,053
+  REALIZED, addressable BODY (random sample): 174/400 sampled fills are flat DEX-callback · NET p10 $-0.98 p50 $0.85 p90 $27.84 sum $2,662 -> scaled to 8354 fills ≈ $18,534/30 d
+  REALIZED, addressable TAIL (top 25 by |price GROSS|, all checked): 24 with logs · price-based NET $18,499,927 vs REALIZED (flat callback only) $311,398 (17 flat) ≈ $103,799/30 d
+    2026-10-29 after_decay USDT->ETH      in $74,928,092 · price NET $7,618,849 · REALIZED $305,302 · filler 0xbeef0296 · tx 0xa861a556b7
+    2026-10-29 decay       ETHFI->USDC    in $193,486 · price NET $-33,611 · REALIZED $5,185 · filler 0x80bf7db6 · tx 0x89e3fee943
+    2026-10-29 decay       stETH->USDC    in $171,013 · price NET $-7,752 · REALIZED $2,287 · filler 0x80bf7db6 · tx 0x90a062d41a
+    2026-11-06 decay       USDT->ETH      in $4,993,725 · price NET $20,140 · REALIZED $949 · filler 0xbeef0296 · tx 0x52cbef8e53
+    2026-10-29 decay       USDT->ETH      in $49,952,158 · price NET $1,494,587 · REALIZED $491 · filler 0x74edc79f · tx 0x290e94a9d1
+  REALIZED pie (body + tail) ≈ $122,334/30 d (all fillers of this kind) · ⚠ tail = 85 %
+  flat DEX-callback fillers in the open phases: 54 · 0x5fdebb59… 12 % · 0xbeef0296… 9 % · 0xd1c6aca7… 7 %
+  ADDRESSABLE for a permissionless filler (phase open/decay/after/override): 7227 fills, NET $6,328,262/30 d (positive part $6,404,693/30 d)
+  per month (fills · volume · NET · leader share): 2026-08 5826 $136,868,568 $147,542 38 % · 2026-09 33912 $978,924,881 $1,408,425 42 % · 2026-10 33215 $1,304,731,969 $25,377,667 45 % · 2026-11 32008 $941,866,525 $899,882 48 %
   concentration: top pair USDT->ETH 86 % · top day 2026-10-29 85 % of positive NET · ⚠ > 50 % concentration
 
 == V3Dutch (v3) 0x0000000015757c461808ea25eb309638b62681cf ==
   no fills in the window
 
 == ExclDutch (excl) 0x6000da47483062a0d734ba3dc7576ce6a0b645c4 ==
-  fills 60,518 (20,173/30 d) · txs 25,332 · decoded 60,517 (100.0 %) · priced 60,073 · price outliers 147
-  volume $381,232,193 (≈ $127,077,398/30 d) · order size p10 $1,623 p50 $1,665 p90 $2,123
-  fillers (Fill.filler) 151 · by count: 0xa2233dbf… 38 % · 0x950fd558… 10 % · 0xdb591189… 7 % · 0xa0f1c3ad… 7 % · 0x505733b9… 5 %
-  by $ volume: 0xbeef0296… 20 % · 0xa2233dbf… 12 % · 0x950fd558… 10 % · 0x1295f63f… 6 % · 0xec4fb7e7… 6 %
+  fills 60,530 (20,177/30 d) · txs 25,344 · decoded 60,528 (100.0 %) · priced 60,083 · price outliers 148
+  volume $382,567,068 (≈ $127,522,356/30 d) · order size p10 $1,623 p50 $1,665 p90 $2,123
+  fillers (Fill.filler) 152 · by count: 0xa2233dbf… 38 % · 0x950fd558… 10 % · 0xdb591189… 7 % · 0xa0f1c3ad… 7 % · 0x505733b9… 5 %
+  by $ volume: 0xbeef0296… 19 % · 0xa2233dbf… 12 % · 0x950fd558… 10 % · 0x1295f63f… 6 % · 0xec4fb7e7… 6 %
   sending EOAs 860 · top 3 by count: 0xbc233da7… 15 % · 0x90792910… 14 % · 0xf18a07ec… 12 %
-  filler GROSS per fill (input $ - outputs $): p10 $-2.10 p50 $0.20 p90 $2.57 · sum $-285,003 (≈ $-95,001/30 d)
-  filler NET per fill (- gas share): p10 $-2.34 p50 $0.08 p90 $2.44 · sum $-316,931 (≈ $-105,644/30 d) · positive part $100,810/30 d · top 10 fills = 30 % of it
+  filler GROSS per fill (input $ - outputs $): p10 $-2.10 p50 $0.19 p90 $2.57 · sum $-285,705 (≈ $-95,235/30 d)
+  filler NET per fill (- gas share): p10 $-2.34 p50 $0.08 p90 $2.44 · sum $-317,645 (≈ $-105,882/30 d) · positive part $101,011/30 d · top 10 fills = 30 % of it
   GROSS in bps of the order: p10 -10.5 p50 1.3 p90 14.4 · gas per fill p50 $0.050
-  gas used ESTIMATED for 703/60073 fills (median per filler of the sampled txs; v2 logs carry no gas)
-  cross-check stable->stable fills (358, price noise ~0): GROSS bps p50 -1.4 p90 3.2
+  gas used ESTIMATED for 708/60083 fills (median per filler of the sampled txs; v2 logs carry no gas)
+  cross-check stable->stable fills (359, price noise ~0): GROSS bps p50 -1.4 p90 3.2
   fee outputs (recipient != swapper, paid by the filler, inside GROSS): 50 fills, sum $766
-  phase at fill (count · NET $): after_decay 60379 (100 %) $-317,797 · decay 69 (0 %) $-16 · open 50 (0 %) $882 · exclusive 18 (0 %) $0 · override 1 (0 %) $0
+  phase at fill (count · NET $): after_decay 60389 (100 %) $-318,509 · decay 69 (0 %) $-16 · open 51 (0 %) $880 · exclusive 18 (0 %) $0 · override 1 (0 %) $0
   orders with an RFQ exclusive filler: 31 (0 %) · filled by that filler 84 % · override bps p50 0
-  fill vs decayStart (s): p10 1,547 p50 91,463 p90 291,572 · before/at start 0 %
+  fill vs decayStart (s): p10 1,547 p50 91,463 p90 291,479 · before/at start 0 %
   maxPriorityFeePerGas (gwei, upper bound of the tip per gas): p50 0.00 p90 0.01
-  style: direct EOA fill (inventory) 676 · via contract 59842
-  DEX swap logs in the same tx (callback-style, no inventory needed): 3276/3692 fills (89 %) · their NET $-12,117 of $-54,049 · flash loan in 484 (sample)
-  self-check decoded amounts == Transfer logs: 3593/3692 (97 %)
-  REALIZED on-chain (token flows of filler + sender; noise only on the leftover): fills with logs 3690 · flat DEX-callback 1387 (38 %) · their NET p10 $-0.02 p50 $0.06 p90 $0.35 sum $20,422
-  REALIZED, addressable BODY (random sample): 1375/3647 sampled fills are flat DEX-callback · NET p10 $-0.02 p50 $0.06 p90 $0.30 sum $310 -> scaled to 60474 fills ≈ $1,712/30 d
-  REALIZED, addressable TAIL (top 25 by |price GROSS|, all checked): 25 with logs · price-based NET $-43,328 vs REALIZED (flat callback only) $20,112 (12 flat) ≈ $6,704/30 d
-    2026-08-27 after_decay wstETH->USDT   in $5,877,539 · price NET $5,394 · REALIZED $5,877 · filler 0x00000f91 · tx 0xf8ff658dc5
-    2026-11-21 after_decay WBTC->cbBTC    in $5,629,512 · price NET $19,023 · REALIZED $4,476 · filler 0xec4fb7e7 · tx 0x058a651992
-    2026-09-11 after_decay WETH->USDT     in $883,175 · price NET $-6,555 · REALIZED $3,318 · filler 0xbeef0296 · tx 0x3f69ab0b6d
-    2026-10-29 after_decay UNI->USDC      in $86,831 · price NET $-13,180 · REALIZED $2,623 · filler 0x950fd558 · tx 0x4736810815
-    2026-09-17 after_decay cirBTC->WBTC   in $2,298,166 · price NET $7,306 · REALIZED $2,042 · filler 0x00000000 · tx 0x8cebff0b2a
-  REALIZED pie (body + tail) ≈ $8,416/30 d (all fillers of this kind) · ⚠ tail = 80 %
-  flat DEX-callback fillers in the open phases: 29 · 0xa2233dbf… 50 % · 0xdb591189… 15 % · 0x505733b9… 7 %
-  ADDRESSABLE for a permissionless filler (phase open/decay/after/override): 60073 fills, NET $-105,644/30 d (positive part $100,810/30 d)
-  per month (fills · volume · NET · leader share): 2026-08 554 $15,868,579 $9,709 20 % · 2026-09 11874 $144,073,380 $40,934 46 % · 2026-10 44865 $145,768,839 $-273,569 39 % · 2026-11 3225 $75,416,788 $-94,005 16 %
+  style: direct EOA fill (inventory) 677 · via contract 59853
+  DEX swap logs in the same tx (callback-style, no inventory needed): 3555/3905 fills (91 %) · their NET $-22,098 of $-49,425 · flash loan in 357 (sample)
+  self-check decoded amounts == Transfer logs: 3807/3905 (97 %)
+  REALIZED on-chain (token flows of filler + sender; noise only on the leftover): fills with logs 874 · flat DEX-callback 833 (95 %) · their NET p10 $0.00 p50 $0.08 p90 $0.47 sum $2,851
+  REALIZED, addressable BODY (random sample): 813/831 sampled fills are flat DEX-callback · NET p10 $0.00 p50 $0.08 p90 $0.42 sum $512 -> scaled to 60485 fills ≈ $12,429/30 d
+  REALIZED, addressable TAIL (top 25 by |price GROSS|, all checked): 25 with logs · price-based NET $-43,328 vs REALIZED (flat callback only) $2,339 (20 flat) ≈ $780/30 d
+    2026-09-15 after_decay WETH->USDC     in $3,902,632 · price NET $25,933 · REALIZED $1,791 · filler 0xbeef0296 · tx 0x9df5680f5a
+    2026-09-11 after_decay WETH->USDT     in $883,175 · price NET $-6,555 · REALIZED $995 · filler 0xbeef0296 · tx 0x3f69ab0b6d
+    2026-10-30 after_decay USDT->RSR      in $48,909 · price NET $-5,218 · REALIZED $865 · filler 0x00000000 · tx 0x9b36c52587
+    2026-10-29 after_decay stETH->UNI     in $227,747 · price NET $-10,702 · REALIZED $662 · filler 0x48c5a04e · tx 0x85b9efcf4e
+    2026-10-29 after_decay UNI->USDC      in $86,831 · price NET $-13,180 · REALIZED $656 · filler 0x950fd558 · tx 0x4736810815
+  REALIZED pie (body + tail) ≈ $13,209/30 d (all fillers of this kind)
+  flat DEX-callback fillers in the open phases: 33 · 0xa2233dbf… 46 % · 0xdb591189… 19 % · 0x505733b9… 6 %
+  ADDRESSABLE for a permissionless filler (phase open/decay/after/override): 60083 fills, NET $-105,882/30 d (positive part $101,011/30 d)
+  per month (fills · volume · NET · leader share): 2026-08 542 $15,430,690 $9,339 20 % · 2026-09 11874 $144,073,380 $40,934 46 % · 2026-10 44865 $145,768,839 $-273,569 39 % · 2026-11 3249 $77,189,552 $-94,348 16 %
   concentration: top pair cirBTC->WBTC 19 % · top day 2026-09-15 9 % of positive NET
 
 == ExclDutch-v1.0 (excl) 0xe80bf394d190851e215d5f67b67f8f5a52783f1e ==
@@ -77,6 +78,6 @@ UNISWAPX FILLS · ethereum · last 90 days · 2026-11-23 · counts OBSERVED · a
 == est. for us (ESTIMATED; RULE: build only if ≥ $500/month NET) ==
   OUR pie = REALIZED NET of flat DEX-callback fills outside the RFQ window (the only kind a no-inventory,
   non-quoter filler can do). Price-based addressable NET shown for reference (5-min price noise: ± tens of bps)
-  V2Dutch           fills/30 d 34,974 · leader 45 % · price-based addressable NET $6,327,972 · REALIZED pie $22,674/30 d → 2 % $453 · 5 % $1,134 · 10 % $2,267 /month
-  ExclDutch         fills/30 d 20,173 · leader 38 % · price-based addressable NET $-105,644 · REALIZED pie $8,416/30 d → 2 % $168 · 5 % $421 · 10 % $842 /month
+  V2Dutch           fills/30 d 34,987 · leader 45 % · price-based addressable NET $6,328,262 · REALIZED pie $122,334/30 d → 2 % $2,447 · 5 % $6,117 · 10 % $12,233 /month
+  ExclDutch         fills/30 d 20,177 · leader 38 % · price-based addressable NET $-105,882 · REALIZED pie $13,209/30 d → 2 % $264 · 5 % $660 · 10 % $1,321 /month
   Ethereum NET is before builder tips paid in ETH (not visible in logs) -> too high

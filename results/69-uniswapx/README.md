@@ -11,8 +11,8 @@ user signs order ─► RFQ: quoters bid (permissioned) ─► winner gets EXCLU
                                       ▲ OUR only entry (no quoter status, no inventory → callback + DEX)
 ```
 
-> ⚠️ **Status:** Ethereum **3-day sample** below (2026-11-20 → 23). The 90-day Ethereum run is in progress;
-> Base / Arbitrum / Unichain need ENVIO_API_TOKEN → run on the A1 (commands at the end).
+> ⚠️ **Status:** Ethereum **90 days done** (2026-08-25 → 11-24, 165k fills). Base / Arbitrum / Unichain need
+> ENVIO_API_TOKEN → run on the A1 (commands at the end). Lead time (API order seen → fill) not measured yet.
 
 ## How (tools/uniswapx_study.py · test: tools/test_uniswapx_study.py, 12 offline tests)
 
@@ -22,34 +22,51 @@ user signs order ─► RFQ: quoters bid (permissioned) ─► winner gets EXCLU
 | fills | `Fill(bytes32,address,address,uint256)` (keccak in the test) · ETH: Blockscout (v2 pages when /api = 429) · L2: HyperSync JoinAll | OBSERVED |
 | amounts | signed order found **inside any executor's calldata** (reactor+swapper words → ABI head) → resolved with the reactor's own math (cosigner overrides, decay, exclusivity override, priority scaling) · self-check vs Transfer logs 90–98 % | EXACT |
 | GROSS / NET | input $ − all outputs $ (fees incl.) − gas share, DefiLlama 5-min | ESTIMATED, noisy (± tens of bps) |
-| **REALIZED** | net token flow of filler contract + sender in the tx (ETH≡WETH), "flat" = no leg > 5 % of input → a DEX-callback fill | ESTIMATED, noise only on the leftover |
+| **REALIZED** | net flow of filler contract + sender in the tx: Transfers + WETH Deposit/Withdrawal + native ETH (internal txs, for the tail and cut log lists) · "flat" = no leg > 5 % of input → a DEX-callback fill | ESTIMATED, noise only on the leftover |
+| sample | per reactor: **top 25 by \|price GROSS\| always checked** (tail) + 400 random open-phase fills (body, scaled) + 100 others | body CI by bootstrap |
 
 Why REALIZED: per-fill price margins on volatile pairs swing −130 … +65 bps (OBSERVED: USDC→ETH fills at
 −130 bps, which no filler takes on purpose) → 5-min prices can't measure a few-bps margin. A callback
 filler's leftover in the tx **is** its profit, so it is measured almost noise-free.
 
-## Result — Ethereum, 3 days (sample) — OBSERVED counts, EXACT amounts, ESTIMATED $
+## Result — Ethereum, 90 days — OBSERVED counts, EXACT amounts, ESTIMATED $
 
-| Reactor | Fills/30 d | Volume/30 d | Leader (count) | Exclusive (RFQ) phase | DEX-callback share | REALIZED pie, open phases |
+| Reactor | Fills/30 d | Volume/30 d | Leader (count) | Exclusive (RFQ) phase | DEX-callback share | REALIZED pie/30 d, open phases (all callback fillers) |
 |---|---|---|---|---|---|---|
-| V2 Dutch (`0x0000…89Be`) | 56,170 | ≈ $1.5 B | 0x225a38bc 46 % (63 % of $) | **94 %**, RFQ winner fills 97 % | 26 % (sample) | ≈ $39k/30 d ⚠️ 73 % = ONE $1M fill |
-| Exclusive Dutch (`0x6000…45C4`, limit orders) | 6,460 | ≈ $0.2 B | 0xeff6cb8b 22 % | 0 % (all after decay) | 62 % | ≈ $0 (p50 $0.05/fill) |
-| V3 Dutch (ETH) · Excl v1.0 | 0 | – | – | – | – | – |
+| V2 Dutch (`0x0000…89Be`) | 34,987 | ≈ $1.12 B | 0x225a38bc 45 % (66 % of $) | **92 %**, RFQ winner fills 96 % | 41 % (sample) | body ≈ **$18.5k** (90 % CI $9–30k) + tail ≈ $104k ⚠ = **ONE fill** |
+| Exclusive Dutch (`0x6000…45C4`, limit orders) | 20,177 | ≈ $0.13 B | 0xa2233dbf 38 % | 0 % (all after decay) | 91 % | ≈ **$13.2k** (body $12.4k, CI $4.6–25k) |
+| V3 Dutch (ETH) · Excl v1.0 | 0 | – | – | – | – | – (presence check timed out → ASSUMED idle, 0 in every sample) |
 
-- **How the price is won (ETH):** 97 % of V2 orders carry an RFQ exclusive filler; fills land p50 **17 s before**
-  decayStart (inside the window). Only **~6 %** of fills (≈ 105/day) are in the open phase; there the decay used
-  is p50 0.20 (fills come early in the decay → competition)
-- **Override** (non-quoter during the window, +100 bps p50): 27 fills in 3 days
-- **Inventory vs callback:** 74 % of sampled V2 fills have NO DEX swap in the tx → market makers' inventory
-  (hedged off-chain). Flat DEX-callback fills in the open phase: 41 of 124 sampled
-- **Realized per callback fill:** p50 **−$0.09**, p10 −$3.08, p90 +$19 → typical fill ≈ $0 after gas;
-  the money is in rare big orders ($1M DAI→WBTC: +$1,131, 11 bps) → **heavy tail, ⚠️ concentration**
-- Without that one fill: ≈ $10k/30 d pie (all callback fillers) → 5 % share ≈ $530/month (ESTIMATED, before
-  builder tips: Ethereum NET is an UPPER bound — coinbase tips are not logs)
-- Limit-order reactor: callback-style is common (62 %) but realized ≈ $0 → crowded, no margin
+**Why the tail matters (OBSERVED, 2026-10-29 crash night):** one swapper sold ≈ $275M USDT → ETH through 4 orders
+in 10 min. ETH went $2,302 → $2,566 (+11 %) in 9 min, so 5-min prices showed a fake "$9.2M margin" on the $100M fill.
+On-chain the fillers kept: **$100M fill → $0** · $50M → $491 · **$75M (after decay, permissionless) → +119 ETH ≈ $305k**.
+→ price-based NET (≈ $6.3M/30 d) is useless here; only REALIZED counts. That one fill = 83 % of the V2 pie.
 
-**Early verdict (3 days, ETH):** borderline at best — ≈ $0.5–2k/month at 5 % only if we catch the rare
-big open-phase orders; the typical open fill pays ≈ $0. Final verdict after the 90-day run + L2 chains.
+| Number | Value | Label |
+|---|---|---|
+| V2 open-phase fills (where we could compete) | 8,354 / 90 d ≈ 2,800/30 d · 54 callback fillers, top 12 % | OBSERVED |
+| V2 open-phase decay used when filled | p10 0.03 · **p50 0.18** · p90 0.78 → filled early in a ~1 min decay (a race) | EXACT |
+| V2 realized per callback fill (body) | p10 −$0.98 · **p50 $0.85** · p90 $28 · top 5 fills = 64 % of the sum ⚠ | ESTIMATED |
+| Excl realized per callback fill | p10 $0.00 · **p50 $0.08** · p90 $0.42 · 33 fillers, top **46 %** | ESTIMATED |
+| gas per fill | V2 p50 $0.22 · Excl p50 $0.05 (low gas now) | ESTIMATED |
+| priority fee | V2 maxPriorityFee p50 0.35 gwei, p90 2.25 gwei; direct builder tips (ETH transfers) NOT seen → NET = UPPER bound | OBSERVED |
+
+**Steady pie without the one whale fill** ≈ V2 $18.5k + V2 tail rest ≈ $2k + Excl $13.2k ≈ **$34k/30 d** (all callback fillers).
+
+| Our share (ASSUMED) | 2 % | 5 % | 10 % |
+|---|---|---|---|
+| est. for us, NET/month (ESTIMATED, UPPER bound) | ≈ $0.7k | ≈ $1.7k | ≈ $3.4k |
+
+**Verdict (Ethereum, 90 d):** ⚠ **cheap add-on band ($500–2k)**, not a focus. The money is thin (p50 $0.08–0.85
+per fill) and heavy-tailed (top 5 body fills ≈ 2/3; one crash-night fill = $305k). Open-phase fills are a race
+(54 callback fillers on V2, decay used p50 0.18). It only pays if we see orders early → lead time from the API probe
+decides. Final verdict after the L2 runs (Base / Arbitrum / Unichain = Dutch V3, 2–4 s exclusivity).
+
+<details><summary>3-day sample (2026-11-20 → 23), kept for comparison</summary>
+
+V2: 56,170 fills/30 d · exclusive 94 % · flat callback realized p50 −$0.09 · pie ≈ $39k/30 d, 73 % = one $1M
+DAI→WBTC fill (+$1,131). Excl: realized ≈ $0 (p50 $0.05). → 3 days were too short: the 90-day tail and body differ.
+</details>
 
 ## 5. Can we see orders before the fill? (docs, Uniswap/docs repo, 2026-11-22)
 
@@ -80,6 +97,6 @@ UNIX_CHAINS=base,arbitrum,unichain UNIX_DAYS=90 make research-uniswapx
 ```bash
 python3 tools/uniswapx_study.py --chains ethereum,base,arbitrum,unichain --probe-minutes 30
 ```
-(Ethereum 90 d runs in the cloud session; the probe polls api.uniswap.org at 1 req/s total, below the 4 RPS limit.)
+(Ethereum 90 d is done in the cloud session — no need to re-run it; the probe polls api.uniswap.org at 1 req/s total, below the 4 RPS limit.)
 Output: `results/69-uniswapx/<chain>/report.txt` · fills.csv · monthly.csv · fillers.csv · probe_report.txt ·
 api_orders.csv · one log in `results/_runs/`.
