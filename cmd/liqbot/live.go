@@ -179,11 +179,22 @@ func checkLive(ctx context.Context, rpc sender.RPC, g liveGate) []string {
 type router struct {
 	normal   strategy.Sender
 	validity strategy.Sender // nil = waiting plans not live
+	now      strategy.Sender // "now" validity plans (-m1-now-validity), their own lanes; nil = not live
 }
 
-var errValidityOff = errors.New("waiting (validity) plans are not live: -validity-live after the W5.1b(c) end-to-end test")
+var (
+	errValidityOff = errors.New("waiting (validity) plans are not live: -validity-live after the W5.1b(c) end-to-end test")
+	errNowOff      = errors.New(`"now" validity plans are not live: -m1-now-validity -validity-live -now-lane-keys`)
+	errNoHead      = errors.New("no head read")
+)
 
 func (r router) Send(ctx context.Context, module string, tx strategy.Tx) error {
+	if c, ok := tx.Cond.(*validity.Cond); ok && c != nil && c.Now { // never on the waiting lanes (results/76 §4)
+		if r.now == nil {
+			return errNowOff
+		}
+		return r.now.Send(ctx, module, tx)
+	}
 	if tx.Cond != nil {
 		if r.validity == nil {
 			return errValidityOff
@@ -265,22 +276,42 @@ func tickLoop(ctx context.Context, every, budget time.Duration, f func(context.C
 }
 
 // liveLoop: every 2 s move sent txs to the watcher, settle validity lanes, poll receipts (Runner.Record).
-func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
+func liveLoop(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vss []*validity.Sender,
 	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
-	tickLoop(ctx, liveEvery, liveBudget, func(ctx context.Context) { liveTick(ctx, head, normal, vs, w, ledger, logf, print) })
+	tickLoop(ctx, liveEvery, liveBudget, func(ctx context.Context) { liveTick(ctx, head, normal, vss, w, ledger, logf, print) })
+}
+
+// senders: the non-nil validity senders (waiting lanes, then "now" lanes).
+func senders(vs ...*validity.Sender) []*validity.Sender {
+	var out []*validity.Sender
+	for _, v := range vs {
+		if v != nil {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // liveTick is ONE tick of the live loop (also run by `liqbot drill`, step by step, on a local fork).
-func liveTick(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vs *validity.Sender,
+func liveTick(ctx context.Context, head func(context.Context) (chain.Header, error), normal *sender.Sender, vss []*validity.Sender,
 	w *sender.Watcher, ledger string, logf func(string, ...any), print func(string)) {
 	w.Add(normal.TakePending()...)
-	if vs != nil {
+	if len(vss) > 0 {
 		var parked []sender.Pending // A9-1: journal the waiting txs, one of them may fire after a restart
-		for _, p := range vs.Waiting() {
-			parked = append(parked, pendingsOf(p)...)
+		for _, vs := range vss {
+			for _, p := range vs.Waiting() {
+				parked = append(parked, pendingsOf(p)...)
+			}
 		}
 		w.SetParked(parked)
-		if h, err := head(ctx); err == nil {
+	}
+	var h chain.Header
+	var herr error = errNoHead
+	if len(vss) > 0 {
+		h, herr = head(ctx)
+	}
+	for _, vs := range vss {
+		if herr == nil {
 			rs, err := vs.Settle(ctx, h.Number)
 			if err != nil {
 				logf("validity settle: %v", err)
@@ -335,6 +366,8 @@ type liveSetup struct {
 	botKey       string
 	pwEnv        string
 	laneKeys     string
+	nowLaneKeys  string // -now-lane-keys: the "now" plans' own lanes (only with nowLive)
+	nowLive      bool   // -m1-now-validity + -validity-live + -now-lane-keys: send "now" plans on those lanes (else they are logged, not sent)
 	validityLive bool
 	seqURL       string
 	rpc2         string
@@ -403,6 +436,36 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	if s.validityLive && len(lanes) == 0 {
 		return liveParts{}, errors.New("-validity-live needs -lane-keys (the main bot wallet must stay free for normal txs)")
 	}
+	var nowLanes []*signer.Signer
+	if s.nowLive {
+		if !s.validityLive {
+			return liveParts{}, errors.New("-m1-now-validity live needs -validity-live")
+		}
+		used := map[[20]byte]bool{}
+		if bot != nil {
+			used[bot.Address()] = true
+		}
+		for _, l := range lanes {
+			used[l.Address()] = true
+		}
+		for _, f := range strings.Split(s.nowLaneKeys, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				continue
+			}
+			l, err := signer.Load(f, s.pwEnv, repo, s.cfg.ChainID)
+			if err != nil {
+				return liveParts{}, fmt.Errorf("now lane key %s: %w", f, err)
+			}
+			if used[l.Address()] {
+				return liveParts{}, fmt.Errorf("now lane %s is also the bot or a waiting lane: one wallet = one lane class", l)
+			}
+			used[l.Address()] = true
+			nowLanes = append(nowLanes, l)
+		}
+		if len(nowLanes) == 0 {
+			return liveParts{}, errors.New(`-m1-now-validity live needs -now-lane-keys: "now" plans get their own lanes (the waiting lanes sit at the bid cap and cannot be preempted)`)
+		}
+	}
 	var contract [20]byte
 	if a := s.cfg.Addr("liquidator"); a != "" {
 		contract = mustAddr(a)
@@ -425,7 +488,7 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		return liveParts{}, fmt.Errorf("cannot measure the block time (blocks %d..%d)", old.Number, head.Number)
 	}
 	if bad := checkLive(c, s.rpc, liveGate{confirm: s.confirm, chain: s.cfg.Chain, cfg: s.mc1, contract: contract, bot: bot,
-		lanes: lanes, minGasETH: s.minGasETH, laneGas: s.laneGas, tipCapWei: s.tipCapWei, baseFee: head.BaseFee}); len(bad) > 0 {
+		lanes: append(append([]*signer.Signer(nil), lanes...), nowLanes...), minGasETH: s.minGasETH, laneGas: s.laneGas, tipCapWei: s.tipCapWei, baseFee: head.BaseFee}); len(bad) > 0 {
 		return liveParts{}, fmt.Errorf("refusing to go live, %d gate(s) failed:\n  - %s", len(bad), strings.Join(bad, "\n  - "))
 	}
 	owner, err := ethCall(c, s.rpc, contract, selOWNER)
@@ -464,6 +527,17 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		}
 		rt.validity = vs
 	}
+	var nowVS *validity.Sender
+	if len(nowLanes) > 0 {
+		if nowVS, err = validity.NewSender(seq, liveRPC, nowLanes); err != nil {
+			return liveParts{}, err
+		}
+		nowVS.BlockMs, nowVS.ClampToBalance, nowVS.TipCapWei, nowVS.Logf = ms, true, s.tipCapWei, s.logf
+		if s.clock != nil {
+			nowVS.SetClock(s.clock)
+		}
+		rt.now = nowVS
+	}
 	px := &livePrices{}
 	w := &sender.Watcher{RPC: liveRPC, Liquidator: contract, Owner: [20]byte(owner[12:]), Token: px.token, NativeUSD: px.nativeUSD, Now: s.clock}
 	parts := liveParts{router: rt, prices: px, botAddr: hexAddr(bot.Address()), watchAddr: hexAddr(bot.Address()), watchETH: s.minGasETH, vs: vs}
@@ -475,10 +549,17 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 	}
 	if vs != nil {
 		parts.waiting, parts.laneCount = vs.Waiting, len(lanes)
+		if nowVS != nil {
+			parts.waiting = func() []validity.Parked { return append(vs.Waiting(), nowVS.Waiting()...) }
+			parts.laneCount += len(nowLanes)
+		}
 	}
 	parts.wallets = append(parts.wallets, wallet{"BOT", parts.botAddr})
 	for i, l := range lanes {
 		parts.wallets = append(parts.wallets, wallet{fmt.Sprintf("LANE%d", i+1), hexAddr(l.Address())})
+	}
+	for i, l := range nowLanes {
+		parts.wallets = append(parts.wallets, wallet{fmt.Sprintf("NOW%d", i+1), hexAddr(l.Address())})
 	}
 	parts.wallets = append(parts.wallets, wallet{"OWNER", "0x" + hex.EncodeToString(owner[12:])})
 	laneNote := ""
@@ -505,8 +586,8 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 		} else if k > 0 {
 			s.print(fmt.Sprintf("live      %d tx(s) of the last run wait for a receipt: booked on the next ticks", k))
 		}
-		if vs != nil {
-			vs.Allow = allow // A4-1: re-parks ask the Runner (kill switch, day limits, cooldown)
+		for _, v := range senders(vs, nowVS) {
+			v.Allow = allow // A4-1: re-parks ask the Runner (kill switch, day limits, cooldown)
 		}
 		head := func(c context.Context) (chain.Header, error) {
 			return chain.HeaderBy(c, liveRPC, "eth_getBlockByNumber", "latest")
@@ -519,11 +600,11 @@ func setupLive(ctx context.Context, s liveSetup, loopCtx context.Context) (liveP
 			manualTick = func(c context.Context) {
 				c, cancel := context.WithTimeout(c, liveBudget)
 				defer cancel()
-				liveTick(c, head, normal, vs, w, ledger, s.logf, s.print)
+				liveTick(c, head, normal, senders(vs, nowVS), w, ledger, s.logf, s.print)
 			}
 			return
 		}
-		go liveLoop(loopCtx, head, normal, vs, w, ledger, s.logf, s.print)
+		go liveLoop(loopCtx, head, normal, senders(vs, nowVS), w, ledger, s.logf, s.print)
 	}
 	parts.router = startOnFirstUse{router: rt, start: start}
 	fmt.Printf("live      ⚠ LIVE ON: bot %s · contract %s · owner 0x%x · %d validity lane(s)%s · endpoints Alchemy + sequencer%s · block time %d ms (OBSERVED, %d blocks)%s\n",

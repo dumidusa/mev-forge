@@ -234,6 +234,14 @@ func (l *LiquidationPlan) Watch() []Predicate {
 	}
 }
 
+// PositionPredicate (2026-11-24): the Morpho position word of (market, user) still equals pos. The only predicate of
+// a "now" plan: a rival that takes (or the borrower who repays) the position first makes it false -> never included.
+func PositionPredicate(morphoAddr string, market morpho.ID, user morpho.Addr, pos *morpho.Position) Predicate {
+	ps := MorphoPositionSlot(market, user)
+	pw := MorphoPositionWord(pos)
+	return Storage(morphoAddr, &ps, nil, "=", &pw)
+}
+
 // ---- W6.6: SVR same-block leftovers (results/57-svr-public part a, results/60-svr-slot) ----
 //
 // An SVR DualAggregator stores the primary round r (the new price) with its public transmit; Morpho's oracle

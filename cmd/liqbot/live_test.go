@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dumidu/mev-sim/internal/chain"
+	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/keccak"
 	"github.com/dumidu/mev-sim/internal/protocols/morpho"
 	"github.com/dumidu/mev-sim/internal/sender"
@@ -261,5 +262,60 @@ func TestPendingsOfKeepsBothHashesOfAnUnansweredReplacement(t *testing.T) {
 	two := pendingsOf(validity.Parked{Key: "strong", Nonce: 7, Hash: [32]byte{0xbb}, Old: &old})
 	if len(two) != 2 || two[0].Hash != ([32]byte{0xbb}) || two[1].Hash != ([32]byte{0xaa}) || two[1].Nonce != 7 {
 		t.Fatalf("an unanswered replacement = both hashes: %+v", two)
+	}
+}
+
+// -m1-now-validity: a "now" validity plan goes to its OWN lanes, never to the waiting lanes; not live = refused.
+func TestRouterNowPlans(t *testing.T) {
+	n, v, now := &recSender{}, &recSender{}, &recSender{}
+	r := router{normal: n, validity: v}
+	nowTx := strategy.Tx{Cond: &validity.Cond{Key: "n:x", Now: true}}
+	if err := r.Send(context.Background(), "M1", nowTx); !errors.Is(err, errNowOff) || len(v.got)+len(n.got) != 0 {
+		t.Fatal("a now plan without now lanes: refused, never on the waiting lanes")
+	}
+	r.now = now
+	_ = r.Send(context.Background(), "M1", nowTx)
+	_ = r.Send(context.Background(), "M1", strategy.Tx{Cond: &validity.Cond{Key: "v:x"}})
+	if len(now.got) != 1 || len(v.got) != 1 || len(n.got) != 0 {
+		t.Fatalf("routing now %d waiting %d normal %d", len(now.got), len(v.got), len(n.got))
+	}
+}
+
+// -m1-now-validity live: refused without -validity-live, without -now-lane-keys, and when a now lane is the bot or a
+// waiting lane (one wallet = one lane class). All checked before any RPC call. Public Anvil test keys only.
+func TestSetupLiveNowLaneGuards(t *testing.T) {
+	const k0, k1 = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+		"59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d"
+	key := func(h string) *signer.Signer {
+		pk, err := crypto.HexToECDSA(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signer.New(pk, 8453)
+	}
+	file := func(h string) string {
+		p := filepath.Join(t.TempDir(), "k")
+		if err := os.WriteFile(p, []byte(h), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	base := liveSetup{cfg: &chainconf.Config{Chain: "base", ChainID: 8453}, testBot: key(k0), testLanes: []*signer.Signer{key(k1)},
+		validityLive: true, nowLive: true}
+	for _, c := range []struct {
+		name string
+		mod  func(*liveSetup)
+		want string
+	}{
+		{"no -validity-live", func(s *liveSetup) { s.validityLive = false; s.testLanes = nil }, "needs -validity-live"},
+		{"no now lanes", func(s *liveSetup) {}, "needs -now-lane-keys"},
+		{"now lane = a waiting lane", func(s *liveSetup) { s.nowLaneKeys = file(k1) }, "one wallet = one lane class"},
+		{"now lane = the bot", func(s *liveSetup) { s.nowLaneKeys = file(k0) }, "one wallet = one lane class"},
+	} {
+		s := base
+		c.mod(&s)
+		if _, err := setupLive(context.Background(), s, context.Background()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
 	}
 }

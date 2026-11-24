@@ -73,6 +73,7 @@ in the test comment (CLAUDE.md §10), never copied from the code's own output.
 | an unproven SVR aggregator gets a plan | allowlist = exactly the PASS rows of results/60; wrong slot / bits / empty file refused | `TestSVRAllowlistIsExactlyTheProofsPassRows`, `TestSVRCollect` |
 | a re-priced plan of a parked position is thrown away (no tx for ~41 % of the time, lane age reset) | queued as `ErrParkedNewer`, takes over at the next bound; age kept (AUDIT 2026-11-24, results/76) | `TestAParkedPositionIsCoveredBetweenRepricings`, `TestLaneAgeSurvivesTheCalldataDeadline`, `TestAnOldHogDoesNotTakeTheLaneBackFromAFreshPlan` |
 | a fired position re-parks before its revert cooldown is booked | Settle drops the fired key's queued plan | `TestAFiredKeyDoesNotReparkItsQueuedPlanBeforeTheReceipt` |
+| a "now" plan (-m1-now-validity, OFF) batches borrowers / sits on a waiting lane / outlives its deadline | one borrower per tx, its own lanes, bound 2 s, `ErrNowTooOld`, re-park stops before the deadline | `TestNowPlansOnePerBorrowerGuardedByThePositionWord`, `TestRouterNowPlans`, `TestNowPlanShortBoundRepark`, `TestSetupLiveNowLaneGuards` |
 | a position unhealthy at start is never planned again | `stuck` ends when its flag closes | `TestStuckEndsWhenThePositionRecovers` |
 | validity-only simulates normal hits it will refuse (RPC in front of waiting plans) | refused before Simulate (`Opportunity.Waiting`) | `TestValidityOnlyRefusesNormalHitsBeforeSimulate` |
 | mock token / broken oracle | DefiLlama price check, verified markets only | `pricecheck`, `detect` verdict |

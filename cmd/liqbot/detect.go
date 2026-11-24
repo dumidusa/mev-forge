@@ -108,6 +108,8 @@ func cmdDetect(args []string) int {
 	m1WaitEvery := fs.Uint64("m1-wait-every", 1500, "M1 waiting plans: re-price an unchanged plan after this many blocks (a new oracle round re-prices at once; 1500 = 5 min of 200 ms Base blocks)")
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
+	m1Now := fs.Bool("m1-now-validity", false, "2026-11-24 (OFF by default, results/76 §4): liquidatable-NOW hits of SVR-priced markets (auction leftovers) go out as validity txs guarded only by the position word: a lost race is never included ($0, proven on Base Sepolia by validity-race). Live needs -validity-live + -now-lane-keys")
+	nowLaneKeys := fs.String("now-lane-keys", "", "with -m1-now-validity: comma-separated key files = the \"now\" plans' OWN lanes (each allowed by the contract: setBot; never the bot or a waiting lane)")
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
 	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
 	svrSkip := fs.Int("m1-svr-skip-top", svrAuctionTakes, "W6.6: per market and round, skip this many biggest-GROSS positions (the auction tx takes them; results/61: <= 30, OBSERVED)")
@@ -643,6 +645,16 @@ func cmdDetect(args []string) int {
 			}
 			fmt.Printf("loan gate %s (Morpho may pull them from the Liquidator)\n", strings.Join(warm, " · "))
 		}
+		if *m1Now {
+			mode := "DRY-RUN (decisions only)"
+			switch {
+			case *liveFlag && *validityLive && *nowLaneKeys != "":
+				mode = "LIVE on its own lanes (-now-lane-keys)"
+			case *liveFlag:
+				mode = "NOT SENT (live bot without -now-lane-keys: each plan is built, priced and logged, then refused by the router = the RULE 4 dry run)"
+			}
+			fmt.Printf("now       -m1-now-validity ON, %s: SVR-priced NOW hits -> one validity tx per borrower, guarded by the position word, bound 2 s, deadline 20 s, normal bid (results/76 §4; proven on Base Sepolia only)\n", mode)
+		}
 		winP, winNote, err := winPFrom(*winPaths)
 		if err != nil {
 			return fail("-m1-winp", err)
@@ -653,13 +665,14 @@ func cmdDetect(args []string) int {
 		}
 		m1 := liquidation.New(liquidation.Config{MarketWeight: mwFn, Liquidator: liquidator, MinGrossUSD: *minGross, GasFirst: *gasUsed, GasBase: *gasBase, SlipBps: mc1.SlipBps, WinP: winP, LoanOK: loanOK,
 			GasPerExtra: mc1.GasPerExtraLiq, Bid: normalBid, BidWaiting: waitBid, BidLevels: mc1.BidWaitingLevelsBps, LaneModel: *laneModel,
-			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents}, // X10b: size to the cap instead of being refused above it
+			WaitBatch: *waitBatch, MaxSizeCents: mc1.Limits().MaxSizeCents, // X10b: size to the cap instead of being refused above it
+			NowValidity: *m1Now, Morpho: strings.ToLower(morphoAddr)},
 			nil, m1Quoter{q: &dexquote.Quoter{RPC: m1rpc, Multicall: mc, Venues: v, Mids: []dexquote.Addr{weth, usdc}, Chunk: 40, Keep: 3, Local: local}},
 			g, pools) // W5.1d: pools via each quoter's factory()
 		var snd strategy.Sender
 		if *liveFlag {
 			lp, err := setupLive(ctx, liveSetup{cfg: cfg, mc1: mc1, confirm: *confirmLive, botKey: *botKey, pwEnv: *botPwEnv, laneKeys: *laneKeys,
-				validityLive: *validityLive, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, urgent: m1rpc, minGasETH: *minGas, logf: logf,
+				validityLive: *validityLive, nowLive: *m1Now && *validityLive && *nowLaneKeys != "", nowLaneKeys: *nowLaneKeys, seqURL: *seqURL, rpc2: rpc2, hot: hot, rpc: rpc, urgent: m1rpc, minGasETH: *minGas, logf: logf,
 				laneGas: m1.LaneGasLimit(), gasFirst: m1.LaneGasLimit() * 2 / 3, gasPerExtra: mc1.GasPerExtraLiq, tipCapWei: max(normalBid.CapWei, waitBid.CapWei),
 				print: func(s string) { out.Printf("%s\n", s) }}, wctx)
 			if err != nil {
@@ -716,7 +729,7 @@ func cmdDetect(args []string) int {
 
 	d := &detector{auction: auc, book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
-		svrFeeds: svrFeeds, svrPath: svrPath,
+		svrFeeds: svrFeeds, svrPath: svrPath, nowValidity: *m1Now,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
 		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64),
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
@@ -1487,11 +1500,13 @@ type detector struct {
 	// W5.0c: strategy modules (dry-run); the block's NEW verified hits are handed off after the scan
 	mod    *modRunner
 	m1Hits []liq.MorphoHit
-	fb     *earlyState   // W5.1c Flashblocks (nil = off)
-	wait   *waitState    // W5.1b(b) waiting (validity) plans for near positions (nil = off)
-	svr    *svrLeftState // W6.6 SVR leftover plans (-m1-svr-leftovers; nil = off)
-	mon    *mon          // W5.5 metrics + alerts (nil = off: tests)
-	livePx *livePrices   // W6 live: token prices for the receipt watcher (nil = dry-run)
+	// nowValidity (-m1-now-validity): hits of SVR-priced markets go to M1 as Batch{Now: true}
+	nowValidity bool
+	fb          *earlyState   // W5.1c Flashblocks (nil = off)
+	wait        *waitState    // W5.1b(b) waiting (validity) plans for near positions (nil = off)
+	svr         *svrLeftState // W6.6 SVR leftover plans (-m1-svr-leftovers; nil = off)
+	mon         *mon          // W5.5 metrics + alerts (nil = off: tests)
+	livePx      *livePrices   // W6 live: token prices for the receipt watcher (nil = dry-run)
 
 	batched     int // blocks applied inside a catch-up batch (no own oracle poll)
 	exactMarket int // markets accrued exactly in the last scan
@@ -2099,8 +2114,16 @@ func (d *detector) scan(ctx context.Context, tip chain.Header, seen time.Time, l
 		d.printMorphoNew(f, tip, seen, live)
 	}
 	if d.mod != nil && len(d.m1Hits) > 0 { // after printing: the module runs in its own goroutine
-		d.mod.submit(strategy.Event{Chain: d.cfg.Chain, Kind: strategy.NewBlock, Block: tip.Number, Seen: seen,
-			Payload: &liquidation.Batch{Block: tip, Hits: d.m1Hits, Env: d.snapshot(d.m1Hits)}})
+		now, rest := d.splitNow(d.m1Hits)
+		for _, b := range []struct {
+			hits []liq.MorphoHit
+			now  bool
+		}{{now, true}, {rest, false}} { // "now" first: they are the ones that can still be sent
+			if len(b.hits) > 0 {
+				d.mod.submit(strategy.Event{Chain: d.cfg.Chain, Kind: strategy.NewBlock, Block: tip.Number, Seen: seen,
+					Payload: &liquidation.Batch{Block: tip, Hits: b.hits, Env: d.snapshot(b.hits), Now: b.now}})
+			}
+		}
 		d.m1Hits = nil // handed off: the next block starts a new slice
 	}
 	d.unstick(closed)
@@ -2753,6 +2776,22 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 	}
 	d.out.Row("races", fmt.Sprint(b.Number), tx, k.Market.String()[:10]+":"+k.User.String(), cls, r, fmt.Sprint(ps.firstSend),
 		fmt.Sprint(ps.waiting), ps.last, fmt.Sprint(ps.net), fmt.Sprint(ps.tip), grossCell(grossUSD))
+}
+
+// splitNow (-m1-now-validity): the hits whose market is priced by a POLLED feed (SVR: the leftovers of an auction or
+// of the fallback, results/57) may go out as "now" validity txs; the others stay normal hits. Off = all normal.
+func (d *detector) splitNow(hits []liq.MorphoHit) (now, rest []liq.MorphoHit) {
+	if !d.nowValidity {
+		return nil, hits
+	}
+	for _, h := range hits {
+		if polledPrice(d.osy.Markets[h.Key.Market]) {
+			now = append(now, h)
+		} else {
+			rest = append(rest, h)
+		}
+	}
+	return now, rest
 }
 
 // polledPrice: is this oracle's price read by a poll (a polled oracle, or a feed with no usable event: SVR)? Such a

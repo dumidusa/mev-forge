@@ -8,6 +8,7 @@ import (
 
 	"github.com/dumidu/mev-sim/internal/chain"
 	"github.com/dumidu/mev-sim/internal/strategy"
+	"github.com/holiman/uint256"
 )
 
 // AUDIT 2026-11-24 (A1 live, 5 days, 0 wins): the life of ONE waiting position on Base, like the live bot runs it.
@@ -178,5 +179,73 @@ func TestAFiredKeyDoesNotReparkItsQueuedPlanBeforeTheReceipt(t *testing.T) {
 	x.s.Refill(x.ctx, x.head(), nil)
 	if x.holds("A") || x.s.Queued() != 0 {
 		t.Fatalf("a fired position re-parked before its receipt was booked: lanes %v queued %d", parkedKeys(x.s), x.s.Queued())
+	}
+}
+
+// "now" plans (results/76 §4): the position word is the only guard. Base 200 ms blocks; the Sender's own bound is
+// 100 blocks (20 s), the now plan asks for 10 (2 s). Deadline = plan time + 20 s. Hand numbers:
+//
+//	t=0   parked, bound 1000 + 10 = 1010 (2 s), NOT 1100
+//	re-parked after each bound while from + 2 s + 2 s spare < deadline (t < 16): never a bound past the deadline
+//	the position word changes (a rival took it) -> dropped at the next re-park: "position changed"
+//	a plan already 17 s old (deadline in 3 s < 2 s bound + 2 s spare) -> refused at Send, nothing sent
+func nowTx(x *sim, key string, age uint64) strategy.Tx {
+	h := x.head()
+	h.Timestamp -= age
+	h.Number -= age * 5
+	pred := Storage("0xmorpho", uint256.NewInt(9), nil, "=", uint256.NewInt(42))
+	return strategy.Tx{To: [20]byte{0x77}, Data: []byte{1}, GasLimit: 400_000, MaxPriorityWei: 15_500_000_000, Deadline: h.Timestamp + 20,
+		Plan: strategy.Plan{Opp: strategy.Opportunity{Block: h.Number}},
+		Cond: &Cond{Key: key, Head: h, Preds: []Predicate{pred}, Priority: 500, ExpiryBlocks: 10, Now: true}}
+}
+
+func TestNowPlanShortBoundRepark(t *testing.T) {
+	x := newSim(t, 1)
+	x.f.store[uint256.NewInt(9).Hex()] = word(42)
+	tx := nowTx(x, "n:A", 0)
+	if err := x.s.Send(x.ctx, "M1", tx); err != nil {
+		t.Fatal(err)
+	}
+	if w := x.s.Waiting(); len(w) != 1 || w[0].MaxBlock != 1010 {
+		t.Fatalf("the now plan's own 10-block bound: %+v", w)
+	}
+	for x.t = 2; x.t <= 30; x.t += 2 {
+		x.tick()
+	}
+	if n := len(x.f.sent); n < 3 {
+		t.Fatalf("re-parked while its deadline allows: %d parks", n)
+	}
+	for _, ps := range x.f.preds {
+		for _, p := range ps {
+			if p.Type != "block_number" {
+				continue
+			}
+			var b uint256.Int
+			_ = b.SetFromHex(p.Params["value"])
+			if ts := simT0 + (b.Uint64()-1000)/5; ts+2 > tx.Deadline { // the bound's time + 2 s spare <= deadline
+				t.Fatalf("a park ends at %d, after the deadline %d - 2 s: it could revert Expired", ts, tx.Deadline)
+			}
+		}
+	}
+	if x.holds("n:A") {
+		t.Fatal("past its deadline the now plan is gone")
+	}
+	// a fresh one, then the rival takes the position: the next re-park drops it
+	x.t = 40
+	if err := x.s.Send(x.ctx, "M1", nowTx(x, "n:B", 0)); err != nil {
+		t.Fatal(err)
+	}
+	x.f.store[uint256.NewInt(9).Hex()] = word(43)
+	for x.t = 42; x.t <= 46; x.t += 2 {
+		x.tick()
+	}
+	if x.holds("n:B") {
+		t.Fatal("a now plan whose position word changed must not be parked again")
+	}
+	// too old: deadline in 3 s, bound 2 s + 2 s spare -> refused, nothing sent
+	before := len(x.f.sent)
+	x.t = 60
+	if err := x.s.Send(x.ctx, "M1", nowTx(x, "n:C", 17)); !errors.Is(err, ErrNowTooOld) || len(x.f.sent) != before {
+		t.Fatalf("an old now plan: %v, sent %d -> %d", err, before, len(x.f.sent))
 	}
 }

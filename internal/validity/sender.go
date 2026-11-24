@@ -57,6 +57,14 @@ type Cond struct {
 	// dying "awaited round already happened" (258x in the first live night): no re-pricing, no 7-20 s gap.
 	Round *Round
 
+	// ExpiryBlocks (2026-11-24, 0 = the Sender's ExpiryBlocks): this tx's own block bound. A "now" plan (the position
+	// is liquidatable already) needs a short one: it is valid at once or never, and a late try must die fast.
+	ExpiryBlocks uint64
+	// Now (2026-11-24, results/76): a liquidatable-NOW plan whose only guard is the position word (proven loss-free on
+	// Base Sepolia by `liqbot validity-race`: a tx whose position was taken first is never included). The router
+	// sends it to its own lanes.
+	Now bool
+
 	reparks int // set by Repark / Refill
 }
 
@@ -192,6 +200,7 @@ var (
 	// ErrParkedNewer (AUDIT 2026-11-24) is ErrParked for a re-priced plan that is kept: it replaces the parked
 	// calldata at that lane's next bound (<= 20 s), nothing is sent now.
 	ErrParkedNewer = fmt.Errorf("%w (re-priced plan kept: it takes over at the lane's next bound)", ErrParked)
+	ErrNowTooOld   = errors.New("validity: now plan too old: its contract deadline ends before its block bound")
 	ErrExpiry      = errors.New("validity: expiry must be 1 block .. 58 s of blocks (Base: <= 60 s ahead)")
 	ErrLanePoor    = errors.New("validity: the lane cannot pay even the base fee part of gas limit x max fee (refill it)")
 	maxExpiryMs    = uint64(58_000) // Base refuses bounds > 60 s ahead (base/base txpool validity.rs, read 2026-11-10)
@@ -238,6 +247,15 @@ func (s *Sender) expiry() (uint64, error) {
 		return 0, ErrExpiry
 	}
 	return exp, nil
+}
+
+// expiryFor: the bound of this tx (its own ExpiryBlocks when shorter than the Sender's, still inside Base's window).
+func (s *Sender) expiryFor(c *Cond) (uint64, error) {
+	exp, err := s.expiry()
+	if err != nil || c == nil || c.ExpiryBlocks == 0 || c.ExpiryBlocks >= exp {
+		return exp, err
+	}
+	return c.ExpiryBlocks, nil
 }
 
 // Sender parks validity txs on lanes. It implements strategy.Sender (Tx.Cond must be a *Cond).
@@ -325,9 +343,12 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	case c.Head.BaseFee == 0:
 		return errors.New("validity: head has no base fee")
 	}
-	exp, err := s.expiry()
+	exp, err := s.expiryFor(c)
 	if err != nil {
 		return err
+	}
+	if c.Now && s.tooLate(c.Head, tx) { // true on arrival = it lands at once: a deadline before the bound could revert Expired
+		return ErrNowTooOld
 	}
 	if c.Round != nil { // a round that passed without crossing: wait for the next one (same tx)
 		c = s.rollPassed(ctx, c)
@@ -923,7 +944,8 @@ func (s *Sender) stillValid(ctx context.Context, head chain.Header, tx strategy.
 // its timestamp), so the guard does too (review 2026-11-14): a head that is seconds old (a lagging pool endpoint,
 // a throttled tick) no longer passes a park that ends after the deadline.
 func (s *Sender) tooLate(head chain.Header, tx strategy.Tx) bool {
-	exp, err := s.expiry()
+	c, _ := tx.Cond.(*Cond)
+	exp, err := s.expiryFor(c)
 	if err != nil {
 		return true
 	}

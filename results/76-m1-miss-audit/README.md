@@ -63,18 +63,37 @@ lanes), but even a perfect lane system would have won ≈ $29 GROSS in this cras
 Method: one-off scripts on `base-rpc.publicnode.com` (eth_getLogs complete: 5,000-block call = 10 × 500, OBSERVED);
 SVR aggregator list = `config/base_svr_feeds.json`; selectors from `internal/oracle/oracle_test.go` (keccak-checked).
 
-## 4. Decision 1 — "now" hits as loss-free validity txs (OFF until proven)
+## 4. Decision 1 — "now" hits as loss-free validity txs (built 2026-11-24, OFF by default)
 
-Proof first (`liqbot validity-race`, docs/VALIDITY_E2E.md "Race test", contract `contracts/src/e2e/Race.sol`):
-two parked racers promoted by one gate, the higher tip takes the position, is the lower one dropped ($0) or reverted
-(gas)? Verdict logic `judgeRace` is offline-tested (9 hand cases); the run itself needs 3 test wallets (~cents).
+**Proof (OBSERVED, Base Sepolia, `liqbot validity-race`, Dumidu's Mac, reports validity_e2e_race_20261124-0845 / -0850):**
+LOSE 3/3 PASS (+1 INVALID: gate timeout, not a verdict) · TAKEN 2/2 · WIN 2/2 · NOW 2/2 (included 1.0–1.1 s after the
+send) · 0 FAIL → a validity tx whose position was taken first by a higher fee is **not included: $0**.
+⚠️ Sepolia only: the mainnet sequencer may differ (BASE_ORDERING risk 1) → one `-mainnet i-pay-real-gas` race run
+before `-m1-now-validity` goes live.
 
-Only after every LOSE trial + TAKEN pass, the bot change (flag OFF by default, 1 week dry run, RULE 4):
+```text
+scan NEW hit ─► market priced by a POLLED (SVR) feed? ─ no ─► normal hit (validity_only refuses it, as before)
+                     │ yes, and -m1-now-validity
+                     ▼
+Batch{Now} ─► M1: ONE plan per borrower ─► Simulate (normal bid rule) ─► Build:
+              predicate = Morpho position word "=" · bound 10 blocks (2 s) · deadline block time + 20 s · priority = NET
+          ─► Runner (validity_only lets it through: it is a validity tx; every other limit unchanged)
+          ─► router: Cond.Now ─► its OWN validity sender + lanes (-now-lane-keys) ─► Settle / Refill each tick
+```
 
-| piece | rule |
+| rule | why |
 |---|---|
-| which hits | liquidatable now, verified market, NET > min; validity_only stays ON (the plan is `Waiting`) |
-| predicates | position word "=" (as today) + block bound ≈ 2 s (10 blocks): a late tx dies fast |
-| lane | its own lane class: a "now" plan never preempts a waiting plan's lane unless its aged priority wins (same rule) |
-| bid | the normal bid rule (3 % of NET), floor / cap as today; the Runner's worst case keeps revert_gas |
-| FAIL result | the path is not built; SVR leftovers stay out of scope |
+| one borrower per tx | a batch has ONE position predicate: if its first borrower is taken the others are lost |
+| own lanes, never the waiting lanes | waiting plans park at the 23 gwei cap: a now plan can never pay the +10 % replacement bump |
+| bound 2 s, deadline 20 s, re-park until deadline − bound − 2 s | a late try dies fast; a park never ends after the deadline (it could revert `Expired`) |
+| refused at Send when already too old (`ErrNowTooOld`) | same reason, before anything is signed |
+| normal bid (3 % NET, floor 15.5, cap 23), worst case still priced at revert_gas | Nov 21: SVR leftovers won at p50 3 gwei, 65 % at ≤ 15.5 (OBSERVED); a revert for another cause (LowProfit) still costs gas |
+| no auction weight on the priority | the auction already happened: this is what it left |
+
+| step | flags on the A1 | what happens |
+|---|---|---|
+| 1 dry run (RULE 4, 1 week) | `-m1-now-validity` (no `-now-lane-keys`) | each now plan is built + priced, DECIDE line `M1n … send: "now" validity plans are not live`: NET per plan, nothing sent |
+| 2 mainnet race | `liqbot validity-race -mainnet i-pay-real-gas` (3 test wallets) | must PASS like Sepolia |
+| 3 live | `-m1-now-validity -now-lane-keys /keys/now1` (funded, `setBot`-allowed, not the bot / a waiting lane) | sent on its own lane |
+Tests: `TestNowPlansOnePerBorrowerGuardedByThePositionWord`, `TestNowPlansAreOffByDefault`, `TestValidityOnlyLetsNowPlansThrough`,
+`TestNowPlanShortBoundRepark`, `TestRouterNowPlans`, `TestSplitNow`, `TestSetupLiveNowLaneGuards`.

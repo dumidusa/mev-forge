@@ -132,3 +132,24 @@ func TestClassifyAuctionAndPolled(t *testing.T) {
 		t.Fatalf("classes %v, want UNEXPLAINED 1 (event feed) + AUCTION 1 + POLLED 1", d.classes)
 	}
 }
+
+// -m1-now-validity: only hits of POLLED-priced (SVR) markets become "now" hits; off = none.
+func TestSplitNow(t *testing.T) {
+	d, _, o := earlyDetector(t)
+	var k morpho.PosKey
+	for pk := range d.ms.S.Positions {
+		k = pk
+	}
+	hits := []liq.MorphoHit{{Key: k}}
+	if now, rest := d.splitNow(hits); len(now) != 0 || len(rest) != 1 {
+		t.Fatal("flag off: every hit stays normal")
+	}
+	d.nowValidity = true
+	if now, rest := d.splitNow(hits); len(now) != 0 || len(rest) != 1 {
+		t.Fatal("event-feed market (our waiting plans cover it): normal")
+	}
+	o.Feeds[0].Mode = oracle.FeedPolled // an SVR feed
+	if now, rest := d.splitNow(hits); len(now) != 1 || len(rest) != 0 {
+		t.Fatal("SVR-priced market: a now hit")
+	}
+}

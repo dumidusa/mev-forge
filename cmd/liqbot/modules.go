@@ -362,6 +362,8 @@ func (m *modRunner) run(ctx context.Context) {
 				mod := d.Module
 				if strings.HasPrefix(d.Key, "v:") {
 					mod += "w" // a WAITING (validity) plan: would be parked, not sent
+				} else if strings.HasPrefix(d.Key, "n:") {
+					mod += "n" // a "now" validity plan (-m1-now-validity)
 				}
 				m.out.Printf("DECIDE %-3s %s block %d: %s · NET %s · size %s · gas %s  [%s, %s]\n",
 					mod, shortKey(d.Key), ev.Block, act, centsUSD(d.Plan.NetCents), centsUSD(d.Plan.SizeCents),

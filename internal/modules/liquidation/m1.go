@@ -46,6 +46,9 @@ type Batch struct {
 	Block chain.Header
 	Hits  []liq.MorphoHit
 	Env   Env // nil = the module's own Env
+	// Now (2026-11-24, results/76): these hits may go out as "now" validity txs (Config.NowValidity): markets priced
+	// by a POLLED (SVR) feed, i.e. the leftovers of an SVR auction / fallback. false = a normal tx (validity_only refuses it)
+	Now bool
 }
 
 // Env is what the module asks the bot about tokens and markets (ESTIMATED USD prices).
@@ -161,6 +164,15 @@ type Config struct {
 	// nil = no check (no contract deployed: dry-run). err != nil = the allowance could not be READ (RPC): the plan
 	// is dropped too (fail closed), but as "not readable" - the scanner hands it again, "not approved" it does not.
 	LoanOK func(ctx context.Context, loan morpho.Addr) (bool, error)
+
+	// NowValidity (2026-11-24, OFF by default; results/76 §4): a Batch with Now = true becomes one "now" validity plan
+	// per borrower: the position word "=" is its only predicate (a rival that takes it first makes it false: never
+	// included, $0, proven on Base Sepolia by `liqbot validity-race`), short block bound, normal bid. One borrower per
+	// tx: a batch has ONE position predicate, so a batch whose first borrower is taken would lose the others.
+	NowValidity     bool
+	NowExpiryBlocks uint64 // the tx's block bound (0 = 10 blocks = 2 s on Base)
+	NowDeadlineSec  uint64 // its contract deadline (0 = 20 s: covers the scan + queue delay and a few 2 s re-parks)
+	Morpho          string // Morpho Blue address (lowercase): the slot the position predicate reads; required for now plans
 }
 
 // ArmOf is the X2 experiment arm of a borrower: FNV-1a (32 bit) of its lowercase 0x address mod n. Python
@@ -233,6 +245,12 @@ func New(cfg Config, env Env, q Quoter, g Gas, r Router) *M1 {
 	if cfg.GasPerExtra == 0 {
 		cfg.GasPerExtra = 150_000
 	}
+	if cfg.NowExpiryBlocks == 0 {
+		cfg.NowExpiryBlocks = 10
+	}
+	if cfg.NowDeadlineSec == 0 {
+		cfg.NowDeadlineSec = 20
+	}
 	return &M1{cfg: cfg, env: env, quote: q, gas: g, router: r}
 }
 
@@ -244,6 +262,7 @@ type cand struct {
 	block chain.Header
 	env   Env
 	watch *Watch // non-nil = a validity tx waiting for the price update (one hit)
+	now   bool   // a "now" validity tx (liquidatable already; only the position predicate guards it)
 }
 
 // plan is the chosen size and sale (Plan.Payload).
@@ -275,6 +294,7 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 	if env == nil {
 		env = m.env
 	}
+	now := b.Now && m.cfg.NowValidity
 	type group struct {
 		hits  []liq.MorphoHit
 		gross float64
@@ -289,6 +309,7 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 	}
 	open := map[morpho.ID]*chunk{}
 	var order []*chunk // keep the scanner's order: deterministic output
+	var out []strategy.Opportunity
 	for i := range b.Hits {
 		h := &b.Hits[i]
 		if h.Liq.SeizedAssets.IsZero() || !env.Verified(h.Key.Market, &h.Market) {
@@ -305,6 +326,12 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		if gross < m.cfg.MinGrossUSD {
 			continue
 		}
+		if now { // one borrower per tx (Config.NowValidity)
+			out = append(out, strategy.Opportunity{Module: Name, Chain: ev.Chain, Block: b.Block.Number, Key: "n:" + PosGroup(h.Key),
+				EstNetCents: cents(gross), Payload: &cand{hits: []liq.MorphoHit{*h}, block: b.Block, env: env, now: true},
+				Groups: []string{PosGroup(h.Key)}, Waiting: true})
+			continue
+		}
 		c := open[h.Key.Market]
 		if c == nil || len(c.g.hits) >= liqtx.MaxBatch {
 			n := 1
@@ -317,7 +344,6 @@ func (m *M1) Detect(_ context.Context, ev strategy.Event) []strategy.Opportunity
 		}
 		c.g.hits, c.g.gross = append(c.g.hits, *h), c.g.gross+gross
 	}
-	out := make([]strategy.Opportunity, 0, len(order))
 	for _, c := range order {
 		id, g := c.id, c.g
 		key := id.String() + ":" + g.hits[0].Key.User.String()
@@ -700,7 +726,7 @@ func (m *M1) Simulate(ctx context.Context, o strategy.Opportunity) (strategy.Pla
 	if bestUnits != m.gas.Used(n) { // W6.7: its own gas -> its own limit (1.5x headroom, like GasLimit)
 		limit = bestUnits + bestUnits/2
 	}
-	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents, TipCents: gasCents - cents(gasUSD), Waiting: c.watch != nil,
+	return strategy.Plan{Opp: o, NetCents: bestNet, GasCostCents: gasCents, TipCents: gasCents - cents(gasUSD), Waiting: c.watch != nil || c.now,
 		GasUnits:  bestUnits,
 		SizeCents: cents(amount(&sz.repaid, loanDec) * loanUSD),
 		Payload: &plan{c: c, liqs: sz.liqs, sale: sales[best], repaid: sz.repaid, minProfit: bestMin,
@@ -730,6 +756,12 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		return strategy.Tx{}, fmt.Errorf("route: %w", err)
 	}
 	deadline := pl.c.block.Timestamp + m.cfg.DeadlineSec
+	if pl.c.now {
+		if m.cfg.Morpho == "" || len(pl.c.hits) != 1 {
+			return strategy.Tx{}, errors.New("now plan: needs the Morpho address and exactly one borrower")
+		}
+		deadline = pl.c.block.Timestamp + m.cfg.NowDeadlineSec
+	}
 	if pl.c.watch != nil {
 		deadline = pl.c.block.Timestamp + m.cfg.WaitDeadlineSec
 		if pl.c.watch.SVRRound != 0 {
@@ -755,6 +787,14 @@ func (m *M1) Build(ctx context.Context, p strategy.Plan) (strategy.Tx, error) {
 		limit = m.GasLimit(len(pl.liqs))
 	}
 	tx := strategy.Tx{To: m.cfg.Liquidator, Data: data, GasLimit: limit, MaxPriorityWei: pl.tipWei, Deadline: deadline, Plan: p}
+	if pl.c.now {
+		h := &pl.c.hits[0]
+		// priority = NET (closeness 1: it is liquidatable now); no auction weight: the auction already happened
+		tx.Cond = &validity.Cond{Key: "n:" + PosGroup(h.Key), Head: pl.c.block, Priority: LanePriority(p.NetCents, 0),
+			Preds:        []validity.Predicate{validity.PositionPredicate(m.cfg.Morpho, h.Key.Market, h.Key.User, &h.Pos)},
+			ExpiryBlocks: m.cfg.NowExpiryBlocks, Now: true}
+		return tx, nil
+	}
 	if w := pl.c.watch; w != nil {
 		prio := m.lanePriority(p.NetCents, w)
 		if m.cfg.WinP != nil {
