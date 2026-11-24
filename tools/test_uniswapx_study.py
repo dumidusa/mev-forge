@@ -301,6 +301,21 @@ def test_sample_per_reactor_and_tail():
     assert sampled_a == 22 and n == 32                                 # A: 2 tail + 20 body (no non-addressable rows)
 
 
+def test_stable_sample_keeps_days():
+    # 2 days x 100 rows; only day 1 rows 0-49 are cached. Any drawn uncached day-1 row is swapped for a cached
+    # day-1 row; day-0 rows stay (no cached spare that day) -> same size, same day mix, no duplicates
+    import random
+    rows = [dict(tx=f"0x{d}{i:03d}", ts=d * 86400 + i) for d in (0, 1) for i in range(100)]
+    cache = {f"0x1{i:03d}": {"logs": []} for i in range(50)}
+    rng = random.Random(1)
+    draw = random.Random(1).sample(rows, 60)
+    got = u.stable_sample(rng, rows, 60, cache)
+    assert len(got) == 60 and len({r["tx"] for r in got}) == 60
+    assert sum(r["ts"] // 86400 for r in got) == sum(r["ts"] // 86400 for r in draw)     # day mix unchanged
+    d1 = [r for r in got if r["ts"] // 86400 == 1]
+    assert all(r["tx"] in cache for r in d1[:min(len(d1), 50)]) or len(d1) > 50
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

@@ -831,6 +831,27 @@ def needs_full(c, rs):
     return lg is not None and len(lg) == 50 and any(r["kind"] == "v2" and r.get("phase") in ADDRESSABLE for r in rs)
 
 
+def stable_sample(rng, rows, n, cache):
+    """random sample of n rows; a drawn tx that is NOT cached is swapped for an unused cached tx of the SAME day when
+    there is one -> the day mix stays random (the cache holds an older 3-day sample: reusing it blindly would
+    over-weight those days), but a re-run with a new head block does not fetch ~900 new txs (cloud Blockscout:
+    ~30 calls, then 429 for 10 min, OBSERVED 2026-11-23)"""
+    cached = lambda r: isinstance(cache.get(r["tx"]), (dict, list))       # noqa: E731
+    draw = rng.sample(rows, min(len(rows), n))
+    taken = {id(r) for r in draw}
+    spare = defaultdict(list)
+    for r in rows:
+        if cached(r) and id(r) not in taken:
+            spare[r["ts"] // 86400].append(r)
+    for v in spare.values():
+        rng.shuffle(v)
+    out = []
+    for r in draw:
+        sp = spare.get(r["ts"] // 86400)
+        out.append(sp.pop() if not cached(r) and sp else r)
+    return out
+
+
 def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
     """Ethereum: Blockscout v2 logs for a sample of fill txs (per reactor: top `tail` addressable by |GROSS| + n random
     addressable + n/4 others) -> DEX swaps + self-check + token flows"""
@@ -854,7 +875,7 @@ def dex_sample_eth(src, recs, n, cache_dir, say, tail=25):
         for r in top:
             r["tail"] = True
         body = [r for r in addr if not r.get("tail")]
-        pick += top + rng.sample(body, min(len(body), n)) + rng.sample(rest, min(len(rest), max(n // 4, 50)))
+        pick += top + stable_sample(rng, body, n, cache) + stable_sample(rng, rest, max(n // 4, 50), cache)
     pick = list({r["tx"]: r for r in pick}.values())
     by_tx = defaultdict(list)
     for r in recs:
