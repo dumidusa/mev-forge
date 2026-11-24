@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-hyperarb research-dutch backtest
 
 test:
 	go test ./... -count=1
@@ -133,6 +133,10 @@ research-mevshare:
 # H8 flash-loan census: every flash-loan tx -> clusters, NET /30 d, leader share (no keys). FLASH_DAYS=1 FLASH_CHAINS=base = sample
 research-flash:
 	./tools/research_all.sh flash
+
+# idea F HyperEVM DEX arbitrage, read-only, no keys. HYPERARB_DAYS=1 = ~15 min sample
+research-hyperarb:
+	./tools/research_all.sh hyperarb
 
 # track #1 Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d. Base needs ENVIO_API_TOKEN
 research-dutch:

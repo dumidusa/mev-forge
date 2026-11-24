@@ -33,6 +33,9 @@
 #   make research-flash    H8: flash-loan census, every tx that takes a flash loan -> clusters by kind x chain, NET /30 d,
 #                          leader share, median / p90. No keys (public RPCs + DefiLlama; ENVIO_API_TOKEN = topic-only logs)
 #                          FLASH_CHAINS=base,ethereum,arbitrum,optimism,hyperevm  FLASH_DAYS=7 (sample: FLASH_DAYS=1 FLASH_CHAINS=base)
+#   make research-hyperarb idea F: HyperEVM DEX arbitrage (venues verified on-chain, arbs, winners, triggers, gap duration,
+#                          flash sources, est. for us at 5/10/20 %). No keys (rpc.hyperliquid.xyz + DefiLlama), ~1 h for 7 d
+#                          HYPERARB_DAYS=7 (sample: HYPERARB_DAYS=1, ~15 min; pieces are cached and re-used)
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
@@ -95,6 +98,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "newmarkets" ] && KEYS=""   # public getLogs (one address) + DefiLlama, no keys
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
+[ "$MODE" = "hyperarb" ] && KEYS=""     # idea F: public Hyperliquid RPC + DefiLlama, no keys
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
@@ -290,6 +294,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "flash" ]; then
   done
   say ""
   say "Report:  results/58-flash-census/<chain>_<date>_<N>d/report.txt · clusters.csv · bots.csv · txs.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "hyperarb" ]; then
+  # 2026-11-22 idea F: HyperEVM DEX arbitrage, read-only (never sends a tx)
+  run "idea F HyperEVM DEX arb: ${HYPERARB_DAYS:-7} day(s)" "$PY" tools/hyperevm_arb_study.py --days "${HYPERARB_DAYS:-7}"
+  say ""
+  say "Report:  results/72-hyperevm-arb/<date>_<N>d/report.txt · arbs.csv · bots.csv · venues.csv · pairs.csv · gaps.csv · flash.csv"
   ok=0
 fi
 

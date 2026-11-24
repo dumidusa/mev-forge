@@ -35,6 +35,7 @@ type BookStats struct {
 	Syncs                                       int // Aerodrome V2 Sync logs
 	Reloads, ReloadEdge, ReloadBad, ReloadDirty int
 	FeeReads, FeeChanges, ReloadFail, FeeFail   int
+	ReloadUnsure                                int // latest-only node: a Mint / Burn inside a load's unsure window
 }
 
 type poolState struct {
@@ -47,6 +48,11 @@ type poolState struct {
 	liveFee bool
 	feeAt   uint64
 	v2      *V2Pool // an Aerodrome V2 pool instead of a CL snapshot (s == nil)
+	// unsureTo (latest-only node, Book.Head set): the load answered at "latest", so the state is at SOME block in
+	// [the book's head at load time, unsureTo]. Until the book passes unsureTo a Mint / Burn of this pool may already
+	// be inside the state (applying it again would double it): reload instead. Swap / Sync logs carry the whole new
+	// state (price, liquidity, tick / reserves), so applying one again is exact.
+	unsureTo uint64
 }
 
 type Book struct {
@@ -55,6 +61,13 @@ type Book struct {
 	Span      int    // bitmap words each side (0 = 3)
 	FeeEvery  uint64 // re-read fee() every N blocks (0 = 30)
 	Logs      func(ctx context.Context, blockHash string, addrs []string) ([]eth.Log, error)
+	// BlockRef: the eth_call block parameter for state at h (nil = {"blockHash": h.Hash}, reorg-safe). HyperEVM's
+	// range mode passes the block NUMBER (its blocks are applied from ranged getLogs: no per-block header fetch).
+	BlockRef func(h chain.Header) any
+	// Head marks a node whose eth_call IGNORES the block parameter and answers at "latest" (rpc.hyperliquid.xyz,
+	// OBSERVED 2026-11-23: slot0 at a past number or block hash = today's slot0). Each load then reads the head right
+	// after it (unsureTo, see poolState) and a reload is accepted at any later book block. nil = a normal node.
+	Head func(ctx context.Context) (uint64, error)
 	// Async runs reloads and fee reads (RPC, 0.3-1 s each). nil = inline (tests, the live check); the bot passes
 	// a goroutine so the block loop never waits. A result is used only if the book is still at the block it read.
 	Async func(f func())
@@ -96,6 +109,21 @@ func (b *Book) PrefetchFees(h chain.Header) {
 	} else {
 		job()
 	}
+}
+
+// loadedTo: after a load in latest-only mode, the newest block the state can include (0 = a normal node)
+func (b *Book) loadedTo(ctx context.Context) (uint64, error) {
+	if b.Head == nil {
+		return 0, nil
+	}
+	return b.Head(ctx)
+}
+
+func (b *Book) ref(h chain.Header) any {
+	if b.BlockRef != nil {
+		return b.BlockRef(h)
+	}
+	return map[string]any{"blockHash": h.Hash}
 }
 
 func (b *Book) span() int {
@@ -198,12 +226,7 @@ func (b *Book) V2Snapshot(pool string) *V2Pool {
 }
 
 // AddV2 loads an Aerodrome V2 pool at the book's head (its fee is read every block: governance can change it).
-func (b *Book) AddV2(ctx context.Context, pool string) error { return b.addV2(ctx, pool, false) }
-
-// AddUniV2 loads a Uniswap V2 pair (or a same-code fork: SushiSwap) at the book's head; its fee is fixed.
-func (b *Book) AddUniV2(ctx context.Context, pool string) error { return b.addV2(ctx, pool, true) }
-
-func (b *Book) addV2(ctx context.Context, pool string, uni bool) error {
+func (b *Book) AddV2(ctx context.Context, pool string) error {
 	b.mu.RLock()
 	at, hash := b.block, b.hash
 	_, known := b.pools[key(pool)]
@@ -214,11 +237,11 @@ func (b *Book) addV2(ctx context.Context, pool string, uni bool) error {
 	if hash == "" {
 		return errors.New("clmm: book has no head yet (Start or ApplyBlock first)")
 	}
-	load := LoadV2
-	if uni {
-		load = LoadUniV2
+	v, err := LoadV2(ctx, b.RPC, b.Multicall, pool, b.ref(chain.Header{Number: at, Hash: hash}))
+	if err != nil {
+		return err
 	}
-	v, err := load(ctx, b.RPC, b.Multicall, pool, map[string]any{"blockHash": hash})
+	to, err := b.loadedTo(ctx)
 	if err != nil {
 		return err
 	}
@@ -227,7 +250,36 @@ func (b *Book) addV2(ctx context.Context, pool string, uni bool) error {
 	if b.pools == nil {
 		b.pools = map[string]*poolState{}
 	}
-	b.pools[key(pool)] = &poolState{v2: v, dirty: b.block != at, liveFee: !uni, feeAt: at}
+	b.pools[key(pool)] = &poolState{v2: v, dirty: b.block != at && b.Head == nil, liveFee: true, feeAt: at, unsureTo: to}
+	return nil
+}
+
+// AddV2Classic loads a Uniswap V2 fork pair at the book's head; feeBps = the fork's fixed fee (never re-read).
+func (b *Book) AddV2Classic(ctx context.Context, pool string, feeBps uint64) error {
+	b.mu.RLock()
+	at, hash := b.block, b.hash
+	_, known := b.pools[key(pool)]
+	b.mu.RUnlock()
+	if known {
+		return nil
+	}
+	if hash == "" {
+		return errors.New("clmm: book has no head yet (Start or ApplyBlock first)")
+	}
+	v, err := LoadV2Classic(ctx, b.RPC, b.Multicall, pool, b.ref(chain.Header{Number: at, Hash: hash}), feeBps)
+	if err != nil {
+		return err
+	}
+	to, err := b.loadedTo(ctx)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pools == nil {
+		b.pools = map[string]*poolState{}
+	}
+	b.pools[key(pool)] = &poolState{v2: v, dirty: b.block != at && b.Head == nil, feeAt: at, unsureTo: to}
 	return nil
 }
 
@@ -281,7 +333,11 @@ func (b *Book) AddPool(ctx context.Context, pool string, liveFee bool) error {
 	if hash == "" {
 		return errors.New("clmm: book has no head yet (Start or ApplyBlock first)")
 	}
-	s, err := Load(ctx, b.RPC, b.Multicall, pool, map[string]any{"blockHash": hash}, b.span())
+	s, err := Load(ctx, b.RPC, b.Multicall, pool, b.ref(chain.Header{Number: at, Hash: hash}), b.span())
+	if err != nil {
+		return err
+	}
+	to, err := b.loadedTo(ctx)
 	if err != nil {
 		return err
 	}
@@ -291,7 +347,7 @@ func (b *Book) AddPool(ctx context.Context, pool string, liveFee bool) error {
 	if b.pools == nil {
 		b.pools = map[string]*poolState{}
 	}
-	b.pools[key(pool)] = &poolState{s: s, center: wordOf(s), dirty: b.block != at, liveFee: liveFee, feeAt: at}
+	b.pools[key(pool)] = &poolState{s: s, center: wordOf(s), dirty: b.block != at && b.Head == nil, liveFee: liveFee, feeAt: at, unsureTo: to}
 	return nil
 }
 
@@ -356,6 +412,11 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 		if p == nil || p.dirty || l.Removed {
 			continue
 		}
+		if t0 := strings.ToLower(l.Topics[0]); p.unsureTo != 0 && h.Number <= p.unsureTo && (t0 == TopicMint || t0 == TopicBurn) {
+			p.dirty = true // the loaded state may already hold this Mint / Burn: read the pool again
+			reload[a] = &b.Stats.ReloadUnsure
+			continue
+		}
 		var changed bool
 		var err error
 		if p.v2 != nil {
@@ -377,7 +438,7 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 			b.Stats.Swaps++
 		case TopicMint:
 			b.Stats.Mints++
-		case TopicSyncV2, TopicSyncUniV2:
+		case TopicSyncV2, TopicSyncClassic:
 			b.Stats.Syncs++
 		default:
 			b.Stats.Burns++
@@ -459,17 +520,25 @@ func (b *Book) ApplyLogs(ctx context.Context, h chain.Header, logs []eth.Log, co
 func (b *Book) reload(a string, h chain.Header, stat *int) {
 	b.mu.RLock()
 	isV2 := b.pools[a] != nil && b.pools[a].v2 != nil
-	isUni := isV2 && b.pools[a].v2.Uni
+	classic, classicFee := isV2 && b.pools[a].v2.Classic, uint64(0)
+	if classic {
+		classicFee = b.pools[a].v2.FeeBps
+	}
 	b.mu.RUnlock()
 	var s *Snapshot
 	var v *V2Pool
 	var err error
-	if isUni {
-		v, err = LoadUniV2(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash})
-	} else if isV2 {
-		v, err = LoadV2(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash})
-	} else {
-		s, err = Load(context.Background(), b.RPC, b.Multicall, a, map[string]any{"blockHash": h.Hash}, b.span())
+	switch {
+	case classic:
+		v, err = LoadV2Classic(context.Background(), b.RPC, b.Multicall, a, b.ref(h), classicFee)
+	case isV2:
+		v, err = LoadV2(context.Background(), b.RPC, b.Multicall, a, b.ref(h))
+	default:
+		s, err = Load(context.Background(), b.RPC, b.Multicall, a, b.ref(h), b.span())
+	}
+	var to uint64
+	if err == nil {
+		to, err = b.loadedTo(context.Background())
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -479,15 +548,17 @@ func (b *Book) reload(a string, h chain.Header, stat *int) {
 	case err != nil:
 		p.dirty = true
 		b.Stats.ReloadFail++
-	case b.block != h.Number || b.hash != h.Hash:
+	case b.Head == nil && (b.block != h.Number || b.hash != h.Hash):
 		p.dirty = true // the book moved on while this loaded
+	case b.Head != nil && b.block > h.Number:
+		p.dirty = true // latest-only: the book applied blocks during the load; their Mints may be missing or doubled
 	case isV2:
-		b.pools[a] = &poolState{v2: v, liveFee: !isUni, feeAt: h.Number}
+		b.pools[a] = &poolState{v2: v, liveFee: !classic, feeAt: h.Number, unsureTo: to}
 		b.Stats.Reloads++
 		*stat++
 	default:
 		s.index()
-		b.pools[a] = &poolState{s: s, center: wordOf(s), liveFee: p.liveFee, feeAt: h.Number}
+		b.pools[a] = &poolState{s: s, center: wordOf(s), liveFee: p.liveFee, feeAt: h.Number, unsureTo: to}
 		b.Stats.Reloads++
 		*stat++
 	}
@@ -509,20 +580,22 @@ func sortedKeys(m map[string]*int) []string {
 	return out
 }
 
-func (b *Book) readFees(h chain.Header, all []string) {
+func (b *Book) readFees(h chain.Header, addrs []string) {
 	b.mu.RLock()
-	addrs := make([]string, 0, len(all))
-	for _, a := range all { // a Uniswap V2 pair's fee is in its bytecode: nothing to read
-		if p := b.pools[a]; p == nil || p.v2 == nil || !p.v2.Uni {
-			addrs = append(addrs, a)
+	kept := addrs[:0:0]
+	for _, a := range addrs { // a classic V2 pair's fee is fixed in its code: nothing to read
+		if p := b.pools[a]; p == nil || p.v2 == nil || !p.v2.Classic {
+			kept = append(kept, a)
 		}
 	}
+	addrs = kept
+	b.mu.RUnlock()
 	if len(addrs) == 0 {
-		b.mu.RUnlock()
 		return
 	}
 	calls := make([]multicall.Call, len(addrs))
 	isV2 := make([]bool, len(addrs))
+	b.mu.RLock()
 	for i, a := range addrs {
 		calls[i] = multicall.Call{Target: a, Data: selFee}
 		if p := b.pools[a]; p != nil && p.v2 != nil { // V2: PoolFactory.getFee(pool, stable), out of 10,000
@@ -531,7 +604,7 @@ func (b *Book) readFees(h chain.Header, all []string) {
 		}
 	}
 	b.mu.RUnlock()
-	res, err := multicall.Do(context.Background(), b.RPC, b.Multicall, calls, map[string]any{"blockHash": h.Hash})
+	res, err := multicall.Do(context.Background(), b.RPC, b.Multicall, calls, b.ref(h))
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err != nil {
@@ -608,7 +681,7 @@ func (b *Book) Revert(hs []chain.Header) {
 // after ApplyBlock, before the next one.
 func (b *Book) Drift(ctx context.Context) (map[string][]string, int, error) {
 	b.mu.RLock()
-	hash := b.hash
+	head := chain.Header{Number: b.block, Hash: b.hash}
 	ours := map[string]*Snapshot{}
 	oursV2 := map[string]V2Pool{}
 	for a, p := range b.pools {
@@ -623,7 +696,13 @@ func (b *Book) Drift(ctx context.Context) (map[string][]string, int, error) {
 	b.mu.RUnlock()
 	out := map[string][]string{}
 	for a, v := range oursV2 {
-		want, err := LoadV2(ctx, b.RPC, b.Multicall, a, map[string]any{"blockHash": hash})
+		var want *V2Pool
+		var err error
+		if v.Classic {
+			want, err = LoadV2Classic(ctx, b.RPC, b.Multicall, a, b.ref(head), v.FeeBps)
+		} else {
+			want, err = LoadV2(ctx, b.RPC, b.Multicall, a, b.ref(head))
+		}
 		if err != nil {
 			return out, len(ours) + len(oursV2), err
 		}
@@ -633,7 +712,7 @@ func (b *Book) Drift(ctx context.Context) (map[string][]string, int, error) {
 		}
 	}
 	for a, s := range ours {
-		want, err := Load(ctx, b.RPC, b.Multicall, a, map[string]any{"blockHash": hash}, b.span())
+		want, err := Load(ctx, b.RPC, b.Multicall, a, b.ref(head), b.span())
 		if err != nil {
 			return out, len(ours), err
 		}

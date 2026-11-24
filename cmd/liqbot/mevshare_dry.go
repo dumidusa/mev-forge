@@ -476,7 +476,7 @@ func (dr *msDry) addPair(ctx context.Context, a, b dexquote.Addr) (int, error) {
 				time.Sleep(time.Duration(try) * time.Second)
 			}
 			if c.v2 {
-				err = dr.book.AddUniV2(ctx, c.addr)
+				err = dr.book.AddV2Classic(ctx, c.addr, 30) // Uniswap V2 + Sushi: 0.3 % in the pair code
 			} else {
 				err = dr.book.AddPool(ctx, c.addr, false)
 			}
@@ -603,7 +603,7 @@ func v2SwapToSync(pool string, data []byte, r0, r1 *uint256.Int) (eth.Log, error
 		return eth.Log{}, errors.New("v2 swap: reserve overflow")
 	}
 	b0, b1 := n0.Bytes32(), n1.Bytes32()
-	return eth.Log{Address: pool, Topics: []string{clmm.TopicSyncUniV2}, Data: append(b0[:], b1[:]...)}, nil
+	return eth.Log{Address: pool, Topics: []string{clmm.TopicSyncClassic}, Data: append(b0[:], b1[:]...)}, nil
 }
 
 // onHint: evaluate one hint now, on clones of the book's pools.
@@ -923,7 +923,7 @@ func msSelftestHints(rs []eth.Receipt, poolPair map[string]int) []msHint {
 			switch t := strings.ToLower(l.Topics[0]); t {
 			case topicV2Swap, topicV3Swap:
 				ev.Logs = append(ev.Logs, msLog{Address: l.Address, Topics: l.Topics, Data: "0x" + hex.EncodeToString(l.Data)})
-			case clmm.TopicSyncUniV2: // a V2 swap's own Sync: a hint carries the Swap only
+			case clmm.TopicSyncClassic: // a V2 swap's own Sync: a hint carries the Swap only
 			default:
 				ok = false // Mint / Burn / other: not a pure swap
 			}
@@ -1001,7 +1001,7 @@ func msTouches(r *eth.Receipt, pools map[string]bool) bool {
 			continue
 		}
 		switch strings.ToLower(l.Topics[0]) {
-		case clmm.TopicSwap, clmm.TopicSyncUniV2, topicV2Swap, clmm.TopicMint, clmm.TopicBurn:
+		case clmm.TopicSwap, clmm.TopicSyncClassic, topicV2Swap, clmm.TopicMint, clmm.TopicBurn:
 			return true
 		}
 	}

@@ -44,6 +44,7 @@ func usage() {
       ETH track #3 step 1 DRY RUN: per V2/V3 swap hint, the best 2-pool backrun on cloned pools (GROSS, NET), then
       did it land, was it backrun, by whom. Report every 10 min + CSV (sends nothing)
   liqbot m3-detect [--duration 1h] [--max-usd 20000] [--tip-share 0.56]
+  liqbot hyper-arb [--duration 1h] [--max-usd 2000] [--poll 4s]   HyperEVM 2-pool arb DRY RUN (idea F, sends nothing)
       M3 DRY RUN: replay each block tx by tx, log every two-pool backrun gap + who took it (sends nothing)
   liqbot backtest (--from N --to M | --races <recorded races.csv>) [--offline] [--compare <live decisions.csv>]
       B1: replay past blocks through the real detector + M1 + Runner: per race our plan, our bid, the winner's bid,
@@ -88,6 +89,8 @@ func main() {
 		os.Exit(cmdM3Detect(os.Args[2:]))
 	case "mevshare-dry":
 		os.Exit(cmdMevShareDry(os.Args[2:]))
+	case "hyper-arb":
+		os.Exit(cmdHyperArb(os.Args[2:]))
 	case "mevshare-listen":
 		os.Exit(cmdMevShareListen(os.Args[2:]))
 	case "backtest":

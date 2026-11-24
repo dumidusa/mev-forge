@@ -61,7 +61,7 @@ func TestV2SwapToSync(t *testing.T) {
 	r0, r1 := u256d(t, "2000000000000"), u256d(t, "1000000000000000000000")
 	data := words(u256d(t, "100000000000"), new(uint256.Int), new(uint256.Int), u256d(t, "47482973758155927037"))
 	l, err := v2SwapToSync("0xa", data, r0, r1)
-	if err != nil || l.Topics[0] != clmm.TopicSyncUniV2 || l.Address != "0xa" {
+	if err != nil || l.Topics[0] != clmm.TopicSyncClassic || l.Address != "0xa" {
 		t.Fatal(l, err)
 	}
 	if g0, g1 := new(uint256.Int).SetBytes32(l.Data[:32]), new(uint256.Int).SetBytes32(l.Data[32:]); g0.Dec() != "2100000000000" ||
@@ -102,7 +102,7 @@ func testDry(t *testing.T) (*msDry, *backrun.Replay) {
 	dr.pairs = []m3Pair{{name: "Y/X", t0: ckToken{a: y, sym: "Y"}, t1: ckToken{a: x, sym: "X"}, y: ckToken{a: y}, yIs0: true}}
 	dr.pools = []m3Pool{{addr: "0xa", label: "univ2 Y/X", v2: true}, {addr: "0xb", label: "sushi Y/X", v2: true}}
 	mk := func() *clmm.V2Pool {
-		p := &clmm.V2Pool{Uni: true, FeeBps: 30}
+		p := &clmm.V2Pool{Classic: true, FeeBps: 30}
 		p.R0.Set(u256d(t, "2000000000000"))
 		p.R1.Set(u256d(t, "1000000000000000000000"))
 		return p
@@ -204,11 +204,11 @@ func TestLandAndBackrun(t *testing.T) {
 func TestSelftestHints(t *testing.T) {
 	pp := map[string]int{"0xa": 0, "0xb": 0, "0xc": 1}
 	rs := []eth.Receipt{
-		{TxHash: "0xt0", Logs: []eth.Log{{Address: "0xa", Topics: []string{topicV3Swap}, Data: []byte{1}}}},                                                          // pair 0 first: hint
-		{TxHash: "0xt1", Logs: []eth.Log{{Address: "0xb", Topics: []string{topicV2Swap}, Data: []byte{2}}, {Address: "0xb", Topics: []string{clmm.TopicSyncUniV2}}}}, // pair 0 again: no
-		{TxHash: "0xt2", Logs: []eth.Log{{Address: "0xc", Topics: []string{clmm.TopicMint}}}},                                                                        // pair 1 first is a Mint: no
-		{TxHash: "0xt3", Logs: []eth.Log{{Address: "0xc", Topics: []string{topicV3Swap}, Data: []byte{3}}}},                                                          // pair 1 seen: no
-		{TxHash: "0xt4", Logs: []eth.Log{{Address: "0xz", Topics: []string{topicV3Swap}, Data: []byte{4}}}},                                                          // not watched
+		{TxHash: "0xt0", Logs: []eth.Log{{Address: "0xa", Topics: []string{topicV3Swap}, Data: []byte{1}}}},                                                            // pair 0 first: hint
+		{TxHash: "0xt1", Logs: []eth.Log{{Address: "0xb", Topics: []string{topicV2Swap}, Data: []byte{2}}, {Address: "0xb", Topics: []string{clmm.TopicSyncClassic}}}}, // pair 0 again: no
+		{TxHash: "0xt2", Logs: []eth.Log{{Address: "0xc", Topics: []string{clmm.TopicMint}}}},                                                                          // pair 1 first is a Mint: no
+		{TxHash: "0xt3", Logs: []eth.Log{{Address: "0xc", Topics: []string{topicV3Swap}, Data: []byte{3}}}},                                                            // pair 1 seen: no
+		{TxHash: "0xt4", Logs: []eth.Log{{Address: "0xz", Topics: []string{topicV3Swap}, Data: []byte{4}}}},                                                            // not watched
 	}
 	hs := msSelftestHints(rs, pp)
 	if len(hs) != 1 || hs[0].ev.Hash != "0xt0" || len(hs[0].ev.Logs) != 1 || hs[0].ev.Logs[0].Data != "0x01" {

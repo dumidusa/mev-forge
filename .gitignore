@@ -63,3 +63,5 @@ docs/private/
 /results/65-drill/anvil.log
 /results/65-drill/drill_*.md
 /results/67-dutch-auctions/_cache/
+/results/72-hyperevm-arb/_cache/
+/results/72-hyperevm-arb/_run_*.log

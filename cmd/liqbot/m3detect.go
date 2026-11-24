@@ -685,7 +685,7 @@ func poolLogs(rs []eth.Receipt, h chain.Header, ours map[string]bool) ([]eth.Log
 				continue
 			}
 			switch strings.ToLower(l.Topics[0]) {
-			case clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn, clmm.TopicSyncV2, clmm.TopicSyncUniV2:
+			case clmm.TopicSwap, clmm.TopicMint, clmm.TopicBurn, clmm.TopicSyncV2, clmm.TopicSyncClassic:
 				l.TxIndex = r.TxIndex
 				out = append(out, l)
 			}

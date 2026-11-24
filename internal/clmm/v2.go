@@ -19,13 +19,19 @@ import (
 )
 
 var (
-	selMetadata   = sel4v("metadata()")
-	selFactory    = sel4v("factory()")
-	selGetFeeV2   = sel4v("getFee(address,bool)")
-	TopicSyncV2   = topic("Sync(uint256,uint256)")
-	e18           = uint256.NewInt(1e18)
-	ErrNotV2      = errors.New("clmm: not an Aerodrome V2 pool")
-	errV2Overflow = fmt.Errorf("%w (v2 maths)", ErrMath)
+	selMetadata = sel4v("metadata()")
+	selFactory  = sel4v("factory()")
+	selGetFeeV2 = sel4v("getFee(address,bool)")
+	TopicSyncV2 = topic("Sync(uint256,uint256)")
+	// TopicSyncClassic: Uniswap V2 and its forks (HyperSwap V2 on HyperEVM) emit Sync(uint112, uint112): another topic,
+	// the same two data words (each uint112 padded to 32 bytes).
+	TopicSyncClassic = topic("Sync(uint112,uint112)")
+	selToken0        = sel4v("token0()")
+	selToken1        = sel4v("token1()")
+	selGetReserves   = sel4v("getReserves()")
+	e18              = uint256.NewInt(1e18)
+	ErrNotV2         = errors.New("clmm: not an Aerodrome V2 pool")
+	errV2Overflow    = fmt.Errorf("%w (v2 maths)", ErrMath)
 )
 
 func sel4v(sig string) []byte { t := topic(sig); b, _ := eth.ParseBytes(t); return b[:4] }
@@ -38,7 +44,9 @@ type V2Pool struct {
 	R0, R1         uint256.Int
 	FeeBps         uint64 // getFee: out of 10,000
 	Factory        string
-	Uni            bool // a Uniswap V2 pair (univ2.go): 997/1000 maths, Sync(uint112,uint112), fixed fee
+	// Classic = a Uniswap V2 fork (x·y = k, fee hard-coded in the pair's swap()): AmountOut is UniswapV2Library's
+	// getAmountOut, Apply takes Sync(uint112,uint112), FeeBps is a setting (never read on-chain), Stable is false.
+	Classic bool
 }
 
 func mul(a, b *uint256.Int) (*uint256.Int, error) {
@@ -210,8 +218,8 @@ func (p *V2Pool) AmountOut(amountIn *uint256.Int, zeroForOne bool) (*uint256.Int
 	if amountIn == nil || amountIn.IsZero() {
 		return nil, ErrBadInput
 	}
-	if p.Uni {
-		return p.uniAmountOut(amountIn, zeroForOne)
+	if p.Classic {
+		return p.classicOut(amountIn, zeroForOne)
 	}
 	fee, err := mul(amountIn, uint256.NewInt(p.FeeBps))
 	if err != nil {
@@ -281,11 +289,44 @@ func (p *V2Pool) AmountOut(amountIn *uint256.Int, zeroForOne bool) (*uint256.Int
 	return div(out, e18)
 }
 
+// classicOut = UniswapV2Library.getAmountOut with the fee in basis points: in·(10,000 − fee)·rOut /
+// (rIn·10,000 + in·(10,000 − fee)). For fee 30 this is the same floor as Uniswap's in·997·rOut / (rIn·1,000 + in·997)
+// (numerator and denominator are both ×10). The pair reverts on zero reserves: ErrBadInput.
+func (p *V2Pool) classicOut(amountIn *uint256.Int, zeroForOne bool) (*uint256.Int, error) {
+	if p.FeeBps >= 10_000 {
+		return nil, errV2Overflow
+	}
+	rIn, rOut := &p.R0, &p.R1
+	if !zeroForOne {
+		rIn, rOut = &p.R1, &p.R0
+	}
+	if rIn.IsZero() || rOut.IsZero() {
+		return nil, ErrBadInput
+	}
+	withFee, err := mul(amountIn, uint256.NewInt(10_000-p.FeeBps))
+	if err != nil {
+		return nil, err
+	}
+	num, err := mul(withFee, rOut)
+	if err != nil {
+		return nil, err
+	}
+	den, err := mul(rIn, uint256.NewInt(10_000))
+	if err != nil {
+		return nil, err
+	}
+	den, of := den.AddOverflow(den, withFee)
+	if of {
+		return nil, errV2Overflow
+	}
+	return div(num, den)
+}
+
 // Apply a Sync log (the only event that changes what a swap reads). Other logs: no change.
 func (p *V2Pool) Apply(l eth.Log) (bool, error) {
 	want := TopicSyncV2
-	if p.Uni {
-		want = TopicSyncUniV2
+	if p.Classic {
+		want = TopicSyncClassic
 	}
 	if len(l.Topics) == 0 || strings.ToLower(l.Topics[0]) != want {
 		return false, nil
@@ -331,6 +372,29 @@ func LoadV2(ctx context.Context, rpc multicall.Caller, mc, pool string, block an
 		return nil, fmt.Errorf("%w: %s fee %s", ErrNotV2, pool, f.Dec())
 	}
 	p.FeeBps = f.Uint64()
+	return p, nil
+}
+
+// LoadV2Classic reads one Uniswap V2 fork pair at block: token0(), token1(), getReserves(), factory(). feeBps is the
+// fork's hard-coded swap fee (a setting: check it against real swaps, e.g. liqbot hyper-arb's V2 fee check).
+func LoadV2Classic(ctx context.Context, rpc multicall.Caller, mc, pool string, block any, feeBps uint64) (*V2Pool, error) {
+	if feeBps >= 10_000 {
+		return nil, fmt.Errorf("%w: fee %d bps", ErrNotV2, feeBps)
+	}
+	res, err := multicall.Do(ctx, rpc, mc, []multicall.Call{{Target: pool, Data: selToken0}, {Target: pool, Data: selToken1},
+		{Target: pool, Data: selGetReserves}, {Target: pool, Data: selFactory}}, block)
+	if err != nil {
+		return nil, err
+	}
+	if !ok32(res[0], 1) || !ok32(res[1], 1) || !ok32(res[2], 3) || !ok32(res[3], 1) {
+		return nil, fmt.Errorf("%w: %s is not a Uniswap V2 pair (getter failed)", ErrNotV2, pool)
+	}
+	p := &V2Pool{Classic: true, FeeBps: feeBps, Token0: word20(res[0].Data[:32]), Token1: word20(res[1].Data[:32]),
+		Factory: word20(res[3].Data[:32])}
+	p.R0.SetBytes32(res[2].Data[:32])
+	p.R1.SetBytes32(res[2].Data[32:64])
+	p.Dec0.SetOne() // not used by the x·y = k maths
+	p.Dec1.SetOne()
 	return p, nil
 }
 
