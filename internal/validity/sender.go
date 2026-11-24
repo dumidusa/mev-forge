@@ -265,6 +265,7 @@ type Sender struct {
 	lanes     []lane
 	queue     map[string]queued
 	firstPark map[string]time.Time // key -> its first park: lane priority ages from here (2026-11-14), reset when it fires or dies
+	lastPark  map[string]time.Time // key -> its latest park: a firstPark entry is forgotten only 6 h after THIS (2026-11-24)
 	Sent      int
 	Preempted int // parked txs replaced by a better plan
 }
@@ -426,6 +427,7 @@ func (s *Sender) Send(ctx context.Context, module string, tx strategy.Tx) error 
 	if _, ok := s.firstPark[c.Key]; !ok {
 		s.firstPark[c.Key] = s.clock()
 	}
+	s.markParked(c.Key)
 	s.mu.Unlock()
 	return nil
 }
@@ -618,6 +620,7 @@ func (s *Sender) replace(ctx context.Context, module string, tx strategy.Tx, c *
 	if _, ok := s.firstPark[c.Key]; !ok {
 		s.firstPark[c.Key] = s.clock()
 	}
+	s.markParked(c.Key)
 	if oc, ok := old.Tx.Cond.(*Cond); ok && oc != nil && np.Old == nil {
 		s.enqueue(old.Module, old.Tx, oc) // the replaced plan can come back on the next free lane
 	}
@@ -639,6 +642,37 @@ func agedPriority(prio int64, held time.Duration) int64 {
 		return prio
 	}
 	return prio * int64(staleAfter/time.Second) / (int64(staleAfter/time.Second) + int64(held/time.Second))
+}
+
+// markParked: remember the latest park of key (caller holds s.mu).
+func (s *Sender) markParked(key string) {
+	if s.lastPark == nil {
+		s.lastPark = map[string]time.Time{}
+	}
+	s.lastPark[key] = s.clock()
+}
+
+// pruneParkedLocked: forget positions NOT PARKED for 6 h (bounded maps). Bug fixed 2026-11-24 (A1, OBSERVED): the
+// old loop measured 6 h from the FIRST park, so a plan that re-parked every round got its age reset to 0 every 6 h
+// and won its lane back at full priority: 4 positions held the 2 lanes for 5 days (37k of ~40k "parked" lines).
+// Caller holds s.mu.
+func (s *Sender) pruneParkedLocked() {
+	now := s.clock()
+	for k, first := range s.firstPark {
+		t, ok := s.lastPark[k]
+		if !ok {
+			t = first // set without a park record (tests, older state): age from the first park
+		}
+		if now.Sub(t) > 6*time.Hour {
+			delete(s.firstPark, k)
+			delete(s.lastPark, k)
+		}
+	}
+	for k, t := range s.lastPark {
+		if now.Sub(t) > 6*time.Hour {
+			delete(s.lastPark, k)
+		}
+	}
 }
 
 // heldSince: a copy of the first-park times (Refill reads it while it holds s.mu for the queue: no second lock).
@@ -975,12 +1009,8 @@ func (s *Sender) Refill(ctx context.Context, head chain.Header, expired []Result
 	})
 	var notes []string
 	drop := func(key string) { s.mu.Lock(); delete(s.queue, key); delete(s.firstPark, key); s.mu.Unlock() }
-	s.mu.Lock() // forget positions not parked for 6 h (bounded map)
-	for k, t := range s.firstPark {
-		if s.clock().Sub(t) > 6*time.Hour {
-			delete(s.firstPark, k)
-		}
-	}
+	s.mu.Lock()
+	s.pruneParkedLocked()
 	s.mu.Unlock()
 	// keep: the RPC did not answer (census 2026-11-14: "not parked: storage read: … still rate-limited after 20
 	// waits" threw the plan away; the scanner hands a position again only after 1500 blocks). Nothing is parked
