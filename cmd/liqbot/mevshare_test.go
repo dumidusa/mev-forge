@@ -53,3 +53,24 @@ func TestStampLine(t *testing.T) {
 		t.Fatal(g)
 	}
 }
+
+// the raw-hint cap counts the COMPRESSED bytes on disk (it used to count the input: 1 GB of input ~ a few hours)
+func TestRawLogCountsCompressedBytes(t *testing.T) {
+	dir := t.TempDir()
+	r := &rawLog{dir: dir, maxBytes: 1 << 40}
+	line := []byte(`{"hash":"0x` + strings.Repeat("ab", 32) + `","logs":[]}`)
+	for i := 0; i < 5000; i++ {
+		if err := r.write(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.close()
+	in := int64(5000 * (len(line) + 1))
+	if r.written <= 0 || r.written >= in/5 { // repeated lines compress > 5x
+		t.Fatalf("counted %d bytes for %d bytes of input: not the compressed size", r.written, in)
+	}
+	full := &rawLog{dir: dir, maxBytes: 0, written: 1}
+	if err := full.write(line); err != nil || !full.full {
+		t.Fatal("over the cap: nothing written, flagged once")
+	}
+}

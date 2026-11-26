@@ -100,6 +100,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
 [ "$MODE" = "hyperarb" ] && KEYS=""     # idea F: public Hyperliquid RPC + DefiLlama, no keys
+[ "$MODE" = "mslanded" ] && KEYS=""     # track #3: dry-run CSV + public receipts, no keys
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama

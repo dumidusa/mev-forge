@@ -173,12 +173,30 @@ type rawLog struct {
 	day      string
 	f        *os.File
 	gz       *gzip.Writer
-	written  int64
-	maxBytes int64
+	cw       *countWriter
+	written  int64 // COMPRESSED bytes on disk (2026-11-26 fix: counting the uncompressed input hit a 1 GB cap after
+	maxBytes int64 // a few hours of a 24 h dry run, silently: 187 of 220 rechecked rows had no raw hint)
+	full     bool
+}
+
+// countWriter counts the bytes that reach the file (after gzip).
+type countWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 func (r *rawLog) write(line []byte) error {
 	if r.written > r.maxBytes {
+		if !r.full {
+			r.full = true
+			fmt.Printf("raw hints: disk cap %.1f GB reached: no more raw lines are saved (CSV + reports go on)\n", float64(r.maxBytes)/1e9)
+		}
 		return nil
 	}
 	day := time.Now().UTC().Format("20060102")
@@ -188,10 +206,15 @@ func (r *rawLog) write(line []byte) error {
 		if err != nil {
 			return err
 		}
-		r.f, r.gz, r.day = f, gzip.NewWriter(f), day
+		if st, err := f.Stat(); err == nil {
+			r.written += st.Size() // a restart appends to today's file: its bytes count too
+		}
+		r.cw = &countWriter{w: f}
+		r.f, r.gz, r.day = f, gzip.NewWriter(r.cw), day
 	}
-	n, err := r.gz.Write(append(line, '\n'))
-	r.written += int64(n)
+	before := r.cw.n
+	_, err := r.gz.Write(append(line, '\n'))
+	r.written += r.cw.n - before
 	return err
 }
 

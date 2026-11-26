@@ -139,6 +139,10 @@ CLAUDE.md
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed
+│     Track #3 MEV-Share ✅ dry (results/75, 24 h, A1 2026-11-26): WOULD SEND 238 NET $300/day (upper) · user tx LANDED
+│        $51/day (lower bound: 73 % of rechecked "not landed" had landed) → est. you $460/month at 30 % win (ASSUMED),
+│        break-even 6.5 % · ⚠️ WETH/USDT 64 %, half the landed rows unverified tokens (verified only ≈ $325 at 30 %)
+│        → GO capped live (docs/MEVSHARE_LIVE.md); contract + sender built, not deployed
 │     R5 🟡 (docs/BASE_ORDERING.md): big liqs mostly won IN the price update's block (61% cbXRP, 90% WETH)
 │        → Base validity txs (Cobalt, 2026-09-30): signed liq waits in the sequencer on a Chainlink storage
 │          predicate, promoted right after the update; no gas if it loses → becomes a per-gas fee auction

@@ -106,3 +106,21 @@ a sandwich FRONT leg. Example, block 26,485,186, USDC/WETH 0.01 % pool: tx 1 sel
 0.84 WETH, tx 3 (same sender as tx 1) buys 100.77 WETH back → selftest showed a "$2,169 GROSS gap, rival = tx 2".
 The gap was real (prediction = replay, ratio 1.00), but it belonged to the sandwicher's own back leg. MEV-Share hints
 are Protect users, not sandwich legs. Use selftest only to check plumbing + exactness.
+
+## 24 h dry run, landed-only pie (A1, 2026-11-26, `tools/mevshare_landed.py --recheck`, OBSERVED unless marked)
+
+| | rows (hints) | NET / 24 h | /30 d at 100 % | 30 % win (ASSUMED) | 10 % |
+|---|---|---|---|---|---|
+| all WOULD SEND (upper bound) | 238 (140) | $300.54 · p50 $0.28 p90 $4.91 | $9,018 | $2,705 | $902 |
+| **user tx LANDED (lower bound)** | 42 (26) | **$51.13** · p50 $0.13 p90 $2.23 | $1,534 | **$460** | $153 |
+
+- Break-even for $100/month: win share ≈ 6.5 % (ESTIMATED, landed only).
+- LOWER bound: only 33 of 220 "not landed" rows could be rechecked (187 had no raw hint); 24 of those 33 HAD landed
+  (73 %) → most "not landed" are detection misses. Cause of the missing raw hints: the raw cap counted UNCOMPRESSED
+  bytes (1 GB ≈ a few hours) → fixed 2026-11-26 (compressed bytes on disk, `-raw-max-gb 3`, a warning when hit).
+- ⚠️ concentration: WETH/USDT = 64 % of the landed NET, top row $16.19 = 32 %. Without the top row: $314/month at 30 %.
+- ⚠️ 21 of 42 landed rows are unverified tokens (Mog*, TEL*, POPO*): live refuses them by default. Verified only
+  (WETH/USDT + USDC/WETH) ≈ $36/day → $325/month at 30 %, $108 at 10 % (ESTIMATED).
+- rival took the next tx 7 / 42 (17 %) · real gap / predicted p50 1.00 (n 18) · would-send hints with the user's tx hash 8 / 26.
+- Verdict: ≥ $100/month holds down to a ~10 % win share even verified-only → GO for a capped live start; the real
+  win share only comes from live sends. (CLAUDE.md §6: < $500 = no extra work → no more building for it until live data.)

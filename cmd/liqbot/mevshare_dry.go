@@ -172,7 +172,8 @@ func cmdMevShareDry(args []string) int {
 	wethFirst := fs.Bool("weth-first", false, "count cycles in WETH where the pair has WETH (= what -live sends; on with -live)")
 	asyncLookups := fs.Bool("lookup-async", false, "pool lookups in the background (always on with -live: the hint path never waits)")
 	liveUnverified := fs.Bool("live-unverified", false, "-live: also send on pairs with a token found from a hint (* = unverified; a bad token makes the tx revert = bundle dropped)")
-	keepRaw := fs.Bool("keep-raw", true, "also save every raw hint (gzip JSONL per UTC day, max 1 GB)")
+	rawMaxGB := fs.Float64("raw-max-gb", 3, "stop saving raw hints past this much on disk (gzip; ~1.25M hints/day)")
+	keepRaw := fs.Bool("keep-raw", true, "also save every raw hint (gzip JSONL per UTC day, cap -raw-max-gb)")
 	selftest := fs.Bool("selftest", false, "no stream: the first swap tx per pair of each new block is a fake hint, decided on the "+
 		"pre-block state (end-to-end check: real gap / predicted must be 1.00)")
 	_ = fs.Parse(args)
@@ -247,7 +248,7 @@ func cmdMevShareDry(args []string) int {
 	hints := make(chan msHint, 4096)
 	var raw *rawLog
 	if *keepRaw && *hintsFile == "" {
-		raw = &rawLog{dir: *outDir, maxBytes: 1e9}
+		raw = &rawLog{dir: *outDir, maxBytes: int64(*rawMaxGB * 1e9)}
 		defer raw.close()
 	}
 	push := func(p []byte) {
