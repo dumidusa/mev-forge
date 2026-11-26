@@ -39,6 +39,7 @@
 #   make research-dutch    track #1: Dutch-auction liquidations (Sky/Maker Clipper, Ajna, Euler v2), 365 d: auctions/month,
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
+#   make research-mslanded  track #3: dry-run would-sends whose user tx LANDED -> landed-only NET /30 d (RPC recheck)
 #   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
 #                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
 #                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
@@ -275,6 +276,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "mevshare" ]; then
   run "MEV-Share backrun study: census, on-chain sample, est. for us" "$PY" tools/mevshare_study.py --in-dir "${MS_DIR:-results/mevshare}" --sample "${MS_SAMPLE:-400}"
   say ""
   say "Report:  results/66-mevshare/report.txt · sample.jsonl"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "mslanded" ]; then
+  # 2026-11-26 track #3: NET of the dry run's would-sends whose user tx LANDED (the real pie), with the amount-match recheck
+  run "MEV-Share dry run: landed-only NET (recheck by amount)" "$PY" tools/mevshare_landed.py --dir "${MS_DRY_DIR:-results/75-mevshare-dry}" --recheck
+  say ""
+  say "Report:  results/75-mevshare-dry/landed_report.txt"
   ok=0
 fi
 

@@ -29,6 +29,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/chainconf"
 	"github.com/dumidu/mev-sim/internal/dexquote"
 	"github.com/dumidu/mev-sim/internal/eth"
+	"github.com/dumidu/mev-sim/internal/keccak"
 	"github.com/dumidu/mev-sim/internal/mevshare"
 	"github.com/dumidu/mev-sim/internal/modules/backrun"
 	"github.com/dumidu/mev-sim/internal/monitor"
@@ -117,6 +118,8 @@ func newLive(ctx context.Context, f *msLiveFlags, cfg *chainconf.Config, rpc *et
 	if *f.liveRPC != "" {
 		rpc = eth.NewClient(*f.liveRPC)
 		rpc.MaxRetries = 3
+		rpc.SetRPS(4)
+		rpc.MaxThrottleRetries, rpc.MaxThrottleWait = 4, 8*time.Second
 	}
 	if *f.confirm != cfg.Chain {
 		return nil, fmt.Errorf("-live needs -confirm-live %s (the config's chain)", cfg.Chain)
@@ -260,11 +263,11 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 	if !ok {
 		return refuse("profit below gas")
 	}
+	if !l.nonceOK.Load() { // before Allow: a refusal must not use up the daily bundle cap
+		return refuse("nonce unknown")
+	}
 	if why := l.guard.Allow(r.sizeUSD); why != "" {
 		return refuse(why)
-	}
-	if !l.nonceOK.Load() {
-		return refuse("nonce unknown")
 	}
 	x := pa.t1.a // the token we buy and sell back: the pair's other token
 	if !pa.yIs0 {
@@ -341,7 +344,11 @@ func (l *msLive) onBlock(nh chain.Header, rs []eth.Receipt) {
 		}
 		l.guard.Landed(gas, false)
 		l.won++
-		kept := new(big.Int).Sub(r.profit.ToBig(), r.bidWei)
+		kept := new(big.Int).Sub(r.profit.ToBig(), r.bidWei) // predicted; replaced by the contract's own event below
+		if profit, bid, ok := msBackrunEvent(rc, l.contract); ok {
+			kept = new(big.Int).Sub(profit, bid)
+			r.bidWei = bid
+		}
 		l.keptWei.Add(l.keptWei, kept)
 		l.bidWei.Add(l.bidWei, r.bidWei)
 		l.notify.Alert("MEVSHARE_WON", fmt.Sprintf("block %d tx %s kept %s wei WETH, gas %s wei, bid %s wei", nh.Number, r.txHash,
@@ -353,6 +360,24 @@ func (l *msLive) onBlock(nh chain.Header, rs []eth.Receipt) {
 		}
 	}
 	l.refresh(l.ctx)
+}
+
+// topicBackrun = keccak256("Backrun(address,uint256,uint256,uint256)") (EthBackrun.sol event; test pins it)
+var topicBackrun = func() string {
+	h := keccak.Sum256([]byte("Backrun(address,uint256,uint256,uint256)"))
+	return "0x" + hex.EncodeToString(h[:])
+}()
+
+// msBackrunEvent: profit and bid from our contract's Backrun(token indexed, amountIn, profit, bid) log in a receipt
+// (OBSERVED on-chain numbers instead of our prediction). Pure: tested.
+func msBackrunEvent(rc eth.Receipt, contract [20]byte) (profit, bid *big.Int, ok bool) {
+	want := "0x" + hex.EncodeToString(contract[:])
+	for _, lg := range rc.Logs {
+		if lg.Address == want && len(lg.Topics) == 2 && strings.EqualFold(lg.Topics[0], topicBackrun) && len(lg.Data) == 96 {
+			return new(big.Int).SetBytes(lg.Data[32:64]), new(big.Int).SetBytes(lg.Data[64:96]), true
+		}
+	}
+	return nil, nil, false
 }
 
 func (l *msLive) report() string {

@@ -174,3 +174,23 @@ func TestLandedRevertKills(t *testing.T) {
 		t.Fatalf("not killed: %s", l.report())
 	}
 }
+
+// the WON row takes kept / bid from the contract's own Backrun event (OBSERVED), not from our prediction
+func TestBackrunEvent(t *testing.T) {
+	// = forge inspect EthBackrun events (2026-11-26)
+	if topicBackrun != "0xcbf9eaf22e72b2c02345ab8a96af2fc3dd5f58c3b366503e665168b82283abfb" {
+		t.Fatal("topic")
+	}
+	c := a20("0x00000000000000000000000000000000000000c0")
+	w := func(v int64) []byte { b := make([]byte, 32); big.NewInt(v).FillBytes(b); return b }
+	data := append(append(w(1e18), w(5e15)...), w(4e15)...)
+	rc := eth.Receipt{Logs: []eth.Log{{Address: "0x00000000000000000000000000000000000000c0", Topics: []string{topicBackrun, "0x01"}, Data: data}}}
+	p, b, ok := msBackrunEvent(rc, c)
+	if !ok || p.Int64() != 5e15 || b.Int64() != 4e15 {
+		t.Fatalf("%v %v %v", p, b, ok)
+	}
+	rc.Logs[0].Address = "0x00000000000000000000000000000000000000c1" // someone else's contract: ignored
+	if _, _, ok := msBackrunEvent(rc, c); ok {
+		t.Fatal("foreign log accepted")
+	}
+}
