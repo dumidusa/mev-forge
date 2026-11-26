@@ -9,6 +9,9 @@ NAME=mevshare
 OUT=results/75-mevshare-dry
 KILL=data/mevshare.KILL # the bot checks it before every send (inside the container: /app/data/mevshare.KILL)
 RPC="${MS_RPC:-https://ethereum-rpc.publicnode.com}" # export MS_RPC=... for a private RPC (never printed)
+# read-only dashboard: the bot serves /dash on 9118 inside the container; published to THIS server's localhost only
+DASH=(-p 127.0.0.1:9118:9118)
+DASHFLAG=(-dash-addr 0.0.0.0:9118)
 
 up() { docker ps --filter name=$NAME --format '{{.Status}}'; }
 logs() { docker logs $NAME 2>&1; }
@@ -39,9 +42,10 @@ dry)
 	if [ -n "$(up)" ]; then echo "already running: $(up)"; exit 0; fi
 	docker rm -f $NAME >/dev/null 2>&1
 	build
-	docker run -d --name $NAME -u "$(id -u):$(id -g)" --log-opt max-size=50m --log-opt max-file=5 \
+	docker run -d --name $NAME -u "$(id -u):$(id -g)" --log-opt max-size=50m --log-opt max-file=5 "${DASH[@]}" \
 		-v "$PWD/results:/app/results" -v "$PWD/data:/app/data" liqbot:latest \
-		mevshare-dry -rpc "$RPC" -logs-rpc "$RPC" -lookup-async -weth-first -gas 350000 -duration "${HOURS:-24}h" -out-dir $OUT >/dev/null
+		mevshare-dry -rpc "$RPC" -logs-rpc "$RPC" -lookup-async -weth-first -gas 350000 -duration "${HOURS:-24}h" -out-dir $OUT \
+		"${DASHFLAG[@]}" >/dev/null
 	sleep 45; echo "status: $(up)"; logs | grep -E '^mevshare-dry|^csv' | clean | cut -c1-200
 	;;
 start)
@@ -54,11 +58,11 @@ start)
 	build
 	read -r -s -p "eth bot key password: " BOT_KEY_PW; echo; export BOT_KEY_PW
 	docker run -d --name $NAME --env-file .env -e BOT_KEY_PW -u "$(id -u):$(id -g)" \
-		--log-opt max-size=50m --log-opt max-file=5 \
+		--log-opt max-size=50m --log-opt max-file=5 "${DASH[@]}" \
 		-v "$PWD/results:/app/results" -v "$PWD/data:/app/data" -v "$HOME/mev-keys:/keys:ro" liqbot:latest \
 		mevshare-dry -rpc "$RPC" -logs-rpc "$RPC" -duration 168h -out-dir $OUT \
 		-live on -confirm-live ethereum -contract "$C" -bot-key /keys/eth-bot -kill-file /app/data/mevshare.KILL \
-		${LIVE_UNVERIFIED:+-live-unverified} "${CAPS[@]}" >/dev/null
+		${LIVE_UNVERIFIED:+-live-unverified} "${CAPS[@]}" "${DASHFLAG[@]}" >/dev/null
 	unset BOT_KEY_PW
 	echo "starting... (60 s: the pool book loads first)"; sleep 60
 	echo "status: $(up)"
@@ -91,6 +95,12 @@ report)
 log)
 	docker logs -f --tail 50 $NAME 2>&1 | clean
 	;;
+dash)
+	if curl -fsS -m 3 -o /dev/null http://127.0.0.1:9118/state; then echo "✅ dashboard is up on this server (127.0.0.1:9118, localhost only)"
+	else echo "❌ no dashboard on 127.0.0.1:9118 (bot off, or started before the dashboard existed: ./tools/mevshare.sh stop, then dry | start)"; fi
+	echo "On your MAC (not here):   ssh -L 9119:127.0.0.1:9118 a1"
+	echo "then open in the browser:  http://localhost:9119/dash"
+	;;
 save)
 	save_log
 	;;
@@ -105,6 +115,7 @@ save)
   kill      stop SENDING at once (touches data/mevshare.KILL; the run keeps measuring)
   resume    send again (removes the kill file)
   log       live log (Ctrl-C stops the VIEW only)
+  dash      is the read-only dashboard up? + the ssh tunnel command for the Mac
   stop      save the log, then stop
   save      save the log to ~/mevshare-<date>.log
 EOF

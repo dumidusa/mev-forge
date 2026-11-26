@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MEV-Share backrun</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='4' width='6' height='8' rx='1' fill='%23a39b8f'/%3E%3Crect x='9' y='4' width='6' height='8' rx='1' fill='%232fae91'/%3E%3C/svg%3E">
+<style>
+/* Identity: "ledger instrument". Warm graphite / warm paper, hairline rules instead of cards, a serif voice for
+   section titles, mono tabular figures. ONE accent = money / win (teal). ONE warning = risk (orange). Rest neutral.
+   Both colors validated for deutan / protan / tritan separation (dataviz validator, both themes). */
+:root,[data-theme="dark"]{
+  --bg:#14120f; --bg2:#1b1915; --ink:#ece6dc; --ink2:#c9c1b4; --mut:#a39b8f; --faint:#776f64; --rule:#2c2823; --rule2:#3a352e;
+  --bar:#5b544a; --bar2:#8a8276; --money:#2fae91; --money-ink:#57c9ab; --money-wash:rgba(47,174,145,.12);
+  --risk:#e07a34; --risk-ink:#f09a5c; --risk-wash:rgba(224,122,52,.12); --shadow:rgba(0,0,0,.45);
+  color-scheme:dark;
+}
+[data-theme="light"]{
+  --bg:#f6f2ea; --bg2:#efe9de; --ink:#1d1a16; --ink2:#3d3831; --mut:#5e574d; --faint:#8c8478; --rule:#e2dbcf; --rule2:#d3cbbd;
+  --bar:#bdb4a6; --bar2:#8f8678; --money:#008a6e; --money-ink:#00785f; --money-wash:rgba(0,138,110,.10);
+  --risk:#c4541a; --risk-ink:#b04a14; --risk-wash:rgba(196,84,26,.10); --shadow:rgba(60,40,20,.15);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:15px/1.5 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility}
+.n,.mono{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-variant-numeric:tabular-nums;
+  font-feature-settings:"tnum","zero" 0}
+a{color:inherit;text-decoration-color:var(--rule2);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--ink)}
+.mut{color:var(--mut)}.faint{color:var(--faint)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 40px}
+@media(max-width:700px){.wrap{padding:0 16px}}
+/* the quiet provenance label: OBSERVED / ESTIMATED / ASSUMED / EXACT */
+.lb{font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.09em;color:var(--faint);text-transform:uppercase;
+  vertical-align:.18em;margin-left:6px;white-space:nowrap}
+h2{font:500 21px/1.2 ui-serif,"New York","Iowan Old Style",Charter,"Bitstream Charter",Georgia,serif;margin:0;letter-spacing:-.005em}
+h3{font:600 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.11em;text-transform:uppercase;color:var(--mut);margin:0}
+.sub{color:var(--mut);font-size:13.5px;margin-top:4px}
+
+/* top bar */
+header{border-bottom:1px solid var(--rule)}
+.top{display:flex;align-items:center;gap:20px;height:60px}
+.id{display:flex;align-items:center;gap:11px;white-space:nowrap}
+.id b{font-weight:650;letter-spacing:.14em;font-size:13px}
+.id span{color:var(--mut);font-size:13px}
+.mode{font:600 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.1em;padding:5px 9px;border:1px solid var(--rule2);border-radius:3px;
+  color:var(--ink2);display:flex;gap:7px;align-items:center;white-space:nowrap}
+.mode .pulse{width:7px;height:7px;border-radius:50%;background:var(--ink2)}
+.mode.live .pulse{animation:p 2.4s ease-in-out infinite}@keyframes p{50%{opacity:.25}}
+.meta{margin-left:auto;color:var(--mut);font-size:13px;display:flex;gap:16px;align-items:center;white-space:nowrap}
+.meta .stale{color:var(--risk-ink)}
+.nav{color:var(--faint);font-size:12.5px;text-decoration:none}
+.nav:hover{color:var(--ink)}
+button.th{background:none;border:1px solid var(--rule2);color:var(--mut);width:32px;height:30px;border-radius:4px;cursor:pointer;display:grid;place-items:center}
+button.th:hover{color:var(--ink);border-color:var(--bar2)}
+@media(max-width:700px){.top{height:auto;flex-wrap:wrap;gap:10px 14px;padding-top:12px;padding-bottom:12px}.id span{display:none}.meta{order:3;width:100%;margin:0;gap:12px;
+  font-size:12px;justify-content:space-between}.meta .hb{display:none}.nav.m1{display:none}.th{margin-left:auto}}
+
+/* risk banner: only when something needs a human */
+#banner{display:none;border-bottom:1px solid var(--risk);background:var(--risk-wash)}
+#banner.on{display:block}
+#banner .wrap{padding-top:11px;padding-bottom:11px;display:flex;gap:12px;align-items:flex-start;color:var(--ink);font-size:14px}
+#banner svg{flex:none;margin-top:2px}
+
+/* 1 · money */
+.money{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px;padding:44px 0 40px;border-bottom:1px solid var(--rule)}
+.hero .k{display:flex;align-items:baseline;gap:4px}
+.hero .v{font:500 clamp(52px,7.4vw,92px)/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;
+  letter-spacing:-.035em;color:var(--money-ink);margin:14px 0 10px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.hero .v small{font-size:.26em;letter-spacing:.06em;color:var(--mut);font-weight:500}
+.hero .usd{font-size:17px;color:var(--ink2)}
+.hero .empty{font:400 15px/1.55 ui-sans-serif,system-ui,sans-serif;color:var(--mut);max-width:44ch;margin-top:6px}
+.hero .empty b{color:var(--ink);font-weight:600}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:28px 32px;align-content:start;padding-top:6px}
+.fig .v{font:500 26px/1.1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin:9px 0 4px}
+.fig .v.acc{color:var(--money-ink)}
+.fig .s{color:var(--mut);font-size:13px}
+.fig.wide{grid-column:1/-1;border-top:1px solid var(--rule);padding-top:22px}
+.fig.wide .v{font-size:19px}
+@media(max-width:860px){.money{grid-template-columns:1fr;gap:30px;padding:30px 0}}
+@media(max-width:420px){.figs{gap:22px 18px}.fig .v{font-size:22px}}
+
+/* 2 · funnel */
+section{padding:40px 0;border-bottom:1px solid var(--rule)}
+.sh{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.fr{display:grid;grid-template-columns:118px 112px minmax(120px,1fr) 72px minmax(220px,.95fr);column-gap:18px;border-top:1px solid var(--rule);min-height:50px}
+.fr:first-child{border-top:0}
+.fr>*{padding:11px 0;display:flex;align-items:center;min-width:0}
+.fr .nm{font-size:15px;color:var(--ink2)}
+.fr .ct{font:500 18px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;justify-content:flex-end}
+.fr .br{position:relative}
+.fr .br i{display:block;height:14px;border-radius:0 3px 3px 0;background:var(--bar);transition:width .6s cubic-bezier(.2,.7,.2,1);min-width:2px}
+.fr .dp{white-space:nowrap;font:14px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--ink2);justify-content:flex-end}
+.fr .wy{font-size:13px;color:var(--mut);gap:4px 14px;flex-wrap:wrap}
+.fr .wy span{white-space:nowrap}
+.fr .wy .n{color:var(--ink2)}
+.fr.sent .br i{background:var(--bar2)}
+.fr.won .br i{background:var(--money)}
+.fr.won .nm,.fr.won .ct{color:var(--money-ink)}
+.fr.won .nm{font-weight:600}
+.fr.off .ct,.fr.off .nm{color:var(--faint)}
+.fr.off .br i{background:repeating-linear-gradient(135deg,var(--rule2) 0 2px,transparent 2px 6px);width:100%!important;height:14px}
+.fr.zero .ct{color:var(--faint)}
+.fr.zero .br i{display:none}
+.fr.leak .dp{color:var(--ink);font-weight:600}
+.fr.leak .wy::before{content:"largest drop";font:600 9.5px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--ink);border:1px solid var(--rule2);padding:3px 5px;border-radius:2px;margin-right:2px}
+.fnote{margin-top:14px;font-size:12.5px;color:var(--faint)}
+@media(max-width:860px){
+  .fr{grid-template-columns:auto 1fr;column-gap:12px;padding:12px 0 13px}
+  .fr>*{padding:0}
+  .fr .nm{grid-column:1;grid-row:1}
+  .fr .ct{grid-column:2;grid-row:1}
+  .fr .br{grid-column:1/-1;grid-row:2;padding:9px 0 8px}
+  .fr .dp{grid-column:1;grid-row:3;font-size:13px;justify-content:flex-start}
+  .fr .wy{grid-column:2;grid-row:3;font-size:12.5px;justify-content:flex-start}
+  .fr .wy:empty{display:none}
+}
+.wait{color:var(--mut);padding:26px 0 8px;font-size:15px}
+
+/* 3 + 4 · secondary: health | competition */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:56px;padding:36px 0;border-bottom:1px solid var(--rule)}
+.two>div{min-width:0}
+@media(max-width:860px){.two{grid-template-columns:1fr;gap:36px;padding:30px 0}}
+.two h2{font-size:17px}
+.hl{margin-top:16px}
+.hi{display:grid;grid-template-columns:18px 1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--rule);font-size:13.5px;align-items:baseline}
+.hi:first-child{border-top:0}
+.hi .g{align-self:center;display:grid;place-items:center}
+.hi .l{color:var(--mut)}
+.hi .v{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--ink2);text-align:right;white-space:nowrap}
+.hi .st{font:600 10px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;margin-left:8px;vertical-align:.1em}
+.hi.warn .v,.hi.bad .v,.hi.warn .st,.hi.bad .st{color:var(--risk-ink)}
+.hi .m{grid-column:2/-1;height:4px;background:var(--rule);border-radius:2px;margin-top:7px;position:relative;overflow:visible}
+.hi .m i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--bar2)}
+.hi.warn .m i,.hi.bad .m i{background:var(--risk)}
+.hi .m b{position:absolute;top:-3px;bottom:-3px;width:1.5px;background:var(--ink2)}
+.hi .x{grid-column:2/-1;color:var(--faint);font-size:12px}
+
+.rv{margin-top:16px}
+.rr{display:grid;grid-template-columns:22px minmax(0,1fr) 64px 44px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--rule);font-size:13.5px}
+.rr:first-child{border-top:0}
+.rr .k{color:var(--faint);font:12px ui-monospace,Menlo,monospace}
+.rr .a{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rr .sb{height:6px;background:var(--rule);border-radius:3px;overflow:hidden}.rr .sb i{display:block;height:100%;background:var(--bar2);border-radius:3px}
+.rr .p{text-align:right;font-family:ui-monospace,Menlo,monospace;color:var(--mut);font-variant-numeric:tabular-nums}
+.lead{font-size:14.5px;color:var(--ink2);margin:14px 0 4px;line-height:1.5}
+.lead .n{color:var(--ink)}
+.emp{color:var(--mut);font-size:13.5px;padding:14px 0;line-height:1.55}
+.emp b{color:var(--ink2);font-weight:600}
+.sc{margin-top:26px}
+.sc .cap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+#scat{position:relative;margin-top:10px}
+#scat svg{display:block;width:100%;overflow:visible}
+#scat text{font:11px ui-monospace,"SF Mono",Menlo,monospace;fill:var(--faint)}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:8px}
+.key span{display:flex;align-items:center;gap:6px}
+#tip{position:absolute;pointer-events:none;background:var(--bg2);border:1px solid var(--rule2);padding:8px 10px;border-radius:4px;font:12px/1.5 ui-monospace,Menlo,monospace;
+  color:var(--ink2);box-shadow:0 6px 20px var(--shadow);display:none;white-space:nowrap;z-index:3}
+
+/* 5 · recent bundles */
+.filters{display:flex;gap:4px}
+.filters button{font:500 12.5px/1 ui-sans-serif,system-ui,sans-serif;background:none;border:1px solid transparent;color:var(--mut);padding:6px 10px;border-radius:3px;cursor:pointer}
+.filters button.on{border-color:var(--rule2);color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font:600 10.5px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);text-align:left;padding:0 12px 10px;white-space:nowrap}
+td{padding:10px 12px;border-top:1px solid var(--rule);white-space:nowrap;color:var(--ink2)}
+th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0}
+td.n,th.r{text-align:right}
+td.c-t{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--mut)}
+td.c-why{display:none}
+td.pr{color:var(--ink)}
+tr.won td{background:var(--money-wash)}
+tr.won td:first-child{box-shadow:inset 3px 0 0 var(--money);padding-left:10px}
+.stt{display:inline-flex;align-items:center;gap:7px}
+.stt .w{color:var(--faint);font-size:12.5px;white-space:normal}
+.unv{color:var(--faint);font-size:11px;margin-left:5px}
+@media(max-width:760px){
+  thead{display:none}
+  table,tbody{display:block}
+  tr{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 0;border-top:1px solid var(--rule)}
+  tr.won{background:var(--money-wash);box-shadow:inset 3px 0 0 var(--money);padding-left:10px;padding-right:8px}
+  tr.won td,tr.won td:first-child{background:none;box-shadow:none;padding-left:0}
+  td{border:0;padding:0!important;font-size:13.5px;text-align:left}
+  td.c-p{grid-column:1;grid-row:1;color:var(--ink)}
+  td.c-st{grid-column:2;grid-row:1;text-align:right}
+  td.c-st .w{display:none}
+  td.c-t{grid-column:1;grid-row:2;font-size:12.5px}
+  td.c-tx{grid-column:2;grid-row:2;text-align:right;font-size:12.5px}
+  td.c-nums{grid-column:1/-1;grid-row:3;color:var(--mut);font-size:12.5px;text-align:left}
+  td.c-why{display:block;grid-column:1/-1;grid-row:4;color:var(--faint);font-size:12.5px;white-space:normal}
+  td.c-why:empty{display:none}
+}
+td.c-nums{display:none}
+@media(max-width:760px){td.c-nums{display:block}td.c-sz,td.c-net,td.c-bid{display:none}}
+.more{margin-top:16px;background:none;border:1px solid var(--rule2);color:var(--ink2);font:500 13px/1 ui-sans-serif,system-ui,sans-serif;padding:9px 14px;border-radius:3px;cursor:pointer}
+.more:hover{border-color:var(--bar2);color:var(--ink)}
+.hero .say{font:500 clamp(30px,4vw,40px)/1.15 ui-sans-serif,system-ui,sans-serif;letter-spacing:-.02em;margin:16px 0 10px;color:var(--ink)}
+.fig .v.q{color:var(--faint)}
+.fig .v .u{font-size:13px;color:var(--mut);letter-spacing:.04em;margin-left:6px}
+
+footer{padding:28px 0 48px;color:var(--faint);font-size:12.5px;line-height:1.7}
+footer b{color:var(--mut);font-weight:600;letter-spacing:.06em;font-size:11px}
+.skel{padding:80px 0;text-align:left}
+.skel h2{font-size:26px}
+</style>
+</head>
+<body>
+<header><div class="wrap top">
+  <div class="id">
+    <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><rect x="0.5" y="2.5" width="9" height="11" rx="1.5" fill="none" stroke="var(--mut)"/><rect x="12" y="2" width="10" height="12" rx="1.5" fill="var(--money)"/></svg>
+    <b>MEV·SHARE</b><span>backrun bot · Ethereum</span>
+  </div>
+  <div class="mode" id="mode"><span class="pulse"></span><span id="modet">CONNECTING</span></div>
+  <div class="meta"><span class="hb" id="headb"></span><span id="upd">—</span><a class="nav m1" id="m1" href="#" title="Liquidation bot (M1) dashboard, other tunnel">M1 liqbot ↗</a></div>
+  <button class="th" id="th" title="Light / dark" aria-label="Toggle light or dark theme"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button>
+</div></header>
+<div id="banner" role="alert"><div class="wrap"><svg width="16" height="15" viewBox="0 0 16 15" aria-hidden="true"><path d="M8 1 15 14H1z" fill="var(--risk)"/><path d="M8 5.5v4" stroke="var(--bg)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".9" fill="var(--bg)"/></svg><div id="bannert"></div></div></div>
+
+<main class="wrap" id="app">
+  <div class="skel"><h2>Connecting to the bot…</h2><p class="sub">This page reads <span class="mono">/state</span> from the mevshare-dry process every 5 s. It never sends anything.</p></div>
+</main>
+
+<div class="wrap"><footer>
+  <b>LABELS</b> &nbsp;OBSERVED = seen on-chain or in the hint stream · EXACT = pool maths on the local clone · ESTIMATED = USD from our pools' mid prices, or a prediction · ASSUMED = a setting, not measured.<br>
+  Read-only page served by the bot itself (no external files, no keys, no URLs). Lost bundles cost $0: only landed txs pay gas.
+</footer></div>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const L=t=>`<span class="lb">${t}</span>`;
+const int=n=>Math.round(n||0).toLocaleString("en-US");
+const usd=(x,d)=>{x=x||0;const a=Math.abs(x);d=d??(a>=1000?0:2);return (x<0?"−$":"$")+a.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})};
+const eth=x=>{x=x||0;const a=Math.abs(x);return a===0?"0":a<0.001?x.toFixed(6):a<1?x.toFixed(4):x.toFixed(3)};
+const pct=(a,b)=>b>0?100*a/b:0;
+const pf=x=>x>=10||x===0?x.toFixed(0):x>=1?x.toFixed(1):x.toFixed(2);
+const short=a=>a&&a.length>12?a.slice(0,6)+"…"+a.slice(-4):(a||"");
+const ago=s=>{if(s<0)return"—";if(s<10)return s.toFixed(1)+" s";if(s<90)return Math.round(s)+" s";if(s<5400)return Math.round(s/60)+" min";if(s<172800)return (s/3600).toFixed(1)+" h";return Math.round(s/86400)+" d"};
+const hms=t=>new Date(t).toLocaleTimeString("en-GB",{hour12:false});
+const txl=(h,txt)=>h?`<a class="mono" href="https://etherscan.io/tx/${esc(h)}" target="_blank" rel="noreferrer noopener">${esc(txt||short(h))}&thinsp;↗</a>`:`<span class="faint">—</span>`;
+const adl=a=>`<a href="https://etherscan.io/address/${esc(a)}" target="_blank" rel="noreferrer noopener" title="${esc(a)}">${esc(a&&a.length>16?a.slice(0,10)+"…"+a.slice(-4):a)}</a>`;
+
+/* status glyphs: shape carries the state, never color alone */
+const G={
+  ok:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.4" fill="none" stroke="var(--bar2)" stroke-width="1.5"/></svg>`,
+  warn:`<svg width="13" height="12" viewBox="0 0 14 13" aria-hidden="true"><path d="M7 1 13 12H1z" fill="none" stroke="var(--risk)" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
+  bad:`<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="var(--risk)"/><path d="M4 4l4 4M8 4l-4 4" stroke="var(--bg)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  won:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--money)"/></svg>`,
+  miss:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.4" fill="none" stroke="var(--bar2)" stroke-width="1.5"/></svg>`,
+  pend:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.4" fill="none" stroke="var(--bar2)" stroke-width="1.5"/><path d="M6 1.6a4.4 4.4 0 0 1 0 8.8z" fill="var(--bar2)"/></svg>`,
+  dash:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="var(--faint)" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  dot:`<svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.6" fill="var(--bar2)"/></svg>`,
+};
+const ST={won:["won","won"],"not-included":["miss","not included"],pending:["pend","pending"],refused:["dash","refused"],
+  "relay-error":["warn","relay error"],reverted:["bad","reverted"],dry:["dot","would send"]};
+
+/* theme: dark by default, remembered per browser (storage may be blocked: then the default) */
+const root=document.documentElement;
+try{const t=localStorage.getItem("msdash-theme");if(t==="light"||t==="dark")root.dataset.theme=t}catch(e){}
+const qt=new URLSearchParams(location.search).get("theme");if(qt==="light"||qt==="dark")root.dataset.theme=qt;
+$("th").onclick=()=>{root.dataset.theme=root.dataset.theme==="light"?"dark":"light";try{localStorage.setItem("msdash-theme",root.dataset.theme)}catch(e){};S&&render(S,true)};
+$("m1").href=`${location.protocol}//${location.hostname}:9108/dash`;
+
+let S=null,lastOK=0,lastTry=0,failed=false,filter="all",showAll=false;
+const cache={};
+function put(id,html){const el=$(id);if(el&&cache[id]!==html){el.innerHTML=html;cache[id]=html}}
+
+function shell(){
+  $("app").innerHTML=`
+  <div class="money" id="money"></div>
+  <section><div class="sh"><div><h2>Where the hints go</h2><div class="sub" id="fsub"></div></div><div class="faint" style="font-size:12.5px">counts ${L("OBSERVED")}</div></div>
+    <div id="funnel"></div><div class="fnote" id="fnote"></div></section>
+  <div class="two">
+    <div><h2>Health &amp; safety</h2><div class="hl" id="health"></div></div>
+    <div><h2>Competition</h2><div id="comp"></div>
+      <div class="sc"><div class="cap"><h3>Our bid vs predicted profit</h3><span class="faint" style="font-size:12px" id="sccap"></span></div><div id="scat"></div><div class="key" id="skey"></div></div></div>
+  </div>
+  <section style="border-bottom:0"><div class="sh"><div><h2>Recent bundles</h2><div class="sub" id="bsub"></div></div>
+    <div class="filters" id="filters"><button data-f="all" class="on">All</button><button data-f="sent">Sent only</button></div></div>
+    <div id="rows"></div></section>`;
+  for(const k in cache)delete cache[k];
+  $("filters").onclick=e=>{const f=e.target.dataset.f;if(!f)return;filter=f;[...$("filters").children].forEach(b=>b.classList.toggle("on",b.dataset.f===f));render(S,true)};
+}
+
+function render(s,force){
+  if(!s)return;
+  if(force)for(const k in cache)delete cache[k];
+  const live=s.mode==="live",h=s.health||{},m=s.money||{};
+  // top bar
+  const mode=$("mode");
+  mode.className="mode"+(live&&s.phase==="running"?" live":"");
+  $("modet").textContent=s.phase==="starting"?"STARTING":s.phase==="finished"?"FINISHED":live?"LIVE · SENDING":"DRY RUN";
+  $("headb").innerHTML=s.head?`block <span class="n">${int(s.head)}</span> · base <span class="n">${(s.base_gwei||0).toFixed(3)}</span> gwei`:"";
+  if(s.phase==="starting"){
+    $("app").innerHTML=`<div class="skel"><h2>Loading the pool book…</h2><p class="sub">The bot reads every watched pool first (about 60 s). Numbers appear when the first block is applied.</p></div>`;
+    for(const k in cache)delete cache[k];
+    banner(s);return;
+  }
+  if(!$("money"))shell();
+  banner(s);
+  money(s,live,m,h);
+  funnel(s,live);
+  health(s,live,h);
+  comp(s,live);
+  rows(s,live);
+}
+
+function banner(s){
+  const h=s.health||{},msgs=[];
+  if(failed)msgs.push(`<b>Connection lost.</b> The page could not reach the bot for ${ago((Date.now()-lastOK)/1000)}. The numbers below are old. (Tunnel down, or the process stopped: <span class="mono">./tools/mevshare.sh status</span>)`);
+  if(h.killed)msgs.push(`<b>KILLED:</b> ${esc(h.killed)}. Nothing is sent until a restart.`);
+  if(h.kill_file)msgs.push(`<b>Kill file is SET:</b> nothing is sent. <span class="mono">./tools/mevshare.sh resume</span> to send again.`);
+  if(h.drift>0)msgs.push(`<b>Replay drift ${int(h.drift)}:</b> the local pool state differed from the chain. Predicted numbers are not trusted.`);
+  if(s.phase==="running"&&h.last_hint_s>120)msgs.push(`<b>No hint for ${ago(h.last_hint_s)}.</b> The MEV-Share stream may be down.`);
+  if(s.mode==="live"&&h.bot_eth>=0&&h.bot_eth<h.bot_floor_eth)msgs.push(`<b>Bot balance ${eth(h.bot_eth)} ETH is below the floor ${eth(h.bot_floor_eth)}:</b> sending stopped. Top up the bot wallet.`);
+  $("banner").classList.toggle("on",msgs.length>0);
+  put("bannert",msgs.join("<br>"));
+}
+
+function money(s,live,m,h){
+  let hero,figs;
+  if(!live){
+    hero=`<div class="hero"><h3>WETH kept · all time</h3>
+      <div class="say">Dry run</div>
+      <div class="empty">This process never signs or sends, so it cannot win. Money starts with <span class="mono">./tools/mevshare.sh start</span>.</div></div>`;
+    figs=`<div class="fig"><h3>Would send</h3><div class="v">${int(s.funnel?.[4]?.n)}</div><div class="s">bundles, if live</div></div>
+      <div class="fig"><h3>Predicted NET</h3><div class="v">${usd(m.would_net_usd)}</div><div class="s">if we won every one ${L("ESTIMATED")}</div></div>
+      <div class="fig wide"><h3>Per day at that pace</h3><div class="v">${m.would_net_day_usd?usd(m.would_net_day_usd)+" <span class='mut' style='font-size:14px'>if we won all · ×10 % = "+usd(m.would_net_day_usd*0.1)+"</span>":"<span class='mut' style='font-size:15px'>needs 10 min of data</span>"}</div><div class="s">upper bound ${L("ESTIMATED")} · bid ${pf(100*(s.comp?.bid_share||0))} % ${L("ASSUMED")}</div></div>`;
+  }else{
+    const won=m.won>0;
+    hero=won?`<div class="hero"><h3>WETH kept · all time ${L("OBSERVED")}</h3>
+      <div class="v">${eth(m.kept_eth)}<small>WETH</small></div>
+      <div class="usd">≈ ${usd(m.kept_eth*s.eth_usd)} ${L("ESTIMATED")}</div>
+      <div class="sub" style="max-width:52ch">after ${eth(m.bids_eth)} WETH of bids to builders · gas ${eth(m.gas_eth)} ETH (each win pays its own gas back)</div></div>`
+    :`<div class="hero"><h3>WETH kept · all time</h3>
+      <div class="say">No win yet</div>
+      <div class="empty">${m.sent?`<b>0 of ${int(m.sent)}</b> sent bundles won.`:"No bundle sent yet."} Lost bundles cost <b>$0</b>: only a landed tx pays gas, and every win pays its own gas back.</div></div>`;
+    const lw=m.last_win;
+    figs=`<div class="fig"><h3>Today ${L("UTC")}</h3>${m.kept_day_eth>0?`<div class="v acc">${eth(m.kept_day_eth)}<span class="u">WETH</span></div><div class="s">≈ ${usd(m.kept_day_eth*s.eth_usd)} ${L("ESTIMATED")}</div>`
+        :`<div class="v q">—</div><div class="s">no win today · ${int(m.sent_day)} sent</div>`}</div>
+      <div class="fig"><h3>Won</h3><div class="v${won?" acc":" q"}">${int(m.won)}</div><div class="s">${m.sent?`of ${int(m.sent)} sent · ${pf(pct(m.won,m.sent))} % ${L("OBSERVED")}`:"nothing sent yet"}</div></div>
+      <div class="fig wide"><h3>Last win</h3>${lw?`<div class="v">${ago((s.now-lw.t)/1000)} ago <span class="mut" style="font-size:14px">· ${esc(lw.pair)} · +${eth(lw.kept_eth)} WETH</span></div><div class="s">${hms(lw.t)} · block ${int(lw.block)} · ${txl(lw.tx)}</div>`
+        :`<div class="v q" style="font-size:16px;font-family:inherit">none yet</div><div class="s">the time, block and tx of the newest win land here</div>`}</div>`;
+  }
+  put("money",hero+`<div class="figs">${figs}</div>`);
+}
+
+function funnel(s,live){
+  const F=s.funnel||[];
+  const top=Math.max(1,...F.map(f=>f.n||0));
+  const lg=n=>n<=0?0:Math.max(1,100*Math.log10(n+1)/Math.log10(top+1));
+  // the largest relative drop between two real steps = where we lose most
+  let leak=-1,worst=-1;
+  for(let i=1;i<F.length;i++){if(F[i].off||!F[i-1].n)continue;const d=1-(F[i].n/F[i-1].n);if(d>worst){worst=d;leak=i}}
+  if(!F.length||!F[0].n){
+    put("funnel",`<div class="wait">Waiting for the first hint from the MEV-Share stream… ${h_last(s)}</div>`);
+  }else put("funnel",`<div class="fun">${F.map((f,i)=>{
+    const prev=i?F[i-1].n:0,drop=i&&prev>0&&!f.off?100*(1-f.n/prev):null;
+    const why=(f.why||[]).map(w=>`<span>${esc(w.label)} <span class="n">${int(w.n)}</span></span>`).join("");
+    const cls=["fr",f.key,f.off?"off":"",!f.off&&!f.n?"zero":"",i===leak&&worst>0?"leak":""].join(" ");
+    return `<div class="${cls}"><div class="nm">${esc(f.label)}</div>
+      <div class="ct">${f.off?"—":int(f.n)}</div>
+      <div class="br"><i style="width:${f.off?100:lg(f.n)}%"></i></div>
+      <div class="dp">${drop===null?"":"−"+pf(Math.max(0,drop))+" %"}</div>
+      <div class="wy">${f.off&&f.key==="won"?"<span>dry run</span>":why}</div></div>`}).join("")}</div>`);
+  const el=(s.now-s.started)/1000;
+  put("fsub",`since start ${ago(el)} · ${int(s.pools)} pools on ${int(s.pairs)} pairs · each step keeps a share of the one above`);
+  put("fnote",`Bar length: log scale (each step can be 10× smaller). “−x %” = lost since the step above; grey text = why. would send = a gap worth ≥ ${usd(s.limits?.min_net_usd)} NET after gas + bid ${L("ESTIMATED")}.`);
+}
+function h_last(s){const t=s.health?.last_hint_s;return t>=0?`<span class="faint">(last hint ${ago(t)} ago)</span>`:""}
+
+function health(s,live,h){
+  const I=(state,label,val,extra)=>`<div class="hi ${state}"><span class="g">${G[state==="warn"?"warn":state==="bad"?"bad":"ok"]}</span><span class="l">${label}</span><span class="v">${val}</span>${extra||""}</div>`;
+  const W=(st,t)=>st==="ok"?"":`<span class="st">${t}</span>`;
+  const out=[];
+  // process
+  if(h.killed)out.push(I("bad","Bot",`KILLED`,`<div class="x">${esc(h.killed)}</div>`));
+  else if(s.phase==="finished")out.push(I("warn","Bot","finished"+W("warn","stopped")));
+  else if(h.paused_s>0)out.push(I("warn","Bot",`paused ${ago(h.paused_s)}`+W("warn","relay errors")));
+  else out.push(I("ok","Bot",live?"running · sending":"running · dry run"));
+  if(live)out.push(I(h.kill_file?"bad":"ok","Kill file",h.kill_file?"SET"+W("bad","no sends"):"not set"));
+  // freshness
+  const lh=h.last_hint_s,lhs=lh<0?"warn":lh>120?"bad":lh>30?"warn":"ok";
+  out.push(I(lhs,"Last hint",lh<0?"none yet":ago(lh)+" ago"+(lhs!=="ok"?W(lhs,"stale"):"")));
+  const ha=s.head_age_s||0,hs=ha>90?"bad":ha>36?"warn":"ok";
+  out.push(I(hs,"Last block",s.head?`${ago(ha)} old`+(hs!=="ok"?W(hs,"stale"):""):"—"));
+  if(live){
+    // gas today vs cap
+    const g=h.gas_day_eth||0,cap=h.gas_cap_eth||0,gp=cap>0?g/cap:0,gs=gp>=1?"bad":gp>=.8?"warn":"ok";
+    out.push(I(gs,`Gas today ${L("OBSERVED")}`,`${eth(g)} / ${eth(cap)} ETH`+W(gs,gp>=1?"cap hit":"near cap"),
+      `<div class="m"><i style="width:${Math.min(100,100*gp)}%"></i></div>`));
+    // bot balance vs floor: meter shows balance on a 0..max(4×floor, balance) scale, the tick = the floor
+    const b=h.bot_eth,fl=h.bot_floor_eth||0;
+    if(b<0)out.push(I("warn","Bot balance","unknown"+W("warn","no sends")));
+    else{const sc=Math.max(fl*5,b*1.05),bs=b<fl?"bad":b<fl*2?"warn":"ok";
+      out.push(I(bs,`Bot balance ${L("OBSERVED")}`,`${eth(b)} ETH`+W(bs,b<fl?"below floor":"low"),
+      `<div class="m"><i style="width:${100*b/sc}%"></i><b style="left:${100*fl/sc}%" title="floor"></b></div><div class="x">floor ${eth(fl)} ETH (the tick)</div>`))}
+    const rs=h.err_run>0?"warn":"ok";
+    out.push(I(rs,"Relay",`ok ${int(h.relay_ok)} · errors ${int(h.relay_err)}`+(h.err_run>0?W("warn",h.err_run+" in a row"):"")));
+    if(h.reverted>0)out.push(I("bad","Landed reverted",int(h.reverted)+W("bad","must be 0")));
+  }
+  out.push(I("ok",`Decision time ${L("OBSERVED")}`,h.decide_n?`p50 ${h.decide_p50_ms.toFixed(2)} · p90 ${h.decide_p90_ms.toFixed(2)} ms`:"—",
+    `<div class="x">hint received → decided, last ${int(h.decide_n)} hints</div>`));
+  const fs=h.drift>0?"bad":(h.queue_drops>0||h.block_fails>Math.max(3,0.01*h.blocks))?"warn":"ok";
+  out.push(I(fs,"Feed",`drops ${int(h.queue_drops)} · block fails ${int(h.block_fails)}`+(h.drift>0?W("bad","drift "+h.drift):"")));
+  put("health",out.join(""));
+}
+
+function comp(s,live){
+  const c=s.comp||{},R=c.rivals||[];
+  let html;
+  if(!c.wanted_landed){
+    html=`<div class="emp">No landed hint we wanted yet. When a user tx we would have backrun lands, the next tx in its block tells us <b>who backran it</b>.</div>`;
+  }else{
+    html=`<p class="lead">Rivals backran <span class="n">${int(c.wanted_back)}</span> of <span class="n">${int(c.wanted_landed)}</span> landed hints we wanted (<span class="n">${pf(pct(c.wanted_back,c.wanted_landed))} %</span>) ${L("OBSERVED")}</p>`;
+    if(!R.length)html+=`<div class="emp">Nobody backran them: the gaps stayed open.</div>`;
+    else{const tot=c.wanted_back||1;
+      html+=`<div class="rv">${R.map((r,i)=>`<div class="rr"><span class="k">${i+1}</span><span class="a">${adl(r.addr)}</span><span class="sb"><i style="width:${pct(r.n,tot)}%"></i></span><span class="p">${pf(pct(r.n,tot))} %</span></div>`).join("")}
+      ${c.rivals_more?`<div class="rr"><span class="k"></span><span class="a mut" style="font-family:inherit">others</span><span class="sb"><i style="width:${pct(c.rivals_more,tot)}%"></i></span><span class="p">${pf(pct(c.rivals_more,tot))} %</span></div>`:""}</div>`;
+      if(pct(R[0].n,tot)>50)html+=`<div class="emp" style="padding-bottom:0">One backrunner has ${pf(pct(R[0].n,tot))} % of them: a leader above 50 % sets the price we must beat.</div>`;
+    }
+  }
+  put("comp",html);
+  scatter(s,live);
+}
+
+function scatter(s,live){
+  const P=(s.comp?.points||[]).filter(p=>p.gross>0&&p.bid>0);
+  put("sccap",`last ${P.length} · log scale · predicted ${L("ESTIMATED")}`);
+  if(!P.length){put("scat",`<div class="emp">${live?"Nothing sent yet: each sent bundle adds a dot (predicted GROSS → the bid we offered).":"No WOULD SEND yet: each one adds a dot."}</div>`);put("skey","");return}
+  const box=$("scat"),W=Math.max(260,box.clientWidth||520),H=Math.round(Math.min(190,Math.max(150,W*.34))),pl=44,pr=10,pt=8,pb=26;
+  const lo=Math.min(...P.map(p=>Math.min(p.gross,p.bid))),hi=Math.max(...P.map(p=>p.gross));
+  const a=Math.pow(10,Math.floor(Math.log10(Math.max(lo,1e-3)))),b=Math.pow(10,Math.ceil(Math.log10(Math.max(hi,a*10))));
+  const X=v=>pl+(W-pl-pr)*(Math.log10(v)-Math.log10(a))/(Math.log10(b)-Math.log10(a));
+  const Y=v=>pt+(H-pt-pb)*(1-(Math.log10(v)-Math.log10(a))/(Math.log10(b)-Math.log10(a)));
+  const ticks=[];for(let t=a;t<=b*1.0001;t*=10)ticks.push(t);
+  const tl=t=>t>=1000?"$"+(t/1000)+"k":t>=1?"$"+t:"$"+t;
+  const share=s.comp?.bid_share||0.9;
+  let g=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Scatter: predicted GROSS vs our bid, last ${P.length} bundles">`;
+  for(const t of ticks){g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${pl-8}" y="${Y(t)+4}" text-anchor="end">${tl(t)}</text>`;
+    g+=`<text x="${X(t)}" y="${H-6}" text-anchor="middle">${tl(t)}</text>`}
+  // reference: bid = share × GROSS (gas ignored) and bid = GROSS (keep nothing)
+  g+=`<line x1="${X(a/share)}" y1="${Y(a)}" x2="${X(b)}" y2="${Y(b*share)}" stroke="var(--rule2)" stroke-width="1"/>`;
+  g+=`<text x="${X(b)-4}" y="${Y(b*share)+14}" text-anchor="end">${pf(100*share)} % rule</text>`;
+  const order={dry:0,pending:1,"not-included":2,"relay-error":3,reverted:4,won:5};
+  P.sort((p,q)=>(order[p.status]||0)-(order[q.status]||0));
+  P.forEach((p,i)=>{const x=X(p.gross),y=Y(Math.max(p.bid,a));
+    const d=`data-i="${i}"`;
+    if(p.status==="won")g+=`<circle ${d} cx="${x}" cy="${y}" r="5" fill="var(--money)" stroke="var(--bg)" stroke-width="2"/>`;
+    else if(p.status==="not-included")g+=`<circle ${d} cx="${x}" cy="${y}" r="4.2" fill="var(--bg)" stroke="var(--bar2)" stroke-width="1.5"/>`;
+    else if(p.status==="relay-error"||p.status==="reverted")g+=`<path ${d} d="M${x} ${y-5}l5 9h-10z" fill="var(--risk)" stroke="var(--bg)" stroke-width="1.5"/>`;
+    else g+=`<circle ${d} cx="${x}" cy="${y}" r="4" fill="var(--bar2)" stroke="var(--bg)" stroke-width="2"/>`;
+    g+=`<circle ${d} cx="${x}" cy="${y}" r="11" fill="transparent" class="hit"/>`});
+  g+="</svg>";
+  put("scat",g); // same data -> same SVG -> no DOM change
+  box.onmousemove=e=>{const i=e.target.dataset?.i;const tip=$("tip");if(i===undefined){tip.style.display="none";return}
+    const p=P[i];tip.innerHTML=`GROSS ${usd(p.gross)}<br>bid&nbsp;&nbsp; ${usd(p.bid)} (${pf(pct(p.bid,p.gross))} %)<br>${esc((ST[p.status]||[0,p.status])[1])}`;
+    tip.style.display="block";const r=box.getBoundingClientRect();let lx=e.clientX+14,ly=e.clientY+window.scrollY-10;
+    if(lx+170>window.innerWidth)lx=e.clientX-180;tip.style.left=lx+"px";tip.style.top=ly+"px"};
+  box.onmouseleave=()=>$("tip").style.display="none";
+  const med=(()=>{const r=P.map(p=>p.bid/p.gross).sort((x,y)=>x-y);return r[Math.floor(r.length/2)]})();
+  const has=k=>P.some(p=>p.status===k);
+  put("skey",[has("won")&&`<span>${G.won} won</span>`,has("not-included")&&`<span>${G.miss} not included</span>`,(has("pending")||has("dry"))&&`<span>${G.dot} ${live?"pending":"would send"}</span>`,
+    (has("relay-error")||has("reverted"))&&`<span>${G.warn} error</span>`].filter(Boolean).join("")+`<div class="faint" style="flex-basis:100%;font-size:12px">line: bid = ${pf(100*share)} % of (GROSS − gas) ${L("ASSUMED")} · median bid = ${pf(100*med)} % of GROSS</div>`);
+}
+
+function rows(s,live){
+  let R=s.rows||[];
+  const sent=R.filter(r=>r.status!=="refused"&&r.status!=="dry");
+  if(filter==="sent")R=sent;
+  put("bsub",live?`last ${int((s.rows||[]).length)} WOULD SEND rows · ${int(sent.length)} sent · NET + bid predicted ${L("ESTIMATED")} · status ${L("OBSERVED")}`
+    :`dry run: last ${int((s.rows||[]).length)} WOULD SEND rows (nothing is sent) · NET + bid predicted ${L("ESTIMATED")}`);
+  if(!R.length){put("rows",`<div class="emp">${filter==="sent"&&(s.rows||[]).length?`No bundle sent among the last ${int(s.rows.length)} WOULD SEND rows. Switch to <b>All</b> to see why they were refused.`
+    :`No WOULD SEND yet. A row appears when a hint opens a gap worth ≥ ${usd(s.limits?.min_net_usd)} NET after gas and bid.`}</div>`);return}
+  const total=R.length;if(!showAll)R=R.slice(0,12);
+  put("rows",`<table><thead><tr><th>Time</th><th>Pair</th><th class="r">Size</th><th class="r">Pred. NET</th><th class="r">Bid</th><th>Status</th><th class="r">Tx</th></tr></thead><tbody>${
+    R.map(r=>{const [g,w]=ST[r.status]||["dot",r.status];
+      return `<tr class="${r.status==="won"?"won":""}"><td class="c-t">${hms(r.t)}</td>
+      <td class="c-p">${esc(r.pair)}${r.unverified?`<span class="unv" title="a token not in the verified list">unverified</span>`:""}</td>
+      <td class="c-sz n">${usd(r.size_usd,0)}</td><td class="c-net n pr">${usd(r.net_usd)}</td><td class="c-bid n">${usd(r.bid_usd)}</td>
+      <td class="c-nums n">size ${usd(r.size_usd,0)} · NET ${usd(r.net_usd)} · bid ${usd(r.bid_usd)}</td>
+      <td class="c-why">${r.why?esc(r.why):""}</td>
+      <td class="c-st"><span class="stt">${G[g]}<span>${esc(w)}</span>${r.why?`<span class="w">· ${esc(r.why)}</span>`:""}</span></td>
+      <td class="c-tx n">${r.tx?txl(r.tx):`<span class="faint">—</span>`}</td></tr>`}).join("")}</tbody></table>${total>12?`<button class="more" id="more">${showAll?"Show the newest 12":"Show all "+total}</button>`:""}`);
+  const mb=$("more");if(mb)mb.onclick=()=>{showAll=!showAll;render(S,true)};
+}
+
+/* updated-ago ticks every second; data every 5 s; DOM changes only where the HTML changed (no flicker) */
+function tick(){
+  const el=$("upd");if(!lastOK){el.textContent=failed?"cannot reach the bot":"connecting…";el.className=failed?"stale":"";return}
+  const a=(Date.now()-lastOK)/1000;el.textContent=failed?`connection lost · data ${ago(a)} old`:`updated ${a<1.5?"just now":ago(a)+" ago"}`;
+  el.className=failed||a>15?"stale":"";
+}
+async function load(){
+  lastTry=Date.now();
+  try{const r=await fetch("state",{cache:"no-store"});if(!r.ok)throw new Error(r.status);S=await r.json();lastOK=Date.now();failed=false;render(S)}
+  catch(e){failed=true;if(S)banner(S);else{$("modet").textContent="NO CONNECTION";$("app").innerHTML=`<div class="skel"><h2>Cannot reach the bot</h2><p class="sub">Is the tunnel open and the process running? <span class="mono">./tools/mevshare.sh status</span></p></div>`}}
+  tick();
+}
+let rz;window.addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>S&&scatter(S,S.mode==="live"),150)});
+load();setInterval(load,5000);setInterval(tick,1000);
+</script>
+</body>
+</html>

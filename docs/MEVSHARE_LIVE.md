@@ -121,6 +121,16 @@ The start refuses unless: chain id 1 · contract has code · `BOT()` = our key �
 (all proven on an anvil fork). Optional: leftover deployer ETH → bot
 (`cast send <BOT> --value 0.002ether --keystore ~/mev-keys/deployer --rpc-url https://ethereum-rpc.publicnode.com`).
 
+## Dashboard (read-only, docs/MEVSHARE_DASH.md)
+
+The bot serves its own page on the server's localhost (`127.0.0.1:9118`). On the Mac:
+
+```bash
+ssh -L 9119:127.0.0.1:9118 a1
+```
+
+then open http://localhost:9119/dash (money · funnel · health · rivals · last 50 bundles; refresh 5 s).
+
 ## Daily
 
 | Command | What |
@@ -128,6 +138,7 @@ The start refuses unless: chain id 1 · contract has code · `BOT()` = our key �
 | `./tools/mevshare.sh status` | would send / sent / WON / relay errors / KILLED |
 | `./tools/mevshare.sh report` | last 10-min report (incl. the `LIVE:` line: kept WETH, bids, gas) |
 | `./tools/mevshare.sh kill` | stop sending NOW (kill file); `resume` to undo |
+| `./tools/mevshare.sh dash` | dashboard up? + the tunnel command |
 
 ## Safety model (what can go wrong, what stops it)
 

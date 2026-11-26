@@ -135,6 +135,15 @@ type msDry struct {
 	live           *msLive         // nil = dry run (sends nothing)
 	liveUnverified bool            // -live: also send on pairs with a token not in --tokens
 	drops          atomic.Int64    // hints dropped: the queue was full (written by the stream goroutine)
+	// dashboard (mevshare_dash.go)
+	lastHintNs   atomic.Int64 // unix ns of the newest hint from the stream (written by the stream goroutine)
+	started      time.Time
+	recent       []*msRow       // the last msDashRecent WOULD SEND rows (main goroutine)
+	wanted       map[string]int // rival backrunner (next tx's to) -> WOULD SEND hints it backran
+	wantedLanded int            // WOULD SEND hints whose user tx landed
+	wantedBack   int            // ... and the next tx touched the pair
+	wouldNetUSD  float64        // sum of predicted NET of every WOULD SEND row (ESTIMATED)
+	dashState    atomic.Pointer[msDashState]
 }
 
 type msDryStats struct {
@@ -168,6 +177,7 @@ func cmdMevShareDry(args []string) int {
 	span := fs.Int("span", 3, "bitmap words loaded each side of the price word")
 	outDir := fs.String("out-dir", "results/75-mevshare-dry", "CSV + raw hints")
 	every := fs.Duration("report-every", 10*time.Minute, "print a running report this often")
+	dashAddr := fs.String("dash-addr", "127.0.0.1:9118", "read-only dashboard (GET /dash, /state); \"\" = off. Docker: 0.0.0.0:9118 + -p 127.0.0.1:9118:9118")
 	lf := msLiveFlagSet(fs)
 	wethFirst := fs.Bool("weth-first", false, "count cycles in WETH where the pair has WETH (= what -live sends; on with -live)")
 	asyncLookups := fs.Bool("lookup-async", false, "pool lookups in the background (always on with -live: the hint path never waits)")
@@ -209,7 +219,11 @@ func cmdMevShareDry(args []string) int {
 		weth: strings.ToLower(cfg.Addr("weth")), usdc: strings.ToLower(cfg.Addr("usdc")), maxPools: *maxPools,
 		discover: *discover, gas: *gas, bidShare: *bidShare, maxUSD: *maxUSD, minUSD: *minUSD, minNet: *minNet,
 		landBlocks: *landBlocks, selftest: *selftest, async: *asyncLookups || *lf.live == "on", wethFirst: *wethFirst || *lf.live == "on",
-		liveUnverified: *liveUnverified}
+		liveUnverified: *liveUnverified, wanted: map[string]int{}, started: time.Now()}
+	if *dashAddr != "" { // up during the set-up too: the page says "starting" until the book is loaded
+		msServeDash(ctx, *dashAddr, dr)
+		fmt.Printf("dash: http://%s/dash (read-only)\n", *dashAddr)
+	}
 	if *lf.live == "on" && (*selftest || *hintsFile != "") {
 		fmt.Fprintln(os.Stderr, "mevshare-dry: -live needs the real stream (no -selftest / -hints-file)")
 		return 2
@@ -257,6 +271,7 @@ func cmdMevShareDry(args []string) int {
 			return
 		}
 		now := time.Now()
+		dr.lastHintNs.Store(now.UnixNano())
 		if raw != nil {
 			_ = raw.write(stampLine(p, now)) // only this goroutine writes it
 		}
@@ -292,6 +307,8 @@ func cmdMevShareDry(args []string) int {
 	fmt.Println("csv:", path)
 
 	t0 := time.Now()
+	dr.started = t0
+	dr.publishDash("running")
 	nextReport := t0.Add(*every)
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
@@ -313,6 +330,7 @@ func cmdMevShareDry(args []string) int {
 			}
 			dr.applyBlock(ctx, b.h, b.rs)
 		case <-poll.C:
+			dr.publishDash("running")
 			if time.Now().After(nextReport) {
 				dr.report(os.Stdout, time.Since(t0), false)
 				nextReport = time.Now().Add(*every)
@@ -324,6 +342,7 @@ func cmdMevShareDry(args []string) int {
 	}
 	dr.pending = nil
 	dr.csv.Flush()
+	dr.publishDash("finished")
 	dr.report(os.Stdout, time.Since(t0), true)
 	if dr.stats.drift > 0 {
 		fmt.Println("verdict: ❌ the replay's end state differed from the book: numbers not trusted")
@@ -824,6 +843,10 @@ func (dr *msDry) onHint(h msHint) {
 		r.decide = dec
 		if r.send {
 			dr.stats.wouldSend++
+			dr.wouldNetUSD += r.netUSD
+			if dr.recent = append(dr.recent, r); len(dr.recent) > msDashRecent {
+				dr.recent = append(dr.recent[:0:0], dr.recent[len(dr.recent)-msDashRecent:]...)
+			}
 			if !dr.quiet {
 				fmt.Printf("  WOULD SEND  hint %.12s head %d %-18s GROSS $%.2f gas $%.2f bid $%.2f NET $%.2f size $%.0f  %s -> %s  (decided in %v)\n",
 					r.hash, r.head, r.pair, r.grossUSD, r.gasUSD, r.bidUSD, r.netUSD, r.sizeUSD, r.buy, r.sell, dec.Round(time.Microsecond))
@@ -1207,6 +1230,15 @@ func bigStr(b *big.Int) string {
 
 func (dr *msDry) finish(r *msRow) {
 	dr.done = append(dr.done, r)
+	if r.send && r.landed {
+		dr.wantedLanded++
+		if r.backrun {
+			dr.wantedBack++
+			if dr.wanted != nil {
+				dr.wanted[strings.ToLower(r.backTo)]++
+			}
+		}
+	}
 	_ = dr.csv.Write([]string{r.recv.UTC().Format(time.RFC3339Nano), r.hash, fmt.Sprint(r.head), r.kind, r.pool, r.pair,
 		fmt.Sprint(r.unverified), r.buy, r.sell, r.in.Dec(), r.profit.Dec(), fmt.Sprintf("%.4f", r.grossUSD),
 		fmt.Sprintf("%.4f", r.gasUSD), fmt.Sprintf("%.4f", r.bidUSD), fmt.Sprintf("%.4f", r.netUSD), fmt.Sprintf("%.2f", r.sizeUSD),

@@ -100,6 +100,27 @@ type msLive struct {
 	sent, accepted, errs, won, revertedWins int
 	refused                                 map[string]int
 	keptWei, gasWei, bidWei                 *big.Int
+	// dashboard (main goroutine only): today's money (UTC day) + the last win
+	day        string
+	keptDayWei *big.Int
+	wonDay     int
+	lastWin    *msWin
+}
+
+// msWin is one landed, successful backrun (OBSERVED on-chain).
+type msWin struct {
+	at      time.Time
+	block   uint64
+	tx      string
+	pair    string
+	keptWei *big.Int
+}
+
+// rollDay: a new UTC day resets today's money counters (main goroutine).
+func (l *msLive) rollDay(now time.Time) {
+	if d := now.UTC().Format("2006-01-02"); d != l.day {
+		l.day, l.keptDayWei, l.wonDay = d, new(big.Int), 0
+	}
 }
 
 func ethToWei(x float64) *big.Int {
@@ -351,6 +372,10 @@ func (l *msLive) onBlock(nh chain.Header, rs []eth.Receipt) {
 		}
 		l.keptWei.Add(l.keptWei, kept)
 		l.bidWei.Add(l.bidWei, r.bidWei)
+		l.rollDay(time.Now())
+		l.keptDayWei.Add(l.keptDayWei, kept)
+		l.wonDay++
+		l.lastWin = &msWin{at: time.Now(), block: nh.Number, tx: r.txHash, pair: r.pair, keptWei: new(big.Int).Set(kept)}
 		l.notify.Alert("MEVSHARE_WON", fmt.Sprintf("block %d tx %s kept %s wei WETH, gas %s wei, bid %s wei", nh.Number, r.txHash,
 			kept, gas, r.bidWei))
 	}

@@ -124,3 +124,31 @@ func (g *Guard) Snapshot() (sent int, gasWei *big.Int, killed string) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// GuardStatus is a copy of the guard's state for the dashboard (read-only).
+type GuardStatus struct {
+	Sent      int       // bundles allowed today (UTC)
+	GasWei    *big.Int  // gas paid today (UTC), landed txs only
+	BotWei    *big.Int  // last known bot balance (nil = unknown)
+	Killed    string    // permanent stop reason ("" = not killed)
+	KillFile  bool      // the kill file exists now
+	PauseTill time.Time // paused after send errors until (zero = not paused)
+	ErrRun    int       // relay errors in a row now
+	Reverted  int       // our txs that landed reverted
+}
+
+// Status for the dashboard: one consistent copy under the lock (+ one stat of the kill file).
+func (g *Guard) Status() GuardStatus {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.roll()
+	s := GuardStatus{Sent: g.sent, GasWei: new(big.Int).Set(g.gasWei), Killed: g.killed, ErrRun: g.errRun, Reverted: g.reverted,
+		KillFile: g.L.KillFile != "" && fileExists(g.L.KillFile)}
+	if g.botWei != nil {
+		s.BotWei = new(big.Int).Set(g.botWei)
+	}
+	if g.now().Before(g.pauseTill) {
+		s.PauseTill = g.pauseTill
+	}
+	return s
+}
