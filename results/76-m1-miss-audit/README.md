@@ -102,3 +102,18 @@ Tests: `TestNowPlansOnePerBorrowerGuardedByThePositionWord`, `TestNowPlansAreOff
 now plans, lane 1 keeps the waiting plans. Caps and gates unchanged ($10/day loss, kill after 2 reverts in a row, every
 live gate). Risk accepted: the re-check is proven on Sepolia only. If mainnet differs, a lost race is included and
 reverts (~$7 at our bid, ESTIMATED), so the loss cap / kill switch stop it within a day. Watch `RESULT … reverted` in the first hours.
+
+## 5. Correction (2026-11-26): the "now" path reaches almost nothing (OBSERVED, public RPC receipts)
+
+41 h live with NOW_LIVE=1: 0 now plans. Not a bug: a now plan needs a NEW hit = the position still open at one of our
+scanned tips (range poll every 2 s + ~1 s apply). SVR leftovers are gone before that:
+
+| window | SVR-market PUBLIC liqs | taken | GROSS (USDC loans, ESTIMATED) |
+|---|---|---|---|
+| Nov 21 crash 03–07 UTC | 1,476 | same block as the SVR write 48 % · < 3 s 48 % · ≥ 3 s **4 %** | ≥ 3 s: **$34** of $202k |
+| Nov 24 00:00 → Nov 26 | 10 | 8 of 9 txs at **31 s after the primary update, tx index 2** = the first block of the SVR fallback (known ahead, rivals pre-parked); 1 dust | $52.7 all |
+
+→ §2's "69 % won at ≤ 23 gwei" was by count among all leftovers, and almost all of them are out of reach at our latency.
+The now path stays as code (OFF in the default w6.sh); the reachable $ needs plans parked AHEAD of the write:
+W6.6 `-m1-svr-leftovers` (same-block bucket, $124k GROSS in the crash) and an SVR-fallback plan (block bound at
+primary update + cutoff, not built; Nov 24–26 ≈ $53 GROSS all bots → < $500/month, RULE: no extra work).
