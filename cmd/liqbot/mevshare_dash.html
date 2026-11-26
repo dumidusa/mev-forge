@@ -326,7 +326,7 @@ function banner(s){
 function money(s,live,m,h){
   let hero,figs;
   if(!live){
-    hero=`<div class="hero"><h3>WETH kept · all time</h3>
+    hero=`<div class="hero"><h3>WETH kept · since start</h3>
       <div class="say">Dry run</div>
       <div class="empty">This process never signs or sends, so it cannot win. Money starts with <span class="mono">./tools/mevshare.sh start</span>.</div></div>`;
     figs=`<div class="fig"><h3>Would send</h3><div class="v">${int(s.funnel?.[4]?.n)}</div><div class="s">bundles, if live</div></div>
@@ -334,11 +334,11 @@ function money(s,live,m,h){
       <div class="fig wide"><h3>Per day at that pace</h3><div class="v">${m.would_net_day_usd?usd(m.would_net_day_usd)+" <span class='mut' style='font-size:14px'>if we won all · ×10 % = "+usd(m.would_net_day_usd*0.1)+"</span>":"<span class='mut' style='font-size:15px'>needs 10 min of data</span>"}</div><div class="s">upper bound ${L("ESTIMATED")} · bid ${pf(100*(s.comp?.bid_share||0))} % ${L("ASSUMED")}</div></div>`;
   }else{
     const won=m.won>0;
-    hero=won?`<div class="hero"><h3>WETH kept · all time ${L("OBSERVED")}</h3>
+    hero=won?`<div class="hero"><h3>WETH kept · since start ${L("OBSERVED")}</h3>
       <div class="v">${eth(m.kept_eth)}<small>WETH</small></div>
       <div class="usd">≈ ${usd(m.kept_eth*s.eth_usd)} ${L("ESTIMATED")}</div>
       <div class="sub" style="max-width:52ch">after ${eth(m.bids_eth)} WETH of bids to builders · gas ${eth(m.gas_eth)} ETH (each win pays its own gas back)</div></div>`
-    :`<div class="hero"><h3>WETH kept · all time</h3>
+    :`<div class="hero"><h3>WETH kept · since start</h3>
       <div class="say">No win yet</div>
       <div class="empty">${m.sent?`<b>0 of ${int(m.sent)}</b> sent bundles won.`:"No bundle sent yet."} Lost bundles cost <b>$0</b>: only a landed tx pays gas, and every win pays its own gas back.</div></div>`;
     const lw=m.last_win;

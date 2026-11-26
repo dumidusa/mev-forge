@@ -66,7 +66,7 @@ Then open <http://localhost:9119/dash> on the Mac. M1's dashboard has a small "M
 
 | Block | Source | Label |
 |---|---|---|
-| WETH kept / today / won / last win | our contract's `Backrun` event in the landed receipt (falls back to the prediction if no event) | OBSERVED; $ = ESTIMATED (ETH price from our pools) |
+| WETH kept (since this process started; a restart resets it — the CSV in results/75 keeps every row) / today / won / last win | our contract's `Backrun` event in the landed receipt (falls back to the prediction if no event) | OBSERVED; $ = ESTIMATED (ETH price from our pools) |
 | funnel counts | the bot's own counters (`stats`, `live.sent/won`) | OBSERVED |
 | funnel "why" | hints → swap: not a swap · → our pools: amounts hidden / other DEX / pool not watched · → gap: no gap ≥ `-min-usd` · → would send: NET < `-min-net` · → sent: guard refusals (grouped) · → won: not included / waiting / relay error / reverted | OBSERVED |
 | rivals | for every WOULD SEND hint whose user tx landed: the next tx touched the pair → its `to` | OBSERVED |
