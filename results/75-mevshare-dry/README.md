@@ -84,3 +84,25 @@ $); must go async before live sending (step 3).
 
 Out: `results/75-mevshare-dry/mevshare_dry_<block>.csv` (one row per hint × pair, git-ignored) + raw hints
 `raw-YYYYMMDD.jsonl.gz` + a report every 10 min on stdout.
+
+## A1 dry run 4.7 h (Dumidu, 2026-11-24, OBSERVED unless marked)
+
+WOULD SEND 40 · NET p50 $0.27 p90 $2.23 · sum $51.64 (≈ $264/day IF we won every one, ESTIMATED ×5.1) · prediction
+exact p50 1.00 · top rival 13 %.
+
+Gas correction (step 2 fork test): the real call is 308k–474k + 21k, not 250k (ASSUMED). At today's base fee
+(p50 0.124 gwei, OBSERVED) the extra 100k gas = 100k × 0.124 gwei × $1,694 ≈ **$0.02 per row** → about −$0.8 on the
+40 rows: the result holds. On a 5 gwei day the same 100k gas costs $0.85 per row: then most of these rows are gone.
+
+## Step 2 + 3 (2026-11-24): contract + bundle sender built, nothing sent yet
+
+- contracts/src/EthBackrun.sol (contracts/README.md): Morpho flash → 2 hops → repay → WETH bid to coinbase → rest to OWNER
+- `mevshare-dry -live on`: bundles to relay.flashbots.net (format verified from the Flashbots sources), every gate +
+  cap in internal/mevshare/guard.go, docs/MEVSHARE_LIVE.md (keys, ETH needed, steps), tools/mevshare.sh
+- live gates proven on an anvil fork with the deployed contract (relay pointed at a dead local port: nothing left the box)
+
+⚠️ `-selftest` $ is NOT money (found 2026-11-24): it takes each block's first swap per pair as a fake hint, which can be
+a sandwich FRONT leg. Example, block 26,485,186, USDC/WETH 0.01 % pool: tx 1 sells 100.75 WETH, tx 2 (victim) swaps
+0.84 WETH, tx 3 (same sender as tx 1) buys 100.77 WETH back → selftest showed a "$2,169 GROSS gap, rival = tx 2".
+The gap was real (prediction = replay, ratio 1.00), but it belonged to the sandwicher's own back leg. MEV-Share hints
+are Protect users, not sandwich legs. Use selftest only to check plumbing + exactness.

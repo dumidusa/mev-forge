@@ -141,3 +141,21 @@ The public node answers state reads at "latest" whatever block the fork pins (OB
 tests; an archive RPC pins one block properly.
 
 Before deploy (guidelines §10): a fresh-eyes review of HyperArb.sol by a separate agent or person: NOT done yet.
+
+# EthBackrun.sol: track #3 step 2 (Ethereum MEV-Share backrun, Morpho flash, NOT deployed yet)
+
+```text
+backrun(token, amountIn, minProfit, bid, maxBlock, route)       only BOT · only inside a bundle
+  Morpho.flashLoan (fee 0) → hop 1 → hop 2 (Uniswap V3 / Uniswap V2 + Sushi) → repay
+  profit ≥ bid + minProfit else REVERT (a reverting bundle tx = bundle dropped = $0)
+  bid > 0 (WETH only): WETH.withdraw(bid) → block.coinbase (= our payment; MEV-Share refunds 90 % of it to the user)
+  rest → OWNER
+```
+
+| Test | Result (2026-11-24, cloud session: forge 1.7.1 from npm + solcjs 0.8.28) |
+|---|---|
+| `EthBackrun.t.sol` offline, 22 tests (hand-computed profit 0.069011950850025248 WETH, bid split fuzz, every revert, re-entry, USDT-style, fee-on-transfer) | pass · lines 96.8 % · branches 92 % |
+| `EthBackrunFork.t.sol` real Ethereum (Morpho, WETH9, Uniswap V3, Uniswap V2, Sushi): a whale swap, then the backrun | profit == the pools' own maths to the wei · bid reached coinbase in ETH · gas 308k (V3 0.3 % → Sushi) / 474k (V3 0.05 % → Uni V2, 100 WETH) |
+| Slither | not run (its solc download is blocked in the cloud): run on the Mac before deploy |
+
+    ETH_FORK_RPC=https://ethereum-rpc.publicnode.com tools/forge_cloud.sh --match-contract 'EthBackrun' -vv

@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -83,42 +84,57 @@ type msRow struct {
 	matchTopic       string
 	matchData        []byte
 	matchPool        string
+	opp              *backrun.Opp // the cycle (pools, size, profit) for -live
+	// -live
+	refused, sendErr     string
+	sent, won            bool
+	txHash, bundleHash   string
+	bidWei, minProfitWei *big.Int
+	wonGasWei            *big.Int
+	maxBlock             uint64
 }
 
 type msDry struct {
-	ctx         context.Context
-	rpc         *eth.Client
-	mc          string
-	book        *clmm.Book
-	v3Factory   dexquote.Addr
-	v2Factories []dexquote.Addr
-	toks        map[dexquote.Addr]ckToken
-	listed      map[dexquote.Addr]bool
-	pairs       []m3Pair
-	pools       []m3Pool
-	poolPair    map[string]int // pool -> pair index
-	pairKey     map[[2]dexquote.Addr]int
-	noPair      map[string]bool // pools / pairs found useless (one pool only, not ours): not looked up again
-	usd         map[string]float64
-	weth, usdc  string
-	maxPools    int
-	discover    bool
-	discovered  int
-	head        chain.Header
-	stats       msDryStats
-	pending     []*msRow
-	done        []*msRow
-	csv         *csv.Writer
-	csvFile     *os.File
-	gas         uint64
-	bidShare    float64
-	maxUSD      float64
-	minUSD      float64
-	minNet      float64
-	landBlocks  uint64
-	quiet       bool
-	selftest    bool
-	drops       atomic.Int64 // hints dropped: the queue was full (written by the stream goroutine)
+	ctx            context.Context
+	rpc            *eth.Client
+	mc             string
+	book           *clmm.Book
+	v3Factory      dexquote.Addr
+	v2Factories    []dexquote.Addr
+	toks           map[dexquote.Addr]ckToken
+	listed         map[dexquote.Addr]bool
+	pairs          []m3Pair
+	pools          []m3Pool
+	poolPair       map[string]int // pool -> pair index
+	pairKey        map[[2]dexquote.Addr]int
+	noPair         map[string]bool // pools / pairs found useless (one pool only, not ours): not looked up again
+	usd            map[string]float64
+	weth, usdc     string
+	maxPools       int
+	discover       bool
+	discovered     int
+	head           chain.Header
+	stats          msDryStats
+	pending        []*msRow
+	done           []*msRow
+	csv            *csv.Writer
+	csvFile        *os.File
+	gas            uint64
+	bidShare       float64
+	maxUSD         float64
+	minUSD         float64
+	minNet         float64
+	landBlocks     uint64
+	quiet          bool
+	selftest       bool
+	wethFirst      bool            // -live: cycles count in WETH (bid = coinbase transfer from the profit)
+	async          bool            // pool lookups run in goroutines (the hint path never waits on RPC)
+	looking        map[string]bool // pools with a lookup in flight
+	lookups        chan msLookup   // finished lookups -> main loop
+	lookSem        chan struct{}   // at most 4 lookups in flight
+	live           *msLive         // nil = dry run (sends nothing)
+	liveUnverified bool            // -live: also send on pairs with a token not in --tokens
+	drops          atomic.Int64    // hints dropped: the queue was full (written by the stream goroutine)
 }
 
 type msDryStats struct {
@@ -146,12 +162,16 @@ func cmdMevShareDry(args []string) int {
 	maxUSD := fs.Float64("max-usd", 50000, "largest arb input searched, USD (flash loan size cap)")
 	minUSD := fs.Float64("min-usd", 0.50, "log gaps worth at least this GROSS, USD")
 	minNet := fs.Float64("min-net", 0.10, "WOULD SEND when NET >= this, USD (first-dollar mode)")
-	gas := fs.Uint64("gas", 250000, "gas of our backrun tx (ASSUMED: Morpho flash + 2 swaps + coinbase transfer)")
+	gas := fs.Uint64("gas", 350000, "gas of our backrun tx (fork test 2026-11-24: 308k-474k call + 21k base; was 250k ASSUMED)")
 	bidShare := fs.Float64("bid-share", 0.90, "share of (GROSS - gas) paid to the builder to win (ASSUMED)")
 	landBlocks := fs.Uint64("land-blocks", 3, "a hint not landed within this many blocks = not landed")
 	span := fs.Int("span", 3, "bitmap words loaded each side of the price word")
 	outDir := fs.String("out-dir", "results/75-mevshare-dry", "CSV + raw hints")
 	every := fs.Duration("report-every", 10*time.Minute, "print a running report this often")
+	lf := msLiveFlagSet(fs)
+	wethFirst := fs.Bool("weth-first", false, "count cycles in WETH where the pair has WETH (= what -live sends; on with -live)")
+	asyncLookups := fs.Bool("lookup-async", false, "pool lookups in the background (always on with -live: the hint path never waits)")
+	liveUnverified := fs.Bool("live-unverified", false, "-live: also send on pairs with a token found from a hint (* = unverified; a bad token makes the tx revert = bundle dropped)")
 	keepRaw := fs.Bool("keep-raw", true, "also save every raw hint (gzip JSONL per UTC day, max 1 GB)")
 	selftest := fs.Bool("selftest", false, "no stream: the first swap tx per pair of each new block is a fake hint, decided on the "+
 		"pre-block state (end-to-end check: real gap / predicted must be 1.00)")
@@ -184,9 +204,19 @@ func cmdMevShareDry(args []string) int {
 	}
 	dr := &msDry{ctx: ctx, rpc: rpc, mc: cfg.Addr("multicall3"), toks: map[dexquote.Addr]ckToken{}, listed: map[dexquote.Addr]bool{},
 		poolPair: map[string]int{}, pairKey: map[[2]dexquote.Addr]int{}, noPair: map[string]bool{},
+		looking: map[string]bool{}, lookups: make(chan msLookup, 16), lookSem: make(chan struct{}, 4),
 		weth: strings.ToLower(cfg.Addr("weth")), usdc: strings.ToLower(cfg.Addr("usdc")), maxPools: *maxPools,
 		discover: *discover, gas: *gas, bidShare: *bidShare, maxUSD: *maxUSD, minUSD: *minUSD, minNet: *minNet,
-		landBlocks: *landBlocks, selftest: *selftest}
+		landBlocks: *landBlocks, selftest: *selftest, async: *asyncLookups || *lf.live == "on", wethFirst: *wethFirst || *lf.live == "on",
+		liveUnverified: *liveUnverified}
+	if *lf.live == "on" && (*selftest || *hintsFile != "") {
+		fmt.Fprintln(os.Stderr, "mevshare-dry: -live needs the real stream (no -selftest / -hints-file)")
+		return 2
+	}
+	if dr.live, err = newLive(ctx, lf, cfg, rpc, *gas, *bidShare); err != nil { // every live gate BEFORE the slow set-up
+		fmt.Fprintln(os.Stderr, "mevshare-dry: LIVE refused:", err)
+		return 1
+	}
 	if err := dr.setup(ctx, cfg, lrpc, *tokens, *span); err != nil {
 		fmt.Fprintln(os.Stderr, "mevshare-dry:", err)
 		return 1
@@ -194,6 +224,14 @@ func cmdMevShareDry(args []string) int {
 	ctx, cancelRun := context.WithTimeout(ctx, *d) // the duration counts from the end of the set-up
 	defer cancelRun()
 	dr.ctx = ctx
+	var liveResults chan msSendResult // nil channel = never ready (dry run)
+	if dr.live != nil {
+		liveResults = dr.live.results
+		fmt.Printf("LIVE ON: contract %x · bot %s · relay %s · builders %v · blocks N+1..N+%d · caps: size $%.0f, %d bundles/day, gas %.4f ETH/day, bot floor %.4f ETH · kill file %s\n",
+			dr.live.contract, dr.live.botHex, *lf.relay, dr.live.builders, 1+dr.live.ahead, *lf.maxSizeUSD, *lf.maxBundlesDay,
+			*lf.maxGasEthDay, *lf.minBotEth, *lf.killFile)
+		dr.live.notify.Alert("MEVSHARE_LIVE", fmt.Sprintf("live sending started (bot %s)", dr.live.botHex))
+	}
 	path := filepath.Join(*outDir, fmt.Sprintf("mevshare_dry_%d.csv", dr.head.Number))
 	f, err := os.Create(path)
 	if err != nil {
@@ -244,8 +282,12 @@ func cmdMevShareDry(args []string) int {
 	} else if *selftest {
 		src = "SELFTEST (each block's first swap per pair)"
 	}
-	fmt.Printf("mevshare-dry: block %d · %d pools on %d pairs · hints from %s · gas %d (ASSUMED) · bid %.0f %% of GROSS-gas (ASSUMED) · DRY RUN, sends nothing\n",
-		dr.head.Number, len(dr.pools), len(dr.pairs), src, dr.gas, 100*dr.bidShare)
+	mode := "DRY RUN, sends nothing"
+	if dr.live != nil {
+		mode = "⚠️ LIVE: sends bundles"
+	}
+	fmt.Printf("mevshare-dry: block %d · %d pools on %d pairs · hints from %s · gas %d (fork test) · bid %.0f %% of GROSS-gas (ASSUMED) · %s\n",
+		dr.head.Number, len(dr.pools), len(dr.pairs), src, dr.gas, 100*dr.bidShare, mode)
 	fmt.Println("csv:", path)
 
 	t0 := time.Now()
@@ -259,6 +301,10 @@ func cmdMevShareDry(args []string) int {
 		case <-ctx.Done():
 		case h := <-hints:
 			dr.onHint(h)
+		case lr := <-dr.lookups:
+			dr.onLookup(lr)
+		case sr := <-liveResults:
+			dr.live.onResult(sr)
 		case b := <-blocks:
 			if b.err != nil {
 				dr.stats.blockFails++
@@ -392,14 +438,24 @@ func (dr *msDry) loadTokens(ctx context.Context, as []dexquote.Addr) error {
 	if len(need) == 0 {
 		return nil
 	}
+	got, err := dr.readTokens(ctx, need)
+	for a, t := range got {
+		dr.toks[a] = t
+	}
+	return err
+}
+
+// readTokens: symbol + decimals of `need` (RPC only: safe from a lookup goroutine; dr.listed is read-only after setup).
+func (dr *msDry) readTokens(ctx context.Context, need []dexquote.Addr) (map[dexquote.Addr]ckToken, error) {
 	var calls []multicall.Call
 	for _, a := range need {
 		calls = append(calls, multicall.Call{Target: a.String(), Data: sel4("symbol()")}, multicall.Call{Target: a.String(), Data: sel4("decimals()")})
 	}
 	res, err := mcChunked(ctx, dr.rpc, dr.mc, calls, "latest")
 	if err != nil {
-		return fmt.Errorf("symbols: %w", err)
+		return nil, fmt.Errorf("symbols: %w", err)
 	}
+	out := map[dexquote.Addr]ckToken{}
 	for i, a := range need {
 		t := ckToken{a: a, sym: abiString(res[2*i])}
 		if r := res[2*i+1]; r.OK && len(r.Data) >= 32 {
@@ -407,7 +463,7 @@ func (dr *msDry) loadTokens(ctx context.Context, as []dexquote.Addr) error {
 		}
 		if t.sym == "" {
 			if dr.listed[a] {
-				return fmt.Errorf("%s has no symbol(): not a token?", a)
+				return out, fmt.Errorf("%s has no symbol(): not a token?", a)
 			}
 			t.sym = a.String()[:8]
 		}
@@ -415,9 +471,9 @@ func (dr *msDry) loadTokens(ctx context.Context, as []dexquote.Addr) error {
 			t.sym += "*" // * = found from a hint: price / transfer behaviour (fee-on-transfer?) NOT checked
 		}
 		t.name = t.sym
-		dr.toks[a] = t
+		out[a] = t
 	}
-	return nil
+	return out, nil
 }
 
 // addPair loads every pool of (a, b) on our venues (4 V3 tiers + each V2 factory) into the book; a pair needs 2+
@@ -432,8 +488,22 @@ func (dr *msDry) addPair(ctx context.Context, a, b dexquote.Addr) (int, error) {
 	}
 	dr.pairKey[k] = -1
 	t0, t1 := dr.toks[a], dr.toks[b]
+	got, err := dr.lookupPools(ctx, a, b, t0.sym+"/"+t1.sym, dr.head)
+	if err != nil {
+		return -1, err
+	}
+	return dr.registerPair(t0, t1, got), nil
+}
+
+// pairFor: the pair record; the cycle counts in USDC, else WETH, else token0 (-live: WETH first, so the bid can be
+// paid from the profit as a coinbase transfer).
+func (dr *msDry) pairFor(t0, t1 ckToken) m3Pair {
 	p := m3Pair{name: t0.sym + "/" + t1.sym, t0: t0, t1: t1, y: t0, yIs0: true}
-	for _, pick := range []string{dr.usdc, dr.weth} { // count in USDC, else WETH, else token0
+	order := []string{dr.usdc, dr.weth}
+	if dr.wethFirst {
+		order = []string{dr.weth, dr.usdc}
+	}
+	for _, pick := range order {
 		if strings.ToLower(t1.a.String()) == pick {
 			p.y, p.yIs0 = t1, false
 			break
@@ -442,26 +512,56 @@ func (dr *msDry) addPair(ctx context.Context, a, b dexquote.Addr) (int, error) {
 			break
 		}
 	}
+	return p
+}
+
+// registerPair (main goroutine only): a pair with 2+ usable pools becomes watched. Returns its index or -1.
+func (dr *msDry) registerPair(t0, t1 ckToken, got []m3Pool) int {
+	k := [2]dexquote.Addr{t0.a, t1.a}
+	if i, ok := dr.pairKey[k]; ok && i >= 0 {
+		return i
+	}
+	if len(got) < 2 {
+		dr.pairKey[k] = -1
+		for _, c := range got {
+			dr.noPair[c.addr] = true
+		}
+		return -1
+	}
+	pi := len(dr.pairs)
+	dr.pairs = append(dr.pairs, dr.pairFor(t0, t1))
+	dr.pairKey[k] = pi
+	for _, c := range got {
+		c.pair = pi
+		dr.pools = append(dr.pools, c)
+		dr.poolPair[c.addr] = pi
+	}
+	return pi
+}
+
+// lookupPools: the pools of (a, b) on our venues, loaded into the book (RPC + the book's own lock only: safe from a
+// lookup goroutine). Empty pools are left out.
+func (dr *msDry) lookupPools(ctx context.Context, a, b dexquote.Addr, name string, head chain.Header) ([]m3Pool, error) {
 	var calls []multicall.Call
 	var cands []m3Pool
 	if dr.v3Factory != (dexquote.Addr{}) {
 		for _, fee := range msV3Fees {
 			calls = append(calls, dexquote.PoolCall(dexquote.V3, dr.v3Factory, dexquote.Hop{In: a, Out: b, Param: fee}))
-			cands = append(cands, m3Pool{label: fmt.Sprintf("univ3 %s %d", p.name, fee)})
+			cands = append(cands, m3Pool{label: fmt.Sprintf("univ3 %s %d", name, fee)})
 		}
 	}
 	for i, f := range dr.v2Factories {
 		data := append(append(append([]byte{}, selGetPairV2...), addrWord(a)...), addrWord(b)...)
 		calls = append(calls, multicall.Call{Target: f.String(), Data: data})
-		name := "univ2"
+		venue := "univ2"
 		if i > 0 {
-			name = "sushi"
+			venue = "sushi"
 		}
-		cands = append(cands, m3Pool{label: name + " " + p.name, v2: true})
+		cands = append(cands, m3Pool{label: venue + " " + name, v2: true})
 	}
-	res, err := multicall.Do(ctx, dr.rpc, dr.mc, calls, map[string]any{"blockHash": dr.head.Hash})
+	res, err := multicall.Do(ctx, dr.rpc, dr.mc, calls, map[string]any{"blockHash": head.Hash})
 	if err != nil {
-		return -1, fmt.Errorf("pools of %s: %w", p.name, err)
+		return nil, fmt.Errorf("pools of %s: %w", name, err)
 	}
 	var got []m3Pool
 	for i, r := range res {
@@ -494,21 +594,7 @@ func (dr *msDry) addPair(ctx context.Context, a, b dexquote.Addr) (int, error) {
 		}
 		got = append(got, c)
 	}
-	if len(got) < 2 {
-		for _, c := range got {
-			dr.noPair[c.addr] = true
-		}
-		return -1, nil
-	}
-	pi := len(dr.pairs)
-	dr.pairs = append(dr.pairs, p)
-	dr.pairKey[k] = pi
-	for _, c := range got {
-		c.pair = pi
-		dr.pools = append(dr.pools, c)
-		dr.poolPair[c.addr] = pi
-	}
-	return pi, nil
+	return got, nil
 }
 
 func addrWord(a dexquote.Addr) []byte { var w [32]byte; copy(w[12:], a[:]); return w[:] }
@@ -550,6 +636,82 @@ func (dr *msDry) discoverPool(pool string) int {
 	dr.discovered++
 	dr.usd = m3Prices(dr.book, dr.pools, dr.pairs, dr.weth, dr.usdc)
 	return pi
+}
+
+// msLookup: a finished background pool lookup.
+type msLookup struct {
+	pool string
+	toks map[dexquote.Addr]ckToken
+	a, b dexquote.Addr
+	got  []m3Pool
+	err  error
+}
+
+// lookupAsync starts a background lookup of an unknown pool (one try per pool, at most 4 in flight).
+func (dr *msDry) lookupAsync(pool string) {
+	if !dr.discover || dr.noPair[pool] || dr.looking[pool] || len(dr.pools) >= dr.maxPools {
+		return
+	}
+	select {
+	case dr.lookSem <- struct{}{}:
+	default:
+		return // busy: a later hint on this pool tries again
+	}
+	dr.looking[pool] = true
+	head := dr.head
+	go func() {
+		defer func() { <-dr.lookSem }()
+		ctx, cancel := context.WithTimeout(dr.ctx, 10*time.Second)
+		defer cancel()
+		r := msLookup{pool: pool}
+		res, err := multicall.Do(ctx, dr.rpc, dr.mc, []multicall.Call{{Target: pool, Data: sel4("token0()")},
+			{Target: pool, Data: sel4("token1()")}}, map[string]any{"blockHash": head.Hash})
+		var ok1, ok2 bool
+		if err == nil {
+			r.a, ok1 = dexquote.PoolAt(res[0])
+			r.b, ok2 = dexquote.PoolAt(res[1])
+			if !ok1 || !ok2 {
+				err = errors.New("not a pair")
+			}
+		}
+		if err == nil {
+			if strings.ToLower(r.b.String()) < strings.ToLower(r.a.String()) {
+				r.a, r.b = r.b, r.a
+			}
+			r.toks, err = dr.readTokens(ctx, []dexquote.Addr{r.a, r.b})
+		}
+		if err == nil {
+			r.got, err = dr.lookupPools(ctx, r.a, r.b, r.toks[r.a].sym+"/"+r.toks[r.b].sym, head)
+		}
+		r.err = err
+		select {
+		case dr.lookups <- r:
+		case <-dr.ctx.Done():
+		}
+	}()
+}
+
+// onLookup (main goroutine): register what a background lookup found.
+func (dr *msDry) onLookup(r msLookup) {
+	delete(dr.looking, r.pool)
+	dr.noPair[r.pool] = true
+	if r.err != nil {
+		dr.stats.discoverFail++
+		return
+	}
+	for a, t := range r.toks {
+		if _, ok := dr.toks[a]; !ok {
+			dr.toks[a] = t
+		}
+	}
+	dr.registerPair(dr.toks[r.a], dr.toks[r.b], r.got)
+	if _, ok := dr.poolPair[r.pool]; !ok {
+		return // the pair has 2+ pools on our venues, but THIS pool is another DEX's: not ours to model
+	}
+	delete(dr.noPair, r.pool)
+	dr.stats.discoverOK++
+	dr.discovered++
+	dr.usd = m3Prices(dr.book, dr.pools, dr.pairs, dr.weth, dr.usdc)
 }
 
 // hintSwap: one visible V2 / V3 swap of a hint, as the log to apply (V2: a Sync built from the clone's reserves).
@@ -627,6 +789,10 @@ func (dr *msDry) onHint(h msHint) {
 	looked := false // an RPC lookup (discovery) ran for this hint: its decision time is not the hot path's
 	for _, s := range use {
 		pi, ok := dr.poolPair[s.pool]
+		if !ok && dr.async {
+			dr.lookupAsync(s.pool) // this hint goes on without it; the next hint on this pool finds it
+			continue
+		}
 		if !ok {
 			looked = looked || (dr.discover && !dr.noPair[s.pool] && len(dr.pools) < dr.maxPools)
 			pi = dr.discoverPool(s.pool)
@@ -660,6 +826,11 @@ func (dr *msDry) onHint(h msHint) {
 			if !dr.quiet {
 				fmt.Printf("  WOULD SEND  hint %.12s head %d %-18s GROSS $%.2f gas $%.2f bid $%.2f NET $%.2f size $%.0f  %s -> %s  (decided in %v)\n",
 					r.hash, r.head, r.pair, r.grossUSD, r.gasUSD, r.bidUSD, r.netUSD, r.sizeUSD, r.buy, r.sell, dec.Round(time.Microsecond))
+			}
+			if dr.live != nil {
+				if why := dr.live.trySend(dr, r); why != "" && !dr.quiet {
+					fmt.Printf("    not sent: %s\n", why)
+				}
 			}
 		}
 		dr.pending = append(dr.pending, r)
@@ -740,7 +911,7 @@ func (dr *msDry) evaluateOn(rp *backrun.Replay, h msHint, use []hintSwap) ([]*ms
 		}
 		rows = append(rows, &msRow{recv: h.recv, hash: h.ev.Hash, head: dr.head.Number, kind: s.kind, pool: s.pool, pair: pa.name,
 			buy: labelOf(dr.pools, o.Buy), sell: labelOf(dr.pools, o.Sell), in: o.In, profit: o.Profit, grossUSD: g, gasUSD: gasUSD,
-			bidUSD: bid, netUSD: net, sizeUSD: toF(o.In) * py, send: net >= dr.minNet, pairIdx: pi, realUSD: -1, landTx: -1,
+			bidUSD: bid, netUSD: net, sizeUSD: toF(o.In) * py, send: net >= dr.minNet, pairIdx: pi, realUSD: -1, landTx: -1, opp: o,
 			unverified: !dr.listed[pa.t0.a] || !dr.listed[pa.t1.a], matchTopic: s.topic, matchData: s.data, matchPool: s.pool})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].pairIdx < rows[j].pairIdx })
@@ -900,6 +1071,9 @@ func (dr *msDry) applyBlock(ctx context.Context, nh chain.Header, rs []eth.Recei
 		dr.stats.blocks++
 		dr.usd = m3Prices(dr.book, dr.pools, dr.pairs, dr.weth, dr.usdc)
 		dr.land(nh, rs, real)
+		if dr.live != nil {
+			dr.live.onBlock(nh, rs)
+		}
 	}
 }
 
@@ -982,6 +1156,16 @@ func (dr *msDry) pairPools(pi int) map[string]bool {
 	return out
 }
 
+// isV2: the pool is a Uniswap V2 / Sushi pair in our list.
+func (dr *msDry) isV2(addr string) bool {
+	for _, p := range dr.pools {
+		if p.addr == addr {
+			return p.v2
+		}
+	}
+	return false
+}
+
 // msFindLog: the tx index of the first log with this pool + topic0 + data (the hint hash is NOT the tx hash).
 func msFindLog(rs []eth.Receipt, pool, topic string, data []byte) (uint64, bool) {
 	for _, r := range rs {
@@ -1010,7 +1194,15 @@ func msTouches(r *eth.Receipt, pools map[string]bool) bool {
 
 var msCSVHeader = []string{"recv_utc", "hint_hash", "head_block", "kind", "pool", "pair", "unverified", "buy", "sell", "in_raw",
 	"profit_raw", "gross_usd", "gas_usd", "bid_usd", "net_usd", "size_usd", "would_send", "decide_us", "landed", "land_block",
-	"land_tx", "real_gross_usd", "backrun_next_tx", "backrun_to", "backrun_from", "backrun_prio_usd"}
+	"land_tx", "real_gross_usd", "backrun_next_tx", "backrun_to", "backrun_from", "backrun_prio_usd",
+	"sent", "not_sent_why", "tx_hash", "bundle_hash", "send_err", "bid_wei", "min_profit_wei", "won", "won_gas_wei"}
+
+func bigStr(b *big.Int) string {
+	if b == nil {
+		return ""
+	}
+	return b.String()
+}
 
 func (dr *msDry) finish(r *msRow) {
 	dr.done = append(dr.done, r)
@@ -1018,7 +1210,9 @@ func (dr *msDry) finish(r *msRow) {
 		fmt.Sprint(r.unverified), r.buy, r.sell, r.in.Dec(), r.profit.Dec(), fmt.Sprintf("%.4f", r.grossUSD),
 		fmt.Sprintf("%.4f", r.gasUSD), fmt.Sprintf("%.4f", r.bidUSD), fmt.Sprintf("%.4f", r.netUSD), fmt.Sprintf("%.2f", r.sizeUSD),
 		fmt.Sprint(r.send), fmt.Sprint(r.decide.Microseconds()), fmt.Sprint(r.landed), fmt.Sprint(r.landBlock), fmt.Sprint(r.landTx),
-		fmt.Sprintf("%.4f", r.realUSD), fmt.Sprint(r.backrun), r.backTo, r.backFrom, fmt.Sprintf("%.4f", r.backPrioUSD)})
+		fmt.Sprintf("%.4f", r.realUSD), fmt.Sprint(r.backrun), r.backTo, r.backFrom, fmt.Sprintf("%.4f", r.backPrioUSD),
+		fmt.Sprint(r.sent), r.refused, r.txHash, r.bundleHash, r.sendErr, bigStr(r.bidWei), bigStr(r.minProfitWei), fmt.Sprint(r.won),
+		bigStr(r.wonGasWei)})
 	dr.csv.Flush()
 }
 
@@ -1029,6 +1223,9 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 	}
 	s := dr.stats
 	fmt.Fprintf(w, "\n── mevshare-dry (%s, %v, OBSERVED unless marked) ──\n", title, el.Round(time.Second))
+	if dr.live != nil {
+		fmt.Fprintln(w, dr.live.report())
+	}
 	fmt.Fprintf(w, "hints %d · swap hints %d · V2/V3 amounts hidden %d · other DEX only %d · pool not watched %d · evaluated %d (no gap ≥ $%.2f: %d) · queue drops %d\n",
 		s.hints, s.swapHints, s.hidden, s.otherDex, s.unwatched, s.evaluated, dr.minUSD, s.noGap, dr.drops.Load())
 	fmt.Fprintf(w, "book: %d pools on %d pairs (discovered %d, lookups failed %d) · blocks %d (fails %d) · replay end state exact %d / %d · V2 hint off-state %d\n",
@@ -1049,7 +1246,8 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 	}
 	var gross, net, ratio []float64
 	var sumG, sumN float64
-	var landed, back, sendLanded, sendBack, gaps int
+	var landed, back, sendLanded, sendBack, gaps, sendWeth int
+	var sumWeth float64
 	rivals := map[string]int{}
 	for _, r := range dr.done {
 		if r.landed {
@@ -1073,6 +1271,10 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 		}
 		net = append(net, r.netUSD)
 		sumN += r.netUSD
+		if r.pairIdx < len(dr.pairs) && strings.EqualFold(dr.pairs[r.pairIdx].y.a.String(), dr.weth) {
+			sendWeth++ // -live sends only these (the bid is a WETH coinbase transfer)
+			sumWeth += r.netUSD
+		}
 		if r.landed {
 			sendLanded++
 			if r.backrun {
@@ -1101,6 +1303,8 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 		day := 86400 / math.Max(el.Seconds(), 1)
 		fmt.Fprintf(w, "per day (ESTIMATED, this window x %.1f): NET if we win every one $%.0f · at 10 %% $%.1f · 30 %% $%.1f\n",
 			day, sumN*day, sumN*day*0.1, sumN*day*0.3)
+		fmt.Fprintf(w, "  of which WETH-counted cycles (what -live sends): %d · NET sum $%.2f (run with -weth-first to count all pairs this way)\n",
+			sendWeth, sumWeth)
 	}
 	if len(ratio) > 0 {
 		fmt.Fprintf(w, "prediction check (every landed gap): real gap at the user's tx / our predicted GROSS: p10 %.2f p50 %.2f p90 %.2f (1.00 = exact; n %d)\n",

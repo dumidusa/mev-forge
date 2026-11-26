@@ -27,8 +27,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/accounts/keystore"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 )
@@ -131,4 +133,25 @@ func (s *Signer) Sign(_ context.Context, p TxParams) (raw []byte, hash [32]byte,
 		return nil, hash, err
 	}
 	return raw, signed.Hash(), nil
+}
+
+// FlashbotsAuth is the X-Flashbots-Signature header value for a request body: "<address>:<signature>", signature =
+// EIP-191 personal-sign of the HEX STRING of keccak256(body) (flashbots-docs rpc-endpoint.mdx, Go example, read
+// 2026-11-24; the official mev-share-client-ts does the same: signMessage(id(JSON.stringify(body)))).
+func (s *Signer) FlashbotsAuth(body []byte) (string, error) {
+	h := crypto.Keccak256Hash(body).Hex()
+	sig, err := crypto.Sign(accounts.TextHash([]byte(h)), s.key)
+	if err != nil {
+		return "", fmt.Errorf("signer: %w", err)
+	}
+	return s.addr.Hex() + ":" + hexutil.Encode(sig), nil
+}
+
+// NewRandom makes a throw-away key (the Flashbots auth key only identifies us for reputation; it holds no funds).
+func NewRandom(chainID uint64) (*Signer, error) {
+	k, err := crypto.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	return New(k, chainID), nil
 }
