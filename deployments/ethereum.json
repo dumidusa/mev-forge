@@ -1,0 +1,4 @@
+{ "ethbackrun": "0x2C1B6C6F8E95FC3cd1d18C83BbAb49fcE9B8c348", "commit": "82a77a4", "solc": "0.8.28",
+  "deployed": "2026-11-26 from the Mac (deployer 0xe3c7839E9AfC80634C69EE0689486B80D5CD0194)",
+  "verified": "2026-11-26 eth_call on publicnode (OBSERVED): BOT()=0x17cc81985bce47f252751ad926bd8c5Ee2958d9E OWNER()=0x00EA23b6DC6a8Fe3eDf18D801d18cc3f81784A52 WETH()=0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 MORPHO()=0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb; code present",
+  "checks": "forge test EthBackrun 22/22 + EthBackrunFork 3/3 (mainnet fork); Slither: reentrancy-eth on backrun reviewed = false positive (re-entry needs msg.sender BOT or MORPHO + stage lock)" }
