@@ -32,7 +32,9 @@ build() {
 	mkdir -p data "$OUT"
 }
 
-# common flags (caps: change them here, one place)
+# common flags (caps: change them here, one place). Live searches sizes only up to CAP_SIZE_USD (-max-usd): before
+# 2026-11-27 it searched up to $50k, then REFUSED every best size above the cap (A1: 14 of 14 would-sends refused
+# "size $3.5k > cap $2k") instead of sending the best size within the cap. 0.98 x cap: a price tick between search and check cannot push it over.
 CAPS=(-cap-size-usd "${CAP_SIZE_USD:-2000}" -cap-gas-eth-day "${CAP_GAS_ETH_DAY:-0.006}" -min-bot-eth "${MIN_BOT_ETH:-0.002}"
 	-cap-bundles-day 5000 -pause-after-errors 10 -blocks-ahead 2 -gas 350000 -gas-limit 600000 -bid-share "${BID_SHARE:-0.90}")
 
@@ -61,6 +63,7 @@ start)
 		--log-opt max-size=50m --log-opt max-file=5 "${DASH[@]}" \
 		-v "$PWD/results:/app/results" -v "$PWD/data:/app/data" -v "$HOME/mev-keys:/keys:ro" liqbot:latest \
 		mevshare-dry -rpc "$RPC" -logs-rpc "$RPC" -duration 168h -out-dir $OUT \
+		-max-usd "$(awk -v c="${CAP_SIZE_USD:-2000}" 'BEGIN{print c*0.98}')" -lookup-async \
 		-live on -confirm-live ethereum -contract "$C" -bot-key /keys/eth-bot -kill-file /app/data/mevshare.KILL \
 		${LIVE_UNVERIFIED:+-live-unverified} "${CAPS[@]}" "${DASHFLAG[@]}" >/dev/null
 	unset BOT_KEY_PW
