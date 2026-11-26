@@ -95,3 +95,15 @@ contract MockV2Pair {
         sync();
     }
 }
+
+/// WETH9-like: an ERC-20 whose withdraw() burns and sends ETH with transfer() (2,300-gas stipend, as WETH9.sol).
+/// The test must give it ETH (vm.deal) to back the minted balance.
+contract MockWETH is MockERC20 {
+    constructor() MockERC20("WETH", 18) {}
+
+    function withdraw(uint256 wad) external {
+        require(balanceOf[msg.sender] >= wad, "balance");
+        balanceOf[msg.sender] -= wad;
+        payable(msg.sender).transfer(wad);
+    }
+}

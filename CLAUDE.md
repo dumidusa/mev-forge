@@ -13,7 +13,8 @@ CLAUDE.md
 │     cmd/mevsim + internal/   Go: arb simulator, preliq scanner, HyperSync client
 │     cmd/liqbot               the liquidation bot (doctor · positions · oracles · detect = Week 2, log only)
 │                              m3-detect = M3 backrun dry run (separate process, internal/modules/backrun)
-│                              mevshare-dry = ETH track #3 MEV-Share backrun DRY RUN (results/75; -selftest = no stream)
+│                              mevshare-dry = ETH track #3 MEV-Share backrun (results/75; -selftest = no stream; -live on = sends
+│                              bundles, docs/MEVSHARE_LIVE.md, tools/mevshare.sh) · contract contracts/src/EthBackrun.sol
 │     config/<chain>.json      addresses + where each was verified (no keys)
 │     tools/*.py               Python research scanners + tests (see tools/README.md)
 │     results/<NN-study>/      every study's output + README (start: results/README.md)
