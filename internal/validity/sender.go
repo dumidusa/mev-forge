@@ -554,7 +554,8 @@ func (s *Sender) victim(c *Cond) int {
 			vi, weak = i, a
 		}
 	}
-	if vi < 0 || agedPriority(c.Priority, s.heldLocked(c.Key))*100 < max(weak, 0)*preemptPct {
+	ca := agedPriority(c.Priority, s.heldLocked(c.Key))
+	if vi < 0 || ca <= 0 || ca*100 < max(weak, 0)*preemptPct { // a capped (priority 0) plan never replaces anyone
 		return -1
 	}
 	return vi
@@ -671,9 +672,18 @@ func (s *Sender) replace(ctx context.Context, module string, tx strategy.Tx, c *
 // the lane to fresh plans.
 const staleAfter = 10 * time.Minute
 
+// maxHold (lane cap, Dumidu 2026-11-26): a position that has held lanes this long without firing gets priority 0,
+// so ANY other plan with a priority wins the next free lane (Refill) and may replace it (victim). It still parks when
+// nothing else wants a lane (an empty lane earns nothing). A1 2026-11-26 (OBSERVED): one position (0x84662b…) held the
+// only lane for hours while 1,469 other plans were queued.
+const maxHold = 30 * time.Minute
+
 func agedPriority(prio int64, held time.Duration) int64 {
 	if held <= 0 || prio <= 0 {
 		return prio
+	}
+	if held >= maxHold {
+		return 0
 	}
 	return prio * int64(staleAfter/time.Second) / (int64(staleAfter/time.Second) + int64(held/time.Second))
 }

@@ -599,8 +599,21 @@ func TestPruneKeepsAgeOfRepark(t *testing.T) {
 	if _, ok := s.firstPark["gone"]; ok {
 		t.Fatal("a position not parked for 7 h must be forgotten")
 	}
-	// priority after 48 h of holding: 10 min / (10 min + 48 h) ≈ 0.35 % of the original
-	if a := agedPriority(500, 48*time.Hour); a != 1 {
-		t.Fatalf("aged priority %d, want 1 (500 x 600 / 173400 = 1.73 -> 1)", a)
+	// after 48 h of holding: past the 30 min lane cap -> priority 0 (2026-11-26)
+	if a := agedPriority(500, 48*time.Hour); a != 0 {
+		t.Fatalf("aged priority %d, want 0 (lane cap)", a)
+	}
+}
+
+// lane cap (2026-11-26): 29 min = still aged (600 x 600 / (600+1740) = 153), 30 min = 0
+func TestLaneCap(t *testing.T) {
+	if a := agedPriority(600, 29*time.Minute); a != 153 {
+		t.Fatalf("29 min: %d, want 153", a)
+	}
+	if a := agedPriority(600, 30*time.Minute); a != 0 {
+		t.Fatalf("30 min: %d, want 0", a)
+	}
+	if a := agedPriority(600, 0); a != 600 {
+		t.Fatalf("fresh: %d", a)
 	}
 }
