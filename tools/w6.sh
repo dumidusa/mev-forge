@@ -35,6 +35,12 @@ start)
 		NOW_ARGS=(-m1-now-validity -now-lane-keys /keys/lane2)
 		echo "NOW_LIVE=1: lane 2 = \"now\" plans (SVR leftovers), lane 1 = waiting plans"
 	fi
+	# ONE_LANE=1 (Dumidu 2026-11-26): lane 2 is emptied to fund the Ethereum MEV-Share bot -> waiting plans use lane 1 only
+	if [ "${ONE_LANE:-0}" = "1" ]; then
+		LANES=/keys/lane1
+		NOW_ARGS=()
+		echo "ONE_LANE=1: only lane 1 (lane 2 is not used)"
+	fi
 	read -r -s -p "bot key password: " BOT_KEY_PW; echo; export BOT_KEY_PW
 	docker run -d --name $NAME --env-file .env -e BOT_KEY_PW -u "$(id -u):$(id -g)" \
 		--log-opt max-size=50m --log-opt max-file=5 \
@@ -112,6 +118,7 @@ dash)
   start     pull + build + start (asks the bot password)
             RPC load is split evenly over BASE_RPC_URL + BASE_RPC_POOL (RPC_OVERFLOW=true: main first, pool only on refusal)
             NOW_LIVE=1 ./tools/w6.sh restart : lane 2 sends "now" plans (SVR leftovers), lane 1 keeps the waiting plans
+            ONE_LANE=1 ./tools/w6.sh restart : lane 1 only (lane 2 emptied / not used)
             heads come by websocket when BASE_WS_URL is set in .env (free: wss://base-rpc.publicnode.com)
   stop      save the log, then stop
   restart   stop + start (after a code update)
