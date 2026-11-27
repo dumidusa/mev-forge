@@ -222,3 +222,90 @@ func unwrapURL(err error) error {
 	}
 	return err
 }
+
+// SimResult is mev_simBundle's answer (flashbots-docs rpc-endpoint.mdx + debugging.mdx, read 2026-11-27).
+type SimResult struct {
+	Success     bool
+	Error       string
+	StateBlock  uint64
+	Profit      *big.Int // coinbase profit after the user's refund (wei)
+	MevGasPrice *big.Int // profit / gas used
+	GasUsed     uint64
+}
+
+// SimBody: mev_simBundle of [the user's landed tx, our tx] on the state of parentBlock (docs: "the block before the
+// first transaction lands"). Only signed txs: a {hash} bundle cannot be simulated ("unmatched").
+func SimBody(userRaw, ourRaw []byte, block, maxBlock, parentBlock uint64) ([]byte, error) {
+	if len(userRaw) == 0 || len(ourRaw) == 0 || maxBlock < block {
+		return nil, errors.New("mevshare: sim needs both signed txs and block <= maxBlock")
+	}
+	no := false
+	p := params{Version: "v0.1", Inclusion: inclusion{Block: qty(block)},
+		Body: []bodyItem{{Tx: "0x" + hex.EncodeToString(userRaw), CanRevert: &no}, {Tx: "0x" + hex.EncodeToString(ourRaw), CanRevert: &no}}}
+	if maxBlock > block {
+		p.Inclusion.MaxBlock = qty(maxBlock)
+	}
+	return json.Marshal(struct {
+		JSONRPC string `json:"jsonrpc"`
+		ID      int    `json:"id"`
+		Method  string `json:"method"`
+		Params  []any  `json:"params"`
+	}{"2.0", 1, "mev_simBundle", []any{p, map[string]string{"parentBlock": qty(parentBlock)}}})
+}
+
+// parseSim: {"result":{success, error?, stateBlock, mevGasPrice, profit, gasUsed}} or a JSON-RPC error. Pure: tested.
+func parseSim(raw []byte) (SimResult, error) {
+	var r struct {
+		Result *struct {
+			Success     bool   `json:"success"`
+			Error       string `json:"error"`
+			StateBlock  string `json:"stateBlock"`
+			MevGasPrice string `json:"mevGasPrice"`
+			Profit      string `json:"profit"`
+			GasUsed     string `json:"gasUsed"`
+		} `json:"result"`
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return SimResult{}, fmt.Errorf("mevshare: sim answer not JSON (%d bytes)", len(raw))
+	}
+	if r.Error != nil {
+		return SimResult{}, ErrRelay{Msg: fmt.Sprintf("%d %s", r.Error.Code, r.Error.Message)}
+	}
+	if r.Result == nil {
+		return SimResult{}, errors.New("mevshare: sim answer has no result")
+	}
+	hx := func(s string) *big.Int { v, _ := new(big.Int).SetString(strings.TrimPrefix(s, "0x"), 16); return v }
+	out := SimResult{Success: r.Result.Success, Error: r.Result.Error, Profit: hx(r.Result.Profit), MevGasPrice: hx(r.Result.MevGasPrice)}
+	if v := hx(r.Result.StateBlock); v != nil {
+		out.StateBlock = v.Uint64()
+	}
+	if v := hx(r.Result.GasUsed); v != nil {
+		out.GasUsed = v.Uint64()
+	}
+	return out, nil
+}
+
+// Sim posts a SimBody (same auth key as the sends).
+func (c *Client) Sim(ctx context.Context, body []byte) (SimResult, error) {
+	sig, err := c.Auth.FlashbotsAuth(body)
+	if err != nil {
+		return SimResult{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL, bytes.NewReader(body))
+	if err != nil {
+		return SimResult{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Flashbots-Signature", sig)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return SimResult{}, fmt.Errorf("mevshare: sim post: %w", unwrapURL(err))
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	return parseSim(raw)
+}

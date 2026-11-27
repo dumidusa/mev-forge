@@ -88,6 +88,7 @@ status)
 	L=$(logs)
 	echo "✅ running: $s   code: $(git log --oneline -1 | cut -c1-60)   kill file: $([ -f "$KILL" ] && echo SET || echo no)"
 	echo "would send $(grep -c 'WOULD SEND' <<<"$L") · sent $(grep -c '^  SENT' <<<"$L") · not sent $(grep -c 'not sent:' <<<"$L") · WON $(grep -c 'MEVSHARE_WON' <<<"$L") · relay errors $(grep -c 'MEVSHARE_SEND_ERR' <<<"$L") · KILLED $(grep -c 'MEVSHARE_KILLED' <<<"$L")"
+	echo "sim after landing: ok $(grep -c '^  SIM ok' <<<"$L") · revert $(grep -c '^  SIM revert' <<<"$L") · error $(grep -c '^  SIM error' <<<"$L")   (revert = builders dropped it; reason in: ./tools/mevshare.sh log | grep SIM)"
 	grep -E '^LIVE: ' <<<"$L" | tail -1 | cut -c1-300
 	grep -E '^WOULD SEND [0-9]|^per day' <<<"$L" | tail -2 | cut -c1-220
 	echo "rpc: 429 $(grep -c '429' <<<"$L") · panic $(grep -ciE 'panic|fatal' <<<"$L")"

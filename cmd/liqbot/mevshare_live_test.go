@@ -61,7 +61,7 @@ func liveDry(t *testing.T, relay string) (*msDry, *msLive) {
 	auth, _ := signer.NewRandom(1)
 	l := &msLive{cl: mevshare.NewClient(relay, auth), bot: bot, contract: a20("0x00000000000000000000000000000000000000c0"),
 		weth: weth, gasLimit: 600000, gasEst: 350000, tipWei: new(big.Int), margin: 1.3, bidBps: 9000, ahead: 2,
-		results: make(chan msSendResult, 4), sentTx: map[string]*msRow{}, refused: map[string]int{}, keptWei: new(big.Int),
+		results: make(chan msSendResult, 4), sims: make(chan msSimResult, 4), simWhy: map[string]int{}, sentTx: map[string]*msRow{}, refused: map[string]int{}, keptWei: new(big.Int),
 		gasWei: new(big.Int), bidWei: new(big.Int), ctx: context.Background(), notify: &monitor.Notifier{},
 		builders: []string{"flashbots"}}
 	l.guard = mevshare.NewGuard(mevshare.Limits{MaxSizeUSD: 5000, MaxBundlesDay: 10, MaxReverted: 0})
@@ -221,5 +221,55 @@ func TestTrySendStaleGuards(t *testing.T) {
 	}
 	if sent, _, _ := l.guard.Snapshot(); sent != 1 {
 		t.Fatalf("daily count %d: refusals must not count", sent)
+	}
+}
+
+// post-landing diagnostics: the user's raw tx is fetched by hash, then mev_simBundle [user tx, our tx] with
+// parentBlock = landBlock - 1 is sent with the same auth; ok / revert / never-landed are counted
+func TestPostLandingSim(t *testing.T) {
+	var simBodies []string
+	revert := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		switch {
+		case strings.Contains(string(b), "eth_getRawTransactionByHash"):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0x02aa"}`))
+		case strings.Contains(string(b), "mev_simBundle"):
+			if r.Header.Get("X-Flashbots-Signature") == "" {
+				t.Error("sim without auth")
+			}
+			simBodies = append(simBodies, string(b))
+			if revert {
+				_, _ = w.Write([]byte(`{"result":{"success":false,"error":"execution reverted","stateBlock":"0x64"}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"result":{"success":true,"stateBlock":"0x64","profit":"0x10","mevGasPrice":"0x1","gasUsed":"0x5208"}}`))
+			}
+		}
+	}))
+	defer srv.Close()
+	_, l := liveDry(t, srv.URL)
+	l.rpc = eth.NewClient(srv.URL)
+	row := func() *msRow {
+		r := liveRow(1e16)
+		r.sent, r.landed, r.landBlock, r.landTxHash, r.rawTx, r.txHash = true, true, 101, "0xuser", []byte{0x02, 0xbb}, "0xours"
+		return r
+	}
+	l.afterFinish(row())
+	l.onSim(<-l.sims)
+	revert = true
+	l.afterFinish(row())
+	l.onSim(<-l.sims)
+	never := liveRow(1e16)
+	never.sent = true
+	l.afterFinish(never)
+	if l.simOK != 1 || l.simRevert != 1 || l.simNoLand != 1 || l.simWhy["execution reverted"] != 1 {
+		t.Fatalf("ok %d revert %d noland %d why %v", l.simOK, l.simRevert, l.simNoLand, l.simWhy)
+	}
+	if len(simBodies) != 2 || !strings.Contains(simBodies[0], `"body":[{"tx":"0x02aa","canRevert":false},{"tx":"0x02bb","canRevert":false}]`) ||
+		!strings.Contains(simBodies[0], `{"parentBlock":"0x64"}`) || !strings.Contains(simBodies[0], `"inclusion":{"block":"0x65"}`) {
+		t.Fatalf("sim body %v", simBodies)
+	}
+	if !strings.Contains(l.report(), "SIM after landing: ok 1 revert 1") {
+		t.Fatal(l.report())
 	}
 }

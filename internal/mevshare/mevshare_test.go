@@ -135,3 +135,31 @@ func TestClientSend(t *testing.T) {
 		t.Fatalf("h %s err %v body %s sig %s", h, err, gotBody, gotSig)
 	}
 }
+
+// the docs' mev_simBundle example shape: 2 signed txs + {parentBlock}
+func TestSimBodyAndParse(t *testing.T) {
+	b, err := SimBody([]byte{1}, []byte{2}, 0x8b8da8, 0x8b8dab, 0x8b8da7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"jsonrpc":"2.0","id":1,"method":"mev_simBundle","params":[{"version":"v0.1","inclusion":{"block":"0x8b8da8","maxBlock":"0x8b8dab"},` +
+		`"body":[{"tx":"0x01","canRevert":false},{"tx":"0x02","canRevert":false}]},{"parentBlock":"0x8b8da7"}]}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
+	}
+	if _, err := SimBody(nil, []byte{2}, 1, 1, 0); err == nil {
+		t.Fatal("needs the user tx")
+	}
+	// the docs' example response
+	r, err := parseSim([]byte(`{"result":{"success":true,"stateBlock":"0x8b8da8","mevGasPrice":"0x74c7906005","profit":"0x4bc800904fc000","refundableValue":"0x4bc800904fc000","gasUsed":"0xa620","logs":[{},{}]}}`))
+	if err != nil || !r.Success || r.StateBlock != 0x8b8da8 || r.GasUsed != 0xa620 || r.Profit.String() != "21330528000000000" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	r, _ = parseSim([]byte(`{"result":{"success":false,"error":"execution reverted: LowProfit","stateBlock":"0x1"}}`))
+	if r.Success || r.Error == "" {
+		t.Fatalf("revert: %+v", r)
+	}
+	if _, err := parseSim([]byte(`{"error":{"code":-32000,"message":"unmatched bundle"}}`)); err == nil {
+		t.Fatal("rpc error")
+	}
+}

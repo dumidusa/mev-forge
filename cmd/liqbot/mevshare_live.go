@@ -77,27 +77,31 @@ type msSendResult struct {
 }
 
 type msLive struct {
-	cl        *mevshare.Client
-	bot       *signer.Signer
-	botHex    string
-	contract  [20]byte
-	weth      [20]byte
-	guard     *mevshare.Guard
-	rpc       *eth.Client
-	notify    *monitor.Notifier
-	builders  []string
-	ahead     uint64
-	gasLimit  uint64
-	gasEst    uint64
-	tipWei    *big.Int
-	margin    float64
-	bidBps    int64
-	nonce     atomic.Uint64
-	nonceOK   atomic.Bool
-	results   chan msSendResult
-	bundleLog *os.File          // bundles-<UTC day>.jsonl in the out dir
-	sentTx    map[string]*msRow // our tx hash -> row (main goroutine only)
-	ctx       context.Context
+	cl       *mevshare.Client
+	bot      *signer.Signer
+	botHex   string
+	contract [20]byte
+	weth     [20]byte
+	guard    *mevshare.Guard
+	rpc      *eth.Client
+	notify   *monitor.Notifier
+	builders []string
+	ahead    uint64
+	gasLimit uint64
+	gasEst   uint64
+	tipWei   *big.Int
+	margin   float64
+	bidBps   int64
+	nonce    atomic.Uint64
+	nonceOK  atomic.Bool
+	results  chan msSendResult
+	sims     chan msSimResult
+	// post-landing mev_simBundle (diagnostics only; nothing sent depends on it)
+	simOK, simRevert, simErr, simNoLand int
+	simWhy                              map[string]int
+	bundleLog                           *os.File          // bundles-<UTC day>.jsonl in the out dir
+	sentTx                              map[string]*msRow // our tx hash -> row (main goroutine only)
+	ctx                                 context.Context
 
 	// counters (main goroutine only)
 	sent, accepted, errs, won, revertedWins int
@@ -173,7 +177,7 @@ func newLive(ctx context.Context, f *msLiveFlags, cfg *chainconf.Config, rpc *et
 	}
 	l := &msLive{cl: mevshare.NewClient(*f.relay, auth), bot: bot, contract: ca, weth: wa, rpc: rpc, ahead: *f.ahead,
 		gasLimit: *f.gasLimit, gasEst: gasEst, tipWei: new(big.Int).SetUint64(*f.tipGwei * 1e9), margin: *f.margin,
-		bidBps: int64(bidShare*10000 + 0.5), results: make(chan msSendResult, 256), sentTx: map[string]*msRow{},
+		bidBps: int64(bidShare*10000 + 0.5), results: make(chan msSendResult, 256), sims: make(chan msSimResult, 64), simWhy: map[string]int{}, sentTx: map[string]*msRow{},
 		refused: map[string]int{}, keptWei: new(big.Int), gasWei: new(big.Int), bidWei: new(big.Int), ctx: ctx}
 	ba := bot.Address()
 	l.botHex = "0x" + hex.EncodeToString(ba[:])
@@ -335,6 +339,7 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 		return refuse(why)
 	}
 	l.logBundle(r, raw, txHex, first, maxBlock, dr.tip.Load(), dr.head.Number)
+	r.rawTx = raw
 	r.sent, r.txHash, r.bidWei, r.minProfitWei, r.maxBlock = true, "0x"+hex.EncodeToString(txh[:]), bid, minProfit, maxBlock
 	l.sentTx[r.txHash] = r
 	l.sent++
@@ -365,6 +370,73 @@ func (l *msLive) logBundle(r *msRow, raw []byte, txHash string, first, maxBlock,
 		"pair": r.pair, "buy": r.buy, "sell": r.sell, "in": r.in.Dec(), "profit": r.profit.Dec(), "pre_profit": pre,
 		"bid": bigStr(r.bidWei), "min_profit": bigStr(r.minProfitWei)})
 	_, _ = l.bundleLog.Write(append(b, '\n'))
+}
+
+type msSimResult struct {
+	row *msRow
+	res mevshare.SimResult
+	err error
+}
+
+// afterFinish (main goroutine): a sent row is finished. User tx never landed -> nothing to simulate (counted);
+// landed -> fetch its signed tx, then mev_simBundle [user tx, our tx] on the state before its block (background).
+func (l *msLive) afterFinish(r *msRow) {
+	if !r.landed || r.landTxHash == "" || len(r.rawTx) == 0 || l.rpc == nil {
+		if !r.landed {
+			l.simNoLand++
+		}
+		return
+	}
+	go func() {
+		c, cancel := context.WithTimeout(l.ctx, 10*time.Second)
+		defer cancel()
+		out := msSimResult{row: r}
+		var userHex string
+		if err := l.rpc.Call(c, "eth_getRawTransactionByHash", []any{r.landTxHash}, &userHex); err != nil || len(userHex) < 4 {
+			out.err = fmt.Errorf("user raw tx: %v", err)
+		} else if user, err := hex.DecodeString(strings.TrimPrefix(userHex, "0x")); err != nil {
+			out.err = err
+		} else if body, err := mevshare.SimBody(user, r.rawTx, r.landBlock, r.landBlock, r.landBlock-1); err != nil {
+			out.err = err
+		} else {
+			out.res, out.err = l.cl.Sim(c, body)
+		}
+		select {
+		case l.sims <- out:
+		case <-l.ctx.Done():
+		}
+	}()
+}
+
+// onSim (main goroutine): count + log. A revert reason tells why builders dropped the bundle.
+func (l *msLive) onSim(sm msSimResult) {
+	r := sm.row
+	state, why := "ok", ""
+	switch {
+	case sm.err != nil:
+		state, why = "error", sm.err.Error()
+		l.simErr++
+	case !sm.res.Success:
+		state, why = "revert", sm.res.Error
+		l.simRevert++
+	default:
+		l.simOK++
+	}
+	if why != "" {
+		k := why
+		if len(k) > 60 {
+			k = k[:60]
+		}
+		l.simWhy[k]++
+	}
+	fmt.Printf("  SIM %s  hint %.12s tx %.14s user landed %d · profit %s wei · mevGasPrice %s · gas %d %s\n", state, r.hash, r.txHash,
+		r.landBlock, bigStr(sm.res.Profit), bigStr(sm.res.MevGasPrice), sm.res.GasUsed, why)
+	if l.bundleLog != nil {
+		b, _ := json.Marshal(map[string]any{"t": time.Now().UTC().Format(time.RFC3339Nano), "sim": state, "tx_hash": r.txHash,
+			"hint": r.hash, "user_tx": r.landTxHash, "land_block": r.landBlock, "max_block": r.maxBlock, "why": why,
+			"profit": bigStr(sm.res.Profit), "mev_gas_price": bigStr(sm.res.MevGasPrice), "gas": sm.res.GasUsed})
+		_, _ = l.bundleLog.Write(append(b, '\n'))
+	}
 }
 
 // onResult (main goroutine): the relay's answer.
@@ -451,6 +523,10 @@ func (l *msLive) report() string {
 		l.sent, sent, l.accepted, l.errs, l.won, l.revertedWins, l.keptWei, l.bidWei, l.gasWei, gasDay)
 	if killed != "" {
 		s += " · ❌ KILLED: " + killed
+	}
+	s += fmt.Sprintf(" · SIM after landing: ok %d revert %d error %d · user never landed %d", l.simOK, l.simRevert, l.simErr, l.simNoLand)
+	if len(l.simWhy) > 0 {
+		s += fmt.Sprintf(" · sim why %v", l.simWhy)
 	}
 	if len(l.refused) > 0 {
 		s += fmt.Sprintf(" · refused %v", l.refused)

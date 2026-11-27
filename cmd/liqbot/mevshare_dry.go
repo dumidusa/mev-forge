@@ -84,6 +84,8 @@ type msRow struct {
 	matchTopic       string
 	matchData        []byte
 	matchPool        string
+	rawTx            []byte       // -live: our signed tx (for the post-landing mev_simBundle)
+	landTxHash       string       // the user's landed tx (its receipt at landTx)
 	lag              uint64       // chain tip - book head when decided (blocks): > 0 = the book was stale
 	preProfit        *uint256.Int // the same pair's best gap BEFORE the hint (book state): big = not the hint's gap
 	opp              *backrun.Opp // the cycle (pools, size, profit) for -live
@@ -246,8 +248,9 @@ func cmdMevShareDry(args []string) int {
 	defer cancelRun()
 	dr.ctx = ctx
 	var liveResults chan msSendResult // nil channel = never ready (dry run)
+	var liveSims chan msSimResult
 	if dr.live != nil {
-		liveResults = dr.live.results
+		liveResults, liveSims = dr.live.results, dr.live.sims
 		fmt.Printf("LIVE ON: contract %x · bot %s · relay %s · builders %v · blocks N+1..N+%d · caps: size $%.0f, %d bundles/day, gas %.4f ETH/day, bot floor %.4f ETH · kill file %s\n",
 			dr.live.contract, dr.live.botHex, *lf.relay, dr.live.builders, 1+dr.live.ahead, *lf.maxSizeUSD, *lf.maxBundlesDay,
 			*lf.maxGasEthDay, *lf.minBotEth, *lf.killFile)
@@ -329,6 +332,8 @@ func cmdMevShareDry(args []string) int {
 			dr.onLookup(lr)
 		case sr := <-liveResults:
 			dr.live.onResult(sr)
+		case sm := <-liveSims:
+			dr.live.onSim(sm)
 		case b := <-blocks:
 			if b.err != nil {
 				dr.stats.blockFails++
@@ -1200,6 +1205,9 @@ func (dr *msDry) land(nh chain.Header, rs []eth.Receipt, real map[[2]int64]*back
 	for _, r := range dr.pending {
 		if idx, ok := msFindLog(rs, r.matchPool, r.matchTopic, r.matchData); ok {
 			r.landed, r.landBlock, r.landTx = true, nh.Number, int64(idx)
+			if rc := byIdx[idx]; rc != nil {
+				r.landTxHash = rc.TxHash
+			}
 			if o := real[[2]int64{int64(idx), int64(r.pairIdx)}]; o != nil {
 				r.realUSD = toF(o.Profit) * dr.usd[strings.ToLower(dr.pairs[r.pairIdx].y.a.String())]
 			}
@@ -1290,6 +1298,9 @@ func bigStr(b *big.Int) string {
 
 func (dr *msDry) finish(r *msRow) {
 	dr.done = append(dr.done, r)
+	if dr.live != nil && r.sent {
+		dr.live.afterFinish(r) // read-only diagnostics: simulate [user tx, our tx] once the user's tx is on-chain
+	}
 	if r.send && r.landed {
 		dr.wantedLanded++
 		if r.backrun {

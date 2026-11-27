@@ -98,6 +98,10 @@ type msDashHealth struct {
 	BotEth      float64 `json:"bot_eth"` // -1 = unknown
 	BotFloorEth float64 `json:"bot_floor_eth"`
 	LastHintS   float64 `json:"last_hint_s"` // -1 = none yet
+	SimOK       int     `json:"sim_ok"`      // post-landing mev_simBundle of [user tx, our tx]
+	SimRevert   int     `json:"sim_revert"`
+	SimErr      int     `json:"sim_err"`
+	SimNoLand   int     `json:"sim_no_land"` // sent, but the user's tx never landed (nothing to simulate)
 	DecideN     int     `json:"decide_n"`
 	DecideP50   float64 `json:"decide_p50_ms"`
 	DecideP90   float64 `json:"decide_p90_ms"`
@@ -234,6 +238,9 @@ func (dr *msDry) dashSnapshot(now time.Time, phase string) *msDashState {
 	}
 	h := &st.Health
 	h.BotEth, h.LastHintS = -1, -1
+	if dr.live != nil {
+		h.SimOK, h.SimRevert, h.SimErr, h.SimNoLand = dr.live.simOK, dr.live.simRevert, dr.live.simErr, dr.live.simNoLand
+	}
 	if t := dr.lastHintNs.Load(); t > 0 {
 		h.LastHintS = math.Max(0, now.Sub(time.Unix(0, t)).Seconds())
 	}
