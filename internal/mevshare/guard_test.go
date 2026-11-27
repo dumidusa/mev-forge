@@ -27,6 +27,9 @@ func TestGuard(t *testing.T) {
 	if r := g.Allow(2001); !strings.Contains(r, "size") {
 		t.Fatalf("size cap: %q", r)
 	}
+	if g.Check(10) != "" || g.Check(10) != "" || g.Check(10) != "" { // Check never counts
+		t.Fatal("check")
+	}
 	if g.Allow(10) != "" || g.Allow(10) != "" {
 		t.Fatal("two sends allowed")
 	}

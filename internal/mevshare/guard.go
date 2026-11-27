@@ -53,6 +53,21 @@ func (g *Guard) roll() { // under the lock: a new UTC day resets the daily count
 func (g *Guard) Allow(sizeUSD float64) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if why := g.check(sizeUSD); why != "" {
+		return why
+	}
+	g.sent++
+	return ""
+}
+
+// Check is Allow without counting a send (run it early; call Allow right before the real send).
+func (g *Guard) Check(sizeUSD float64) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.check(sizeUSD)
+}
+
+func (g *Guard) check(sizeUSD float64) string { // under the lock
 	g.roll()
 	switch {
 	case g.killed != "":
@@ -72,7 +87,6 @@ func (g *Guard) Allow(sizeUSD float64) string {
 	case g.L.MaxGasWeiDay != nil && g.gasWei.Cmp(g.L.MaxGasWeiDay) >= 0:
 		return fmt.Sprintf("daily gas cap %s wei", g.L.MaxGasWeiDay)
 	}
-	g.sent++
 	return ""
 }
 

@@ -302,6 +302,9 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 	if !l.nonceOK.Load() { // before Allow: a refusal must not use up the daily bundle cap
 		return refuse("nonce unknown")
 	}
+	if why := l.guard.Check(r.sizeUSD); why != "" { // caps / kill / floor first (no count); Allow counts at the end
+		return refuse(why)
+	}
 	x := pa.t1.a // the token we buy and sell back: the pair's other token
 	if !pa.yIs0 {
 		x = pa.t0.a
