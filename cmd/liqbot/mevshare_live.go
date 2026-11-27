@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 	"github.com/dumidu/mev-sim/internal/modules/backrun"
 	"github.com/dumidu/mev-sim/internal/monitor"
 	"github.com/dumidu/mev-sim/internal/signer"
+	"github.com/holiman/uint256"
 )
 
 type msLiveFlags struct {
@@ -75,26 +77,27 @@ type msSendResult struct {
 }
 
 type msLive struct {
-	cl       *mevshare.Client
-	bot      *signer.Signer
-	botHex   string
-	contract [20]byte
-	weth     [20]byte
-	guard    *mevshare.Guard
-	rpc      *eth.Client
-	notify   *monitor.Notifier
-	builders []string
-	ahead    uint64
-	gasLimit uint64
-	gasEst   uint64
-	tipWei   *big.Int
-	margin   float64
-	bidBps   int64
-	nonce    atomic.Uint64
-	nonceOK  atomic.Bool
-	results  chan msSendResult
-	sentTx   map[string]*msRow // our tx hash -> row (main goroutine only)
-	ctx      context.Context
+	cl        *mevshare.Client
+	bot       *signer.Signer
+	botHex    string
+	contract  [20]byte
+	weth      [20]byte
+	guard     *mevshare.Guard
+	rpc       *eth.Client
+	notify    *monitor.Notifier
+	builders  []string
+	ahead     uint64
+	gasLimit  uint64
+	gasEst    uint64
+	tipWei    *big.Int
+	margin    float64
+	bidBps    int64
+	nonce     atomic.Uint64
+	nonceOK   atomic.Bool
+	results   chan msSendResult
+	bundleLog *os.File          // bundles-<UTC day>.jsonl in the out dir
+	sentTx    map[string]*msRow // our tx hash -> row (main goroutine only)
+	ctx       context.Context
 
 	// counters (main goroutine only)
 	sent, accepted, errs, won, revertedWins int
@@ -129,7 +132,7 @@ func ethToWei(x float64) *big.Int {
 }
 
 // newLive: every live gate. Any doubt -> an error and nothing starts.
-func newLive(ctx context.Context, f *msLiveFlags, cfg *chainconf.Config, rpc *eth.Client, gasEst uint64, bidShare float64) (*msLive, error) {
+func newLive(ctx context.Context, f *msLiveFlags, cfg *chainconf.Config, rpc *eth.Client, gasEst uint64, bidShare float64, outDir string) (*msLive, error) {
 	if *f.live != "on" {
 		if *f.live != "" {
 			return nil, fmt.Errorf("-live must be 'on' or empty, got %q", *f.live)
@@ -202,6 +205,10 @@ func newLive(ctx context.Context, f *msLiveFlags, cfg *chainconf.Config, rpc *et
 		MaxGasWeiDay: ethToWei(*f.maxGasEthDay), MinBotWei: ethToWei(*f.minBotEth), MaxReverted: 0,
 		MaxSendErrRun: *f.maxErrRun, ErrPause: 5 * time.Minute, KillFile: *f.killFile})
 	l.notify = &monitor.Notifier{Webhook: os.Getenv(*f.hookEnv), Print: func(s string) { fmt.Println(s) }}
+	if bf, err := os.OpenFile(fmt.Sprintf("%s/bundles-%s.jsonl", outDir, time.Now().UTC().Format("20060102")),
+		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		l.bundleLog = bf
+	}
 	l.refresh(ctx)
 	return l, nil
 }
@@ -280,15 +287,20 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 	if r.unverified && !dr.liveUnverified {
 		return refuse("unverified token")
 	}
+	// 2026-11-27 live: 65 sent, 0 won; the relay said "current block > max block" (book 12 blocks behind) and two
+	// different hints gave the SAME tx -> the gap was in a stale book, not made by the hint. Both refused now:
+	if r.lag > 0 {
+		return refuse("book behind the chain")
+	}
+	if r.preProfit != nil && new(uint256.Int).Mul(r.preProfit, uint256.NewInt(2)).Cmp(o.Profit) >= 0 {
+		return refuse("gap was there before the hint")
+	}
 	minProfit, bid, ok := msBidPlan(o.Profit.ToBig(), l.gasEst, dr.head.BaseFee, l.margin, l.bidBps)
 	if !ok {
 		return refuse("profit below gas")
 	}
 	if !l.nonceOK.Load() { // before Allow: a refusal must not use up the daily bundle cap
 		return refuse("nonce unknown")
-	}
-	if why := l.guard.Allow(r.sizeUSD); why != "" {
-		return refuse(why)
 	}
 	x := pa.t1.a // the token we buy and sell back: the pair's other token
 	if !pa.yIs0 {
@@ -298,7 +310,8 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 	if err != nil {
 		return refuse(err.Error())
 	}
-	maxBlock := dr.head.Number + 1 + l.ahead
+	first := dr.head.Number + 1 // = the chain tip + 1 (lag 0 checked above)
+	maxBlock := first + l.ahead
 	data := mevshare.Calldata(l.weth, o.In.ToBig(), minProfit, bid, maxBlock, route)
 	maxFee := new(big.Int).Mul(new(big.Int).SetUint64(dr.head.BaseFee), big.NewInt(2))
 	maxFee.Add(maxFee, l.tipWei)
@@ -307,10 +320,18 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 	if err != nil {
 		return refuse("sign: " + err.Error())
 	}
-	body, err := mevshare.Body(r.hash, raw, dr.head.Number+1, maxBlock, l.builders)
+	body, err := mevshare.Body(r.hash, raw, first, maxBlock, l.builders)
 	if err != nil {
 		return refuse(err.Error())
 	}
+	txHex := "0x" + hex.EncodeToString(txh[:])
+	if l.sentTx[txHex] != nil {
+		return refuse("same tx already sent") // another hint gave the identical backrun: it is not this hint's gap
+	}
+	if why := l.guard.Allow(r.sizeUSD); why != "" { // last: only real sends count toward the daily cap
+		return refuse(why)
+	}
+	l.logBundle(r, raw, txHex, first, maxBlock, dr.tip.Load(), dr.head.Number)
 	r.sent, r.txHash, r.bidWei, r.minProfitWei, r.maxBlock = true, "0x"+hex.EncodeToString(txh[:]), bid, minProfit, maxBlock
 	l.sentTx[r.txHash] = r
 	l.sent++
@@ -325,6 +346,22 @@ func (l *msLive) trySend(dr *msDry, r *msRow) string {
 		}
 	}()
 	return ""
+}
+
+// logBundle: one JSON line per sent bundle (raw tx included: it is what the relay saw) for later replay / simulation.
+func (l *msLive) logBundle(r *msRow, raw []byte, txHash string, first, maxBlock, tip, head uint64) {
+	if l.bundleLog == nil {
+		return
+	}
+	pre := ""
+	if r.preProfit != nil {
+		pre = r.preProfit.Dec()
+	}
+	b, _ := json.Marshal(map[string]any{"t": time.Now().UTC().Format(time.RFC3339Nano), "hint": r.hash, "tx_hash": txHash,
+		"tx_raw": "0x" + hex.EncodeToString(raw), "block": first, "max_block": maxBlock, "tip": tip, "head": head,
+		"pair": r.pair, "buy": r.buy, "sell": r.sell, "in": r.in.Dec(), "profit": r.profit.Dec(), "pre_profit": pre,
+		"bid": bigStr(r.bidWei), "min_profit": bigStr(r.minProfitWei)})
+	_, _ = l.bundleLog.Write(append(b, '\n'))
 }
 
 // onResult (main goroutine): the relay's answer.

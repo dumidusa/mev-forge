@@ -215,3 +215,17 @@ func TestSelftestHints(t *testing.T) {
 		t.Fatalf("%+v", hs)
 	}
 }
+
+// pre-hint gap: two identical pools have none; with pool A already in the post-swap state (= a stale book that
+// missed a block) the "pre" gap equals the hand-computed 2,144.431969 Y backrun -> the hint did not make it
+func TestPreGap(t *testing.T) {
+	_, rp := testDry(t)
+	if g := msPreGap(rp)[0]; g == nil || !g.IsZero() {
+		t.Fatalf("identical pools: %v", g)
+	}
+	rp.Pools[0].V2.R0.Set(u256d(t, "2100000000000"))
+	rp.Pools[0].V2.R1.Set(u256d(t, "952517026241844072963"))
+	if g := msPreGap(rp)[0].Uint64(); g < 2144431967 || g > 2144431969 {
+		t.Fatalf("stale gap %d", g)
+	}
+}

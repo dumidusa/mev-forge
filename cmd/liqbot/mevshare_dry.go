@@ -84,6 +84,8 @@ type msRow struct {
 	matchTopic       string
 	matchData        []byte
 	matchPool        string
+	lag              uint64       // chain tip - book head when decided (blocks): > 0 = the book was stale
+	preProfit        *uint256.Int // the same pair's best gap BEFORE the hint (book state): big = not the hint's gap
 	opp              *backrun.Opp // the cycle (pools, size, profit) for -live
 	// -live
 	refused, sendErr     string
@@ -133,6 +135,8 @@ type msDry struct {
 	lookups        chan msLookup   // finished lookups -> main loop
 	lookSem        chan struct{}   // at most 4 lookups in flight
 	live           *msLive         // nil = dry run (sends nothing)
+	tip            atomic.Uint64   // newest block the fetcher saw (the book's head may be behind it)
+	throttles      *atomic.Int64   // RPC 429 waits (both clients)
 	liveUnverified bool            // -live: also send on pairs with a token not in --tokens
 	drops          atomic.Int64    // hints dropped: the queue was full (written by the stream goroutine)
 	// dashboard (mevshare_dash.go)
@@ -204,10 +208,12 @@ func cmdMevShareDry(args []string) int {
 	go func() { <-sig; cancel() }()
 
 	rpc, lrpc := eth.NewClient(*rpcURL), eth.NewClient(*logsURL)
+	throttles := new(atomic.Int64)
 	for _, c := range []*eth.Client{rpc, lrpc} {
 		c.MaxRetries = 3
 		c.SetRPS(*rps)
 		c.MaxThrottleRetries, c.MaxThrottleWait = 4, 8*time.Second
+		c.OnThrottle = func(string, time.Duration) { throttles.Add(1) }
 	}
 	if err := os.MkdirAll(*outDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, "mevshare-dry:", err)
@@ -219,7 +225,7 @@ func cmdMevShareDry(args []string) int {
 		weth: strings.ToLower(cfg.Addr("weth")), usdc: strings.ToLower(cfg.Addr("usdc")), maxPools: *maxPools,
 		discover: *discover, gas: *gas, bidShare: *bidShare, maxUSD: *maxUSD, minUSD: *minUSD, minNet: *minNet,
 		landBlocks: *landBlocks, selftest: *selftest, async: *asyncLookups || *lf.live == "on", wethFirst: *wethFirst || *lf.live == "on",
-		liveUnverified: *liveUnverified, wanted: map[string]int{}, started: time.Now()}
+		liveUnverified: *liveUnverified, wanted: map[string]int{}, started: time.Now(), throttles: throttles}
 	if *dashAddr != "" { // up during the set-up too: the page says "starting" until the book is loaded
 		msServeDash(ctx, *dashAddr, dr)
 		fmt.Printf("dash: http://%s/dash (read-only)\n", *dashAddr)
@@ -228,7 +234,7 @@ func cmdMevShareDry(args []string) int {
 		fmt.Fprintln(os.Stderr, "mevshare-dry: -live needs the real stream (no -selftest / -hints-file)")
 		return 2
 	}
-	if dr.live, err = newLive(ctx, lf, cfg, rpc, *gas, *bidShare); err != nil { // every live gate BEFORE the slow set-up
+	if dr.live, err = newLive(ctx, lf, cfg, rpc, *gas, *bidShare, *outDir); err != nil { // every live gate BEFORE the slow set-up
 		fmt.Fprintln(os.Stderr, "mevshare-dry: LIVE refused:", err)
 		return 1
 	}
@@ -313,7 +319,7 @@ func cmdMevShareDry(args []string) int {
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
 	blocks := make(chan msBlock, 8)
-	go msFetchBlocks(ctx, dr.rpc, lrpc, dr.head.Number, blocks) // RPC off the hint path: hints wait only for applies
+	go msFetchBlocks(ctx, dr.rpc, lrpc, dr.head.Number, blocks, &dr.tip) // RPC off the hint path: hints wait only for applies
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -393,6 +399,10 @@ func (dr *msDry) setup(ctx context.Context, cfg *chainconf.Config, lrpc *eth.Cli
 			return chunkedLogs(ctx, lrpc, hash, addrs)
 		}}
 	dr.book.Start(dr.head)
+	defer func() { // after the set-up: reloads + fee reads in the background, so the block loop never waits on them
+		// (2026-11-27 live: the book fell 12 blocks behind the chain; a result is used only if still at its block)
+		dr.book.Async = func(f func()) { go f() }
+	}()
 	venues, err := dexquote.BaseVenues(cfg.Addr)
 	if err != nil {
 		return err
@@ -908,6 +918,14 @@ func (dr *msDry) evaluateOn(rp *backrun.Replay, h msHint, use []hintSwap) ([]*ms
 		logs = append(logs, l)
 	}
 	opps, _ := rp.Block(dr.head.Number+1, logs)
+	var pre map[int]*uint256.Int
+	if len(opps) > 0 && dr.book != nil { // the gap the book had BEFORE the hint (fresh clones: the book is untouched)
+		hit := map[int]bool{}
+		for _, o := range opps {
+			hit[o.Pair] = true
+		}
+		pre = msPreGap(dr.newReplay(hit))
+	}
 	for pi, t := range rp.Top { // the biggest gap any search found, even below --min-usd (is the search alive?)
 		if py := dr.usd[strings.ToLower(dr.pairs[pi].y.a.String())]; t != nil && toF(t)*py > dr.stats.topHintUSD {
 			dr.stats.topHintUSD, dr.stats.topHintPair = toF(t)*py, dr.pairs[pi].name
@@ -933,13 +951,44 @@ func (dr *msDry) evaluateOn(rp *backrun.Replay, h msHint, use []hintSwap) ([]*ms
 				break
 			}
 		}
-		rows = append(rows, &msRow{recv: h.recv, hash: h.ev.Hash, head: dr.head.Number, kind: s.kind, pool: s.pool, pair: pa.name,
+		var lag uint64
+		if t := dr.tip.Load(); t > dr.head.Number {
+			lag = t - dr.head.Number
+		}
+		rows = append(rows, &msRow{lag: lag, preProfit: pre[pi], recv: h.recv, hash: h.ev.Hash, head: dr.head.Number, kind: s.kind, pool: s.pool, pair: pa.name,
 			buy: labelOf(dr.pools, o.Buy), sell: labelOf(dr.pools, o.Sell), in: o.In, profit: o.Profit, grossUSD: g, gasUSD: gasUSD,
 			bidUSD: bid, netUSD: net, sizeUSD: toF(o.In) * py, send: net >= dr.minNet, pairIdx: pi, realUSD: -1, landTx: -1, opp: o,
 			unverified: !dr.listed[pa.t0.a] || !dr.listed[pa.t1.a], matchTopic: s.topic, matchData: s.data, matchPool: s.pool})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].pairIdx < rows[j].pairIdx })
 	return rows, mismatch
+}
+
+// msPreGap: per pair, the best 2-pool profit on these pools AS THEY ARE (no hint applied). Pure: tested.
+func msPreGap(rp *backrun.Replay) map[int]*uint256.Int {
+	leg := func(p *backrun.Pool, zeroForOne bool) backrun.Leg {
+		if p.V2 != nil {
+			return backrun.V2Leg(p.V2, zeroForOne)
+		}
+		return backrun.CLLeg(p.CL, zeroForOne)
+	}
+	out := map[int]*uint256.Int{}
+	for _, b := range rp.Pools {
+		for _, s := range rp.Pools {
+			if b == s || b.Pair != s.Pair {
+				continue
+			}
+			pr := rp.Pairs[b.Pair]
+			if pr.Max == nil || pr.Max.IsZero() {
+				continue
+			}
+			res := backrun.Best(leg(b, pr.YIs0), leg(s, !pr.YIs0), pr.Max)
+			if cur := out[b.Pair]; cur == nil || res.Profit.Gt(cur) {
+				out[b.Pair] = res.Profit
+			}
+		}
+	}
+	return out
 }
 
 // msNet: bid = share x (GROSS - gas), NET = GROSS - gas - bid (a gap below its gas: no bid, NET < 0). Pure: tested.
@@ -990,10 +1039,13 @@ type msBlock struct {
 
 // msFetchBlocks: header + receipts of every block after `from`, in order, into out (its own goroutine: the main
 // loop never waits on block RPC). A failed block is retried after a second (and reported as one failure).
-func msFetchBlocks(ctx context.Context, rpc, lrpc *eth.Client, from uint64, out chan<- msBlock) {
+func msFetchBlocks(ctx context.Context, rpc, lrpc *eth.Client, from uint64, out chan<- msBlock, tipSeen *atomic.Uint64) {
 	next := from + 1
 	for ctx.Err() == nil {
 		tip, err := rpc.BlockNumber(ctx)
+		if err == nil && tip > tipSeen.Load() {
+			tipSeen.Store(tip)
+		}
 		if err != nil || tip < next {
 			select {
 			case <-ctx.Done():
@@ -1219,7 +1271,15 @@ func msTouches(r *eth.Receipt, pools map[string]bool) bool {
 var msCSVHeader = []string{"recv_utc", "hint_hash", "head_block", "kind", "pool", "pair", "unverified", "buy", "sell", "in_raw",
 	"profit_raw", "gross_usd", "gas_usd", "bid_usd", "net_usd", "size_usd", "would_send", "decide_us", "landed", "land_block",
 	"land_tx", "real_gross_usd", "backrun_next_tx", "backrun_to", "backrun_from", "backrun_prio_usd",
-	"sent", "not_sent_why", "tx_hash", "bundle_hash", "send_err", "bid_wei", "min_profit_wei", "won", "won_gas_wei"}
+	"sent", "not_sent_why", "tx_hash", "bundle_hash", "send_err", "bid_wei", "min_profit_wei", "won", "won_gas_wei",
+	"lag_blocks", "pre_profit_raw"}
+
+func u256Str(v *uint256.Int) string {
+	if v == nil {
+		return ""
+	}
+	return v.Dec()
+}
 
 func bigStr(b *big.Int) string {
 	if b == nil {
@@ -1245,7 +1305,7 @@ func (dr *msDry) finish(r *msRow) {
 		fmt.Sprint(r.send), fmt.Sprint(r.decide.Microseconds()), fmt.Sprint(r.landed), fmt.Sprint(r.landBlock), fmt.Sprint(r.landTx),
 		fmt.Sprintf("%.4f", r.realUSD), fmt.Sprint(r.backrun), r.backTo, r.backFrom, fmt.Sprintf("%.4f", r.backPrioUSD),
 		fmt.Sprint(r.sent), r.refused, r.txHash, r.bundleHash, r.sendErr, bigStr(r.bidWei), bigStr(r.minProfitWei), fmt.Sprint(r.won),
-		bigStr(r.wonGasWei)})
+		bigStr(r.wonGasWei), fmt.Sprint(r.lag), u256Str(r.preProfit)})
 	dr.csv.Flush()
 }
 
@@ -1265,6 +1325,21 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 		len(dr.pools), len(dr.pairs), s.discoverOK, s.discoverFail, s.blocks, s.blockFails, s.exact, s.exact+s.drift, s.v2Mismatch)
 	fmt.Fprintf(w, "real blocks (all txs on our pools, any sender): gaps ≥ $%.2f %d · closed by the next tx on the pair %d · biggest gap seen $%.4f (%s) · biggest after a hint $%.4f (%s)\n",
 		dr.minUSD, s.realGaps, s.realNext, s.topBlockUSD, s.topBlockPair, s.topHintUSD, s.topHintPair)
+	var lags []float64
+	for _, r := range append(append([]*msRow(nil), dr.done...), dr.pending...) {
+		if !r.profit.IsZero() {
+			lags = append(lags, float64(r.lag))
+		}
+	}
+	if len(lags) > 0 || dr.throttles != nil {
+		sort.Float64s(lags)
+		th := int64(0)
+		if dr.throttles != nil {
+			th = dr.throttles.Load()
+		}
+		fmt.Fprintf(w, "book lag at decision (chain tip - book head, gap rows): p50 %.0f · max %.0f blocks (live sends only at 0) · RPC 429 waits %d\n",
+			q(lags, 0.5), q(lags, 1), th)
+	}
 	for _, x := range []struct {
 		name string
 		d    []time.Duration

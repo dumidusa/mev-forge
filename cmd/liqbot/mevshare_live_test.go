@@ -194,3 +194,32 @@ func TestBackrunEvent(t *testing.T) {
 		t.Fatal("foreign log accepted")
 	}
 }
+
+// 2026-11-27 live: a stale book (lag) and a gap that existed before the hint are refused; the same tx twice too;
+// refusals do not use up the daily bundle cap
+func TestTrySendStaleGuards(t *testing.T) {
+	dr, l := liveDry(t, "https://127.0.0.1:1")
+	r := liveRow(1e16)
+	r.lag = 3
+	if why := l.trySend(dr, r); why != "book behind the chain" {
+		t.Fatalf("lag: %q", why)
+	}
+	r = liveRow(1e16)
+	r.preProfit = uint256.NewInt(5e15) // half of the post-hint profit already there
+	if why := l.trySend(dr, r); why != "gap was there before the hint" {
+		t.Fatalf("pre-gap: %q", why)
+	}
+	r = liveRow(1e16)
+	r.preProfit = uint256.NewInt(4e15) // 40 %: the hint made most of it -> allowed
+	if why := l.trySend(dr, r); why != "" {
+		t.Fatalf("hint-made gap refused: %q", why)
+	}
+	dup := liveRow(1e16)
+	dup.hash = "0x" + strings.Repeat("cd", 32) // another hint, identical backrun
+	if why := l.trySend(dr, dup); why != "same tx already sent" {
+		t.Fatalf("duplicate: %q", why)
+	}
+	if sent, _, _ := l.guard.Snapshot(); sent != 1 {
+		t.Fatalf("daily count %d: refusals must not count", sent)
+	}
+}
