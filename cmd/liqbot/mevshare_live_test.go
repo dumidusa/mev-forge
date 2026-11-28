@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -271,5 +272,32 @@ func TestPostLandingSim(t *testing.T) {
 	}
 	if !strings.Contains(l.report(), "SIM after landing: ok 1 revert 1") {
 		t.Fatal(l.report())
+	}
+}
+
+// a hint that arrives while the book is one block behind waits, then is decided once the book caught up
+// (too old: dropped); dry runs (live nil) never park
+func TestParkedHints(t *testing.T) {
+	dr, _ := liveDry(t, "https://127.0.0.1:1")
+	dr.tip.Store(101) // chain has block 101, the book is at 100
+	dr.onHint(msHint{recv: time.Now(), ev: msEvent{Hash: "0xa"}})
+	dr.onHint(msHint{recv: time.Now().Add(-20 * time.Second), ev: msEvent{Hash: "0xb"}})
+	if len(dr.parked) != 2 || dr.stats.hints != 0 || dr.stats.parked != 2 {
+		t.Fatalf("parked %d hints %d", len(dr.parked), dr.stats.hints)
+	}
+	dr.drainParked() // still behind: nothing happens
+	if len(dr.parked) != 2 {
+		t.Fatal("drained while behind")
+	}
+	dr.head.Number = 101
+	dr.drainParked()
+	if len(dr.parked) != 0 || dr.stats.hints != 1 || dr.stats.parkedOld != 1 {
+		t.Fatalf("after catch-up: parked %d hints %d old %d", len(dr.parked), dr.stats.hints, dr.stats.parkedOld)
+	}
+	dr.live, dr.tip = nil, atomic.Uint64{}
+	dr.tip.Store(500)
+	dr.onHint(msHint{recv: time.Now(), ev: msEvent{Hash: "0xc"}})
+	if dr.stats.hints != 2 {
+		t.Fatal("a dry run must not park")
 	}
 }

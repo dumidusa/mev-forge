@@ -55,8 +55,9 @@ var (
 
 // msHint is one hint as the dry run sees it.
 type msHint struct {
-	recv time.Time
-	ev   msEvent
+	recv   time.Time
+	ev     msEvent
+	parked bool // waited for the book to catch up with a new block (re-checked once, on the fresh state)
 }
 
 // msRow is one (hint, pair) evaluation, finished once the landing check is done.
@@ -139,6 +140,7 @@ type msDry struct {
 	live           *msLive         // nil = dry run (sends nothing)
 	tip            atomic.Uint64   // newest block the fetcher saw (the book's head may be behind it)
 	throttles      *atomic.Int64   // RPC 429 waits (both clients)
+	parked         []msHint        // -live: hints that arrived while the book was a block behind (re-run after it catches up)
 	liveUnverified bool            // -live: also send on pairs with a token not in --tokens
 	drops          atomic.Int64    // hints dropped: the queue was full (written by the stream goroutine)
 	// dashboard (mevshare_dash.go)
@@ -157,6 +159,8 @@ type msDryStats struct {
 	discoverOK, discoverFail, v2Mismatch, blocks, blockFails, drift, exact              int
 	decide                                                                              []time.Duration
 	decideLookup                                                                        []time.Duration
+	catchUp, fetchDur                                                                   []time.Duration // new block seen -> book applied · header + receipts fetch
+	parked, parkedOld                                                                   int             // hints parked while the book caught up · dropped as too old (> 10 s)
 	realGaps, realNext                                                                  int
 	topHintUSD, topBlockUSD                                                             float64
 	topHintPair, topBlockPair                                                           string
@@ -185,6 +189,7 @@ func cmdMevShareDry(args []string) int {
 	every := fs.Duration("report-every", 10*time.Minute, "print a running report this often")
 	dashAddr := fs.String("dash-addr", "127.0.0.1:9118", "read-only dashboard (GET /dash, /state); \"\" = off. Docker: 0.0.0.0:9118 + -p 127.0.0.1:9118:9118")
 	lf := msLiveFlagSet(fs)
+	headPoll := fs.Duration("head-poll", time.Second, "eth_blockNumber poll while waiting for the next block (shorter = less stale time, more RPC calls: 1 s = 86k/day)")
 	wethFirst := fs.Bool("weth-first", false, "count cycles in WETH where the pair has WETH (= what -live sends; on with -live)")
 	asyncLookups := fs.Bool("lookup-async", false, "pool lookups in the background (always on with -live: the hint path never waits)")
 	liveUnverified := fs.Bool("live-unverified", false, "-live: also send on pairs with a token found from a hint (* = unverified; a bad token makes the tx revert = bundle dropped)")
@@ -322,7 +327,7 @@ func cmdMevShareDry(args []string) int {
 	poll := time.NewTicker(time.Second)
 	defer poll.Stop()
 	blocks := make(chan msBlock, 8)
-	go msFetchBlocks(ctx, dr.rpc, lrpc, dr.head.Number, blocks, &dr.tip) // RPC off the hint path: hints wait only for applies
+	go msFetchBlocks(ctx, dr.rpc, lrpc, dr.head.Number, blocks, &dr.tip, *headPoll) // RPC off the hint path: hints wait only for applies
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -340,6 +345,11 @@ func cmdMevShareDry(args []string) int {
 				continue
 			}
 			dr.applyBlock(ctx, b.h, b.rs)
+			if !b.seen.IsZero() {
+				dr.stats.catchUp = append(dr.stats.catchUp, time.Since(b.seen))
+				dr.stats.fetchDur = append(dr.stats.fetchDur, b.fetch)
+			}
+			dr.drainParked()
 		case <-poll.C:
 			dr.publishDash("running")
 			if time.Now().After(nextReport) {
@@ -805,6 +815,19 @@ func v2SwapToSync(pool string, data []byte, r0, r1 *uint256.Int) (eth.Log, error
 
 // onHint: evaluate one hint now, on clones of the book's pools.
 func (dr *msDry) onHint(h msHint) {
+	// -live, 2026-11-28 (33 of 67 would-sends refused "book behind the chain"): a hint that comes in the ~1 s
+	// between "the chain has a new block" and "our book applied it" waits and is decided on the fresh state, instead
+	// of being dropped. The user's tx is still pending, so the backrun is still valid then.
+	if dr.live != nil && !h.parked && dr.tip.Load() > dr.head.Number {
+		h.parked = true
+		dr.stats.parked++
+		if len(dr.parked) < 1024 {
+			dr.parked = append(dr.parked, h)
+		} else {
+			dr.stats.parkedOld++
+		}
+		return
+	}
 	dr.stats.hints++
 	kind, _ := classify(h.ev)
 	if kind != "swap" {
@@ -1037,28 +1060,53 @@ func (dr *msDry) newReplay(only map[int]bool) *backrun.Replay {
 }
 
 type msBlock struct {
-	h   chain.Header
-	rs  []eth.Receipt
-	err error
+	h     chain.Header
+	rs    []eth.Receipt
+	err   error
+	seen  time.Time     // when the fetcher first saw the chain at this block (eth_blockNumber)
+	fetch time.Duration // header + receipts
+}
+
+// drainParked: once the book is at the chain tip, decide the hints that waited for it (older than 10 s: dropped).
+func (dr *msDry) drainParked() {
+	if len(dr.parked) == 0 || dr.tip.Load() > dr.head.Number {
+		return
+	}
+	ph := dr.parked
+	dr.parked = nil
+	for _, h := range ph {
+		if time.Since(h.recv) > 10*time.Second {
+			dr.stats.parkedOld++
+			continue
+		}
+		dr.onHint(h)
+	}
 }
 
 // msFetchBlocks: header + receipts of every block after `from`, in order, into out (its own goroutine: the main
 // loop never waits on block RPC). A failed block is retried after a second (and reported as one failure).
-func msFetchBlocks(ctx context.Context, rpc, lrpc *eth.Client, from uint64, out chan<- msBlock, tipSeen *atomic.Uint64) {
+func msFetchBlocks(ctx context.Context, rpc, lrpc *eth.Client, from uint64, out chan<- msBlock, tipSeen *atomic.Uint64, poll time.Duration) {
 	next := from + 1
+	seenAt := map[uint64]time.Time{}
 	for ctx.Err() == nil {
 		tip, err := rpc.BlockNumber(ctx)
 		if err == nil && tip > tipSeen.Load() {
 			tipSeen.Store(tip)
+			for b := next; b <= tip; b++ {
+				if _, ok := seenAt[b]; !ok {
+					seenAt[b] = time.Now()
+				}
+			}
 		}
 		if err != nil || tip < next {
 			select {
 			case <-ctx.Done():
-			case <-time.After(time.Second):
+			case <-time.After(poll):
 			}
 			continue
 		}
 		for ; next <= tip && ctx.Err() == nil; next++ {
+			t0 := time.Now()
 			nh, err := chain.HeaderBy(ctx, rpc, "eth_getBlockByNumber", eth.Qty(next))
 			var rs []eth.Receipt
 			if err == nil {
@@ -1076,7 +1124,8 @@ func msFetchBlocks(ctx context.Context, rpc, lrpc *eth.Client, from uint64, out 
 				break // retry `next` on the next round
 			}
 			select {
-			case out <- msBlock{h: nh, rs: rs}:
+			case out <- msBlock{h: nh, rs: rs, seen: seenAt[next], fetch: time.Since(t0)}:
+				delete(seenAt, next)
 			case <-ctx.Done():
 				return
 			}
@@ -1336,6 +1385,17 @@ func (dr *msDry) report(w io.Writer, el time.Duration, final bool) {
 		len(dr.pools), len(dr.pairs), s.discoverOK, s.discoverFail, s.blocks, s.blockFails, s.exact, s.exact+s.drift, s.v2Mismatch)
 	fmt.Fprintf(w, "real blocks (all txs on our pools, any sender): gaps ≥ $%.2f %d · closed by the next tx on the pair %d · biggest gap seen $%.4f (%s) · biggest after a hint $%.4f (%s)\n",
 		dr.minUSD, s.realGaps, s.realNext, s.topBlockUSD, s.topBlockPair, s.topHintUSD, s.topHintPair)
+	if len(s.catchUp) > 0 {
+		cu := append([]time.Duration(nil), s.catchUp...)
+		fd := append([]time.Duration(nil), s.fetchDur...)
+		sort.Slice(cu, func(i, j int) bool { return cu[i] < cu[j] })
+		sort.Slice(fd, func(i, j int) bool { return fd[i] < fd[j] })
+		p := func(d []time.Duration, q float64) time.Duration {
+			return d[int(q*float64(len(d)-1))].Round(time.Millisecond)
+		}
+		fmt.Fprintf(w, "block catch-up (new block seen -> book applied): p50 %v p90 %v max %v · fetch (header + receipts) p50 %v p90 %v · hints parked %d (too old %d)\n",
+			p(cu, 0.5), p(cu, 0.9), p(cu, 1), p(fd, 0.5), p(fd, 0.9), s.parked, s.parkedOld)
+	}
 	var lags []float64
 	for _, r := range append(append([]*msRow(nil), dr.done...), dr.pending...) {
 		if !r.profit.IsZero() {

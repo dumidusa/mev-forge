@@ -100,7 +100,8 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "arbtokens" ] && KEYS=""
 [ "$MODE" = "hyperarb" ] && KEYS=""     # idea F: public Hyperliquid RPC + DefiLlama, no keys
-[ "$MODE" = "mslanded" ] && KEYS=""     # track #3: dry-run CSV + public receipts, no keys
+[ "$MODE" = "mslanded" ] && KEYS=""
+[ "$MODE" = "mswhy" ] && KEYS=""     # track #3: dry-run CSV + public receipts, no keys
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
@@ -285,6 +286,14 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "mslanded" ]; then
   run "MEV-Share dry run: landed-only NET (recheck by amount)" "$PY" tools/mevshare_landed.py --dir "${MS_DRY_DIR:-results/75-mevshare-dry}" --recheck
   say ""
   say "Report:  results/75-mevshare-dry/landed_report.txt"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "mswhy" ]; then
+  # 2026-11-28 track #3 live: top would-sends with sanity flags + why each landed would-send was not sent
+  run "MEV-Share live: why not sent + sanity of the big rows" "$PY" tools/mevshare_why.py --dir "${MS_DRY_DIR:-results/75-mevshare-dry}"
+  say ""
+  say "Report:  results/75-mevshare-dry/why_report.txt"
   ok=0
 fi
 
