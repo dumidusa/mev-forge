@@ -1,4 +1,4 @@
-.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-vaults
 
 test:
 	go test ./... -count=1
@@ -77,6 +77,10 @@ research-news:
 # liquidation $ per UTC session (Asia / London / New York) + weekends (offline)
 research-sessions:
 	./tools/research_all.sh sessions
+
+# F1 long tail: vault <-> DEX gaps on Base (VAULT_DAYS=30; free public RPC OK)
+research-vaults:
+	./tools/research_all.sh vaults
 
 # W6.1: which in-time races of the newest detect run were PUBLIC (winnable) vs SVR (never ours)
 research-races:

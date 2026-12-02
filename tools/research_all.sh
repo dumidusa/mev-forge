@@ -18,6 +18,7 @@
 #   make research-lanes    X4: closeness vs first-passage lane ranking on the newest detect run (offline)
 #   make research-ci       X7: 30-day $ with 80 / 95 % intervals per chain + market (offline, Stage 1 on disk)
 #   make research-bidx     X2: win rate per bid level of the randomized bid experiment (offline)
+#   make research-vaults   F1 long tail: vault <-> DEX gaps on Base, 30 days (free public RPC OK; ENVIO_API_TOKEN finds more vaults)
 #   make research-sessions UTC sessions: liquidation $ in Asia / London / New York hours + weekends (offline, no keys)
 #   make research-news     news days: liquidation $ around FOMC / CPI / jobs report (offline, no keys)
 #   make research-races    W6.1 race check: split the newest detect run's in-time races into SVR vs PUBLIC
@@ -63,6 +64,7 @@ say "mev-forge research run  mode=$MODE  $(date '+%Y-%m-%d %H:%M %Z')  commit $(
 KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "fork" ] || [ "$MODE" = "triggers" ] || [ "$MODE" = "exit" ] || [ "$MODE" = "races" ]; } && KEYS="ALCHEMY_KEY"
 [ "$MODE" = "news" ] && KEYS=""
 [ "$MODE" = "sessions" ] && KEYS=""
+[ "$MODE" = "vaults" ] && KEYS=""   # free public RPC works; ALCHEMY_KEY / ENVIO_API_TOKEN used when set
 [ "$MODE" = "lanes" ] && KEYS=""
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
@@ -188,6 +190,13 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "sessions" ]; then
   run "sessions: the study" "$PY" tools/session_study.py
   say ""
   say "Report:  results/45-sessions/report.txt · hours.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "vaults" ]; then
+  run "F1 long tail: vault <-> DEX gaps on Base, ${VAULT_DAYS:-30} days" "$PY" tools/vault_gap_scan.py --days "${VAULT_DAYS:-30}"
+  say ""
+  say "Report:  results/46-vault-gaps/report.txt · vaults.csv · episodes.csv"
   ok=0
 fi
 

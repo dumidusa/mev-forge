@@ -18,6 +18,7 @@ Numbers are per 30 days unless written otherwise.
 | 12 | [Arb x validity](12-arb-validity/) | R9: would a validity-tx bot win Base DEX backruns now that a loss costs $0? (decides M3) | ⏳ run `make research-arb` | — |
 | 35 | [Bid study](35-bids/) | R6: priority fee per gas of winners after Cobalt vs our bid rule (W5.2 numbers) | ⏳ run `make research-bids` | — |
 | 36 | [News days](36-news-days/) | liquidation $ in the hours after FOMC / CPI / jobs report vs other hours (offline) | ✅ 2026-10-30 | no proof: lift ≤ 1, p > 0.3; top 2 days (48 % of $) not news days |
+| 46 | [Vault gaps (F1 long tail)](46-vault-gaps/) | do small ERC-4626 vaults on Base trade on a DEX away from their exact rate (flash loan, free RPC)? | 41 vaults, 34 vault↔asset pools, **all together ≈ $80 liquidity**, 0 trades in 3 days (OBSERVED) | ❌ direct F1 on Base = $0; multi-hop / V4 / Balancer V3 not covered |
 | 45 | [Sessions](45-sessions/) | which UTC hours carry the liquidation $ (Asia / London / New York, weekend)? | NY hours = most $ on a normal day (median 18 %), **Base NY = 57 %**; weekends quiet (lift 0.35); one 04:00 UTC crash = 31 % → crashes come any hour | ✅ uptime 24/7, deploys on weekend mornings (SL) |
 | 37 | [CEX lead](37-cex-lead/) | O2 step 1: seconds Binance leads Chainlink price updates on Base | ⏳ run `make research-cex` | — |
 | 34 | [Validity e2e](34-validity-e2e/) | W5.1b(c): do validity txs park, promote and expire on the real Base Sepolia sequencer? | ⏳ run `liqbot validity-e2e` (docs/VALIDITY_E2E.md) | — |
