@@ -152,4 +152,13 @@ func TestSplitNow(t *testing.T) {
 	if now, rest := d.splitNow(hits); len(now) != 1 || len(rest) != 0 {
 		t.Fatal("SVR-priced market: a now hit")
 	}
+	o.Feeds[0].Mode = oracle.FeedEvent // back to an event feed
+	d.nowAll = true                    // -m1-now-all
+	if now, rest := d.splitNow(hits); len(now) != 1 || len(rest) != 0 {
+		t.Fatal("-m1-now-all: an event-feed market hit is a now hit too")
+	}
+	d.nowValidity = false
+	if now, rest := d.splitNow(hits); len(now) != 0 || len(rest) != 1 {
+		t.Fatal("-m1-now-all without -m1-now-validity: off")
+	}
 }

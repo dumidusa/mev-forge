@@ -33,6 +33,8 @@ start)
 	if [ "${NOW_LIVE:-0}" = "1" ]; then
 		LANES=/keys/lane1
 		NOW_ARGS=(-m1-now-validity -now-lane-keys /keys/lane2)
+		# NOW_ALL=1 (2026-12-03): every liquidatable-NOW hit, not only SVR-priced markets (A1 Dec 3: 2,014 races dropped)
+		[ "${NOW_ALL:-0}" = "1" ] && NOW_ARGS+=(-m1-now-all) && echo "NOW_ALL=1: now plans for EVERY market"
 		echo "NOW_LIVE=1: lane 2 = \"now\" plans (SVR leftovers), lane 1 = waiting plans"
 	fi
 	# ONE_LANE=1 (Dumidu 2026-11-26): lane 2 is emptied to fund the Ethereum MEV-Share bot -> waiting plans use lane 1 only
@@ -118,6 +120,7 @@ dash)
   start     pull + build + start (asks the bot password)
             RPC load is split evenly over BASE_RPC_URL + BASE_RPC_POOL (RPC_OVERFLOW=true: main first, pool only on refusal)
             NOW_LIVE=1 ./tools/w6.sh restart : lane 2 sends "now" plans (SVR leftovers), lane 1 keeps the waiting plans
+            NOW_LIVE=1 NOW_ALL=1 ./tools/w6.sh restart : lane 2 = now plans for ALL markets (not only SVR)
             ONE_LANE=1 ./tools/w6.sh restart : lane 1 only (lane 2 emptied / not used)
             heads come by websocket when BASE_WS_URL is set in .env (free: wss://base-rpc.publicnode.com)
   stop      save the log, then stop

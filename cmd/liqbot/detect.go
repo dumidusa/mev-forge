@@ -109,6 +109,7 @@ func cmdDetect(args []string) int {
 	m1WaitMax := fs.Int("m1-wait-max", 10, "M1 waiting plans handed per scan (a scan = one head poll in range following; each plan costs a few RPC calls)")
 	m1Near := fs.Float64("m1-wait-near", 0.02, "M1 waiting plans: positions within this share of liquidation (ASSUMED 2 %)")
 	m1Now := fs.Bool("m1-now-validity", false, "2026-11-24 (OFF by default, results/76 §4): liquidatable-NOW hits of SVR-priced markets (auction leftovers) go out as validity txs guarded only by the position word: a lost race is never included ($0, proven on Base Sepolia by validity-race). Live needs -validity-live + -now-lane-keys")
+	m1NowAll := fs.Bool("m1-now-all", false, "2026-12-03 (OFF by default; needs -m1-now-validity): EVERY liquidatable-NOW hit becomes a now validity tx, not only SVR-priced ones. A1 Dec 3 (OBSERVED): 2,014 of 5,280 races 'dropped' (normal hits refused by validity-only), ~26 % won at 0.02-6 gwei, below our bid")
 	nowLaneKeys := fs.String("now-lane-keys", "", "with -m1-now-validity: comma-separated key files = the \"now\" plans' OWN lanes (each allowed by the contract: setBot; never the bot or a waiting lane)")
 	m1SVR := fs.Bool("m1-svr-leftovers", false, "W6.6 (OFF by default, dry-run first): also park SVR leftover txs on slot13[80..111] == a new primary round of a PROVEN SVR aggregator (results/57 part a)")
 	winPaths := fs.String("m1-winp", "", "W6.6 step 4: comma list of detect_*_races.csv (with gross_usd) and/or svr_public groups.csv: lane priority x P(win at our tip) from the OBSERVED winners' fees; off = \"\" (old ranking)")
@@ -729,7 +730,7 @@ func cmdDetect(args []string) int {
 
 	d := &detector{auction: auc, book: book, bq: bq, livePx: livePx, mon: mo, cfg: cfg, rpc: rpc, hot: hot, mc: mc, ms: msy, as: as, osy: osy, idx: idx, meta: meta, emodes: emodes, mod: mod,
 		pool: poolAddr, aaveOracle: aaveOracle, morphoAddr: strings.ToLower(morphoAddr), out: out, logs: logs, nw: nw, netMin: *netMin,
-		svrFeeds: svrFeeds, svrPath: svrPath, nowValidity: *m1Now,
+		svrFeeds: svrFeeds, svrPath: svrPath, nowValidity: *m1Now, nowAll: *m1NowAll,
 		mTr: liq.NewTracker[morpho.PosKey, liq.MorphoHit](*keep), aTr: liq.NewTracker[aave.Addr, aaveHit](*keep),
 		quiet: *quiet, classes: map[string]int{}, aaveCls: make(chan aaveClass, 64),
 		llama: llama, llamaCh: make(chan map[oracle.Addr]pricecheck.Price, 1), stuck: map[morpho.PosKey]bool{},
@@ -1502,6 +1503,7 @@ type detector struct {
 	m1Hits []liq.MorphoHit
 	// nowValidity (-m1-now-validity): hits of SVR-priced markets go to M1 as Batch{Now: true}
 	nowValidity bool
+	nowAll      bool          // -m1-now-all: every NOW hit is a now hit (not only SVR-priced markets)
 	fb          *earlyState   // W5.1c Flashblocks (nil = off)
 	wait        *waitState    // W5.1b(b) waiting (validity) plans for near positions (nil = off)
 	svr         *svrLeftState // W6.6 SVR leftover plans (-m1-svr-leftovers; nil = off)
@@ -2783,6 +2785,9 @@ func (d *detector) race(k morpho.PosKey, b chain.Header, tx, cls string, grossUS
 func (d *detector) splitNow(hits []liq.MorphoHit) (now, rest []liq.MorphoHit) {
 	if !d.nowValidity {
 		return nil, hits
+	}
+	if d.nowAll {
+		return hits, nil
 	}
 	for _, h := range hits {
 		if polledPrice(d.osy.Markets[h.Key.Market]) {
