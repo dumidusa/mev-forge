@@ -6,8 +6,8 @@ Test the Base RPC pool from .env and free public Base endpoints; optionally rewr
   python3 tools/rpc_pool_check.py --fix      # backup .env -> .env.bak-<time>, then BASE_RPC_POOL = working
                                              # old entries + working public ones (max --max entries)
 
-A URL counts as working when: eth_chainId == 0x2105 (8453) AND eth_blockNumber AND an eth_getLogs over the last
-10 blocks (the bot reads logs by range) all answer within 8 s. Keys stay in .env; only host names are printed.
+A URL counts as working when: eth_chainId == 0x2105 (8453) AND eth_blockNumber AND an eth_getLogs over the last 5 blocks (Alchemy free allows <= 10;
+an 11-block test wrongly failed it 2026-12-03) (the bot reads logs by range) all answer within 8 s. Keys stay in .env; only host names are printed.
 """
 import argparse
 import json
@@ -51,7 +51,7 @@ def test(u):
         if call(u, "eth_chainId", []) != "0x2105":
             return False, "wrong chain"
         n = int(call(u, "eth_blockNumber", []), 16)
-        call(u, "eth_getLogs", [{"fromBlock": hex(n - 10), "toBlock": hex(n),
+        call(u, "eth_getLogs", [{"fromBlock": hex(n - 4), "toBlock": hex(n),
                                   "address": "0x4200000000000000000000000000000000000006"}])
         return True, f"{(time.time() - t) * 1000:.0f} ms"
     except Exception as e:  # noqa: BLE001 - any failure = not usable
