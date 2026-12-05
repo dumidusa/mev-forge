@@ -7,15 +7,15 @@
     "max_gas_day_usd": 40,
     "max_loss_day_usd": 25,
     "max_reverts_in_row": 2,
-    "revert_gas": 200000,
+    "revert_gas": 550000,
     "max_tx_gas_usd": 45,
     "cooldown_after_revert_sec": 600,
-    "slip_bps": 50,
+    "slip_bps": 150,
     "gas_per_extra_liq": 150000,
     "bid_share_bps": 300,
-    "bid_floor_gwei": 15.5,
+    "bid_floor_gwei": 6.5,
     "bid_waiting_share_bps": 4000,
-    "bid_cap_gwei": 50,
+    "bid_cap_gwei": 8,
     "validity_only": true
   }
 }
