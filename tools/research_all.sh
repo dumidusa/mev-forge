@@ -2,6 +2,10 @@
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
 #   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
+#   make research-ethbundle  idea E: Ethereum liquidations by Flashbots-style bundle (Aave v3 + Spark + Morpho, 90 d):
+#                          SVR / public split, winners' builder payment, est. for us at 2/5/10 %. Needs ENVIO_API_TOKEN
+#                          (HyperSync logs); bribes via Blockscout, prices DefiLlama, no other key (~20-40 min)
+#                          (ETHB_DAYS=7 for a sample first · ETHB_SOURCE=rpc ETHB_BLOCKS=7000 = last ~1 day, no key)
 #   make research-liquity  idea D: Liquity v2 (BOLD) + forks liquidation rewards (gas comp + 0.5 % coll), 180 d: count, $,
 #                          reward vs gas -> NET, leader share, blocks after the oracle crossing, batching, troves near MCR now.
 #                          Ethereum = Blockscout v2 (no key); other chains need ENVIO_API_TOKEN (HyperSync).
@@ -126,6 +130,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
 [ "$MODE" = "uniswapx" ] && KEYS=""     # Blockscout (ETH) + publicnode + DefiLlama; L2 chains are skipped without ENVIO_API_TOKEN
 [ "$MODE" = "liquity" ] && KEYS=""      # Blockscout v2 (ETH) + public RPC + DefiLlama; other chains only with ENVIO_API_TOKEN
+[ "$MODE" = "ethbundle" ] && KEYS=""    # HyperSync via ENVIO_API_TOKEN (checked by the tool) or ETHB_SOURCE=rpc; Blockscout + DefiLlama
 # PUBLIC=1 (2026-11-08): free public RPCs only (publicnode, Hyperliquid), never the env URLs (the live bot's dRPC
 # key) or Alchemy; logs via HyperSync. Today: make research-longtail PUBLIC=1 -> needs only ENVIO_API_TOKEN
 if [ "${PUBLIC:-}" = "1" ]; then
@@ -146,6 +151,20 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "ethbundle" ]; then
+  # 2026-11-22 idea E step 1: Ethereum liquidations by bundle -> SVR share, open part, bribes, est. for us
+  if [ "${ETHB_SOURCE:-auto}" = "rpc" ]; then
+    run "idea E ETH bundle liqs: last ${ETHB_BLOCKS:-7000} blocks (rpc)" "$PY" tools/eth_bundle_liq.py --source rpc --blocks "${ETHB_BLOCKS:-7000}"
+  elif [ -n "${ENVIO_API_TOKEN:-}" ]; then
+    run "idea E ETH bundle liqs: ${ETHB_DAYS:-90} days (HyperSync)" "$PY" tools/eth_bundle_liq.py --source hypersync --days "${ETHB_DAYS:-90}"
+  else
+    skip "idea E ETH bundle liqs" "ENVIO_API_TOKEN not set (or ETHB_SOURCE=rpc for the last ~1 day)"
+  fi
+  say ""
+  say "Report:  results/71-eth-liq-bundle/report.txt · liqs.csv · summary.json"
+  ok=0
+fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "liquity" ]; then
   # 2026-11-22 idea D: Liquity v2 + forks, one chain at a time (non-Ethereum chains are skipped without ENVIO_API_TOKEN)

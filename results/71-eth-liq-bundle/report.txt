@@ -1,0 +1,53 @@
+ETH BUNDLE LIQ STUDY (idea E) - blocks 26,468,161..26,475,160 (7,000 blocks) · logs via RPC ethereum-rpc.publicnode.com · bribes via Blockscout · prices DefiLlama
+  run 2026-11-23 03:32 UTC · ASSUMED keep 97% · outbid 5% · our gas 450,000 · min profit $1.0 · bundle gap 3 txs
+    logs  14.3 %  found 0
+  7 liquidation logs (4 s)
+  builder payments: 7 txs via Blockscout (0 auction txs sampled)
+
+1. LIQUIDATIONS (7 rows, 1.0 days; first 2026-11-22 last 2026-11-22)
+   verified 5 · UNVERIFIED 2 (left out: no DefiLlama price 2)
+   GROSS all bots $5 in the window = $158 / 30 d (ESTIMATED, DefiLlama prices)
+
+   by class              rows      GROSS $   share   → who can take it
+   SVR_INTX               0            0    0.0 %  auction (in tx)
+   SVR_BUNDLE             0            0    0.0 %  SVR auction (bundle backrun)
+   SVR_SAMEBLOCK          0            0    0.0 %  after an SVR update, not right after
+   PUBLIC_SAMEBLOCK       0            0    0.0 %  public update, same block
+   PUBLIC_LATER           5            5  100.0 %  public, later block / interest
+
+   by venue              rows      GROSS $   SVR share (of $)
+   aave_core              1            0    0.0 %
+   morpho                 3            5    0.0 %
+   spark                  1            0    0.0 %
+
+   top markets (pair @ venue)      rows      GROSS $   SVR %   OPEN $
+   ynETHx/msETH @ morpho              1            3    0.0          3
+   eUSDe/USDe @ morpho                1            2    0.0          2
+   USDC/PYUSD @ aave_core             1            0    0.0          0
+   WETH/USDS @ spark                  1            0    0.0          0
+   cbBTC/USDC @ morpho                1            0    0.0          0
+
+2. OPEN PART (PUBLIC_SAMEBLOCK + PUBLIC_LATER): 5 rows, GROSS $5 = $158 / 30 d all bots
+   winners paid the builder $2 = 48.6 % of GROSS (priority $0 + coinbase $2) · base fee burnt $1
+   bribe / GROSS per row: p10 0.0% · median 97.4% · p90 428.2%
+   same block as a public price update: 0 rows $0 (0 % of open $) · later: 5 rows
+   position in block: tx > 20 4 · top of block (tx 0-2) 1
+   winners (event liquidator)            GROSS $   share
+     0xb464dd7bc943159db2af14a139520f8ce84012ba           3   50.5 %
+     0x41a64e5a47176d695198a532e6136dbdfb2db9fa           2   46.5 %
+     0xf8bee17145617e5b4c0309d75929bda94e7279fe           0    1.7 %
+     0x3ffe25727429bb7fd91cab16ab003f7013b25a43           0    1.1 %
+     0x0ba36950fb6b39b94cc281b674b2fd207d4000f8           0    0.2 %
+   5 winners · leader 51%
+
+3. EST. FOR US (ESTIMATED; we pay the winner's bribe + 5%, our own gas 450,000 x base fee, keep 97% after the DEX sale)
+   rows worth doing (NET us >= $1.0): 1 of 5 · NET sum $2 in the window = $75 / 30 d at 100 % share
+   NET us per row: p10 $2.42 · median $2.42 · p90 $2.42
+   share   2%  →  $        1 / 30 d NET
+   share   5%  →  $        4 / 30 d NET
+   share  10%  →  $        7 / 30 d NET
+   concentration: one liquidation   100%   ⚠ > 50 %
+   concentration: one day           100% 2026-11-22  ⚠ > 50 %
+   concentration: one market        100% ynETHx/msETH @ morpho  ⚠ > 50 %
+
+GATE (first-dollar mode: est. NET >= $100 / month at a realistic share, use 5 %): FAIL  (5 % → $4 / 30 d)

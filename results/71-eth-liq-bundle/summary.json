@@ -1,0 +1,30 @@
+{
+ "start": 26468161,
+ "end": 26475160,
+ "days": 0.9722222222222222,
+ "rows": 7,
+ "verified": 5,
+ "gross_30d": 158.2094536270177,
+ "by_class": {
+  "SVR_INTX": 0.0,
+  "SVR_BUNDLE": 0.0,
+  "SVR_SAMEBLOCK": 0.0,
+  "PUBLIC_SAMEBLOCK": 0.0,
+  "PUBLIC_LATER": 158.2094536270177
+ },
+ "open_rows": 5,
+ "open_gross_30d": 158.2094536270177,
+ "est_30d": {
+  "0.02": 1.49430341717535,
+  "0.05": 3.735758542938375,
+  "0.1": 7.47151708587675
+ },
+ "gate_pass": false,
+ "assumed": {
+  "keep": 0.97,
+  "outbid": 0.05,
+  "our_gas": 450000,
+  "min_profit": 1.0,
+  "gap": 3
+ }
+}
