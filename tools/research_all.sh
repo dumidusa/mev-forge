@@ -2,6 +2,7 @@
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
 #   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
+#   make research-vaults   F1 long tail: vault <-> DEX gaps on Base, 30 days (free public RPC OK; ENVIO_API_TOKEN finds more vaults)
 #   make research-ethbundle  idea E: Ethereum liquidations by Flashbots-style bundle (Aave v3 + Spark + Morpho, 90 d):
 #                          SVR / public split, winners' builder payment, est. for us at 2/5/10 %. Needs ENVIO_API_TOKEN
 #                          (HyperSync logs); bribes via Blockscout, prices DefiLlama, no other key (~20-40 min)
@@ -131,6 +132,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "uniswapx" ] && KEYS=""     # Blockscout (ETH) + publicnode + DefiLlama; L2 chains are skipped without ENVIO_API_TOKEN
 [ "$MODE" = "liquity" ] && KEYS=""      # Blockscout v2 (ETH) + public RPC + DefiLlama; other chains only with ENVIO_API_TOKEN
 [ "$MODE" = "ethbundle" ] && KEYS=""    # HyperSync via ENVIO_API_TOKEN (checked by the tool) or ETHB_SOURCE=rpc; Blockscout + DefiLlama
+[ "$MODE" = "vaults" ] && KEYS=""   # free public RPC works; ALCHEMY_KEY / ENVIO_API_TOKEN used when set
 # PUBLIC=1 (2026-11-08): free public RPCs only (publicnode, Hyperliquid), never the env URLs (the live bot's dRPC
 # key) or Alchemy; logs via HyperSync. Today: make research-longtail PUBLIC=1 -> needs only ENVIO_API_TOKEN
 if [ "${PUBLIC:-}" = "1" ]; then
@@ -151,6 +153,13 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "vaults" ]; then
+  run "F1 long tail: vault <-> DEX gaps on Base, ${VAULT_DAYS:-30} days" "$PY" tools/vault_gap_scan.py --days "${VAULT_DAYS:-30}"
+  say ""
+  say "Report:  results/46-vault-gaps/report.txt · vaults.csv · episodes.csv"
+  ok=0
+fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "ethbundle" ]; then
   # 2026-11-22 idea E step 1: Ethereum liquidations by bundle -> SVR share, open part, bribes, est. for us

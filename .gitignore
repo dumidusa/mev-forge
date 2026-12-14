@@ -68,3 +68,6 @@ docs/private/
 /results/72-hyperevm-arb/_run_*.log
 /results/68-comet/_cache/
 /results/69-uniswapx/_cache/
+
+# vault_gap_scan.py pool list cache (~42k pools, rebuilt by --fresh)
+results/46-vault-gaps/pools_cache.json
