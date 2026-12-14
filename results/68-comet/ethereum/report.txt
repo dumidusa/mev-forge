@@ -1,0 +1,52 @@
+COMPOUND v3 (COMET) absorb + buyCollateral · ethereum · last 365.0 d (blocks 23,856,909-26,473,110) · 2026-11-22 · OBSERVED unless marked
+
+== 1. markets NOW (eth_call at latest, EXACT) · open = getReserves() < targetReserves() and buy not paused ==
+  market  base    ok  assets    reserves $      target $ open   for sale $  discount (sf x (1-LF)) min-max
+  usdc    USDC    yes     13     8,687,702    19,996,962 True            0  2.40-15.00 %
+  usds    USDS    yes     10       432,959    19,998,552 True            0  2.40-9.00 %
+  usdt    USDT    yes     16     1,418,189    19,970,800 True            0  0.00-15.00 %
+  wbtc    WBTC    yes      4       123,135    15,374,410 True            0  3.50-7.00 %
+  weth    WETH    yes     17     1,550,698     8,634,871 True            0  1.75-7.00 %
+  wsteth  wstETH  yes      7        48,147    10,770,318 True            0  2.80-7.00 %
+  collateral sitting in reserves now: $1 · in OPEN markets (buyable now): $1
+
+== 2. absorbs (AbsorbCollateral; $ = protocol usdValue x unit, ESTIMATED unit for non-USD markets) ==
+  585 collateral rows · 411 account absorbs · 411 AbsorbDebt · absorbed $48,832,793 (≈ $4,013,654/30 d) · per row p50 $1,908 p90 $113,997 max $6,406,031
+  absorbers (absorber arg, $-weighted): 73 distinct · leader 0xf0570ec48d03171a80ff796dceadf0d385a00004 32 % · top 3 74 %
+  leader's liquidatorPoints now (first market): numAbsorbs 88 · numAbsorbed 88 · approxSpend 0.0772 native · = governance POINTS only
+  absorb() pays the absorber NOTHING (EXACT, source: only liquidatorPoints++; no transfer) -> money is only in buyCollateral
+  absorb rows whose tx ALSO buys that collateral: 437/585 (75 %)
+  absorb -> FIRST buy of that asset: p10 0 s p50 0 s p90 24 s · blocks p50 0 · never bought in the window: 4 rows $0
+
+== 3. buys (BuyCollateral; GROSS = collateral x DefiLlama 5-min - base paid, ESTIMATED) ==
+  871 buys (71.6/30 d) · lot $49,247,369 (≈ $4,047,729/30 d) · per buy p50 $721 p90 $71,600 max $4,841,075 · priced 869/871
+  GROSS all buyers: +sum $2,824,575 (≈ $232,157/30 d) · per buy p10 $0.00 p50 $51.21 p90 $4,525.13
+  EXCLUDED 2 buys: oracle price != DefiLlama (discount > protocol + 10%) · raw GROSS $40,708,985 · weth/rsETH 2026-05-09 disc 100%, wsteth/rsETH 2026-05-09 disc 100%
+  NET (- gas OBSERVED/median, - builder bribe OBSERVED (ETH), - DEX exit 30 bps ASSUMED): +sum $1,054,072 (≈ $86,636/30 d) · per buy p10 $-4.15 p50 $12.27 p90 $676.73 · negative 352
+  discount vs market at the buy: p10 4.18 % p50 6.03 % p90 14.71 % · protocol discount today p50 6.00 %
+  time since the last absorb of that asset: p10 0 s p50 0 s p90 7.9 h · same tx as an absorb: 413/871 · no absorb before it in the window: 10
+  buyers (tx.from, GROSS-weighted, 150 looked-up): 66 distinct · leader 0x0037825fd75af7eeace28889665e3fac8fdb6300 21 % · top 3 36 %
+  called contract (tx.to) top 3: 0xf0570ec48d… 28 · 0x9532483056… 22 · 0x1f2f10d1c4… 21
+  flash-style (DEX swap or flash loan in the SAME tx = no capital): 149/150 buys (100 % of their GROSS) · with a flash loan 82
+  gas per buy tx (OBSERVED, L2 = without L1 data fee): p50 $4.20 p90 $2009.21 · priority p50 0.000 gwei p90 1241.692
+  builder bribes (ETH + WETH to the block's fee recipient, OBSERVED on 150 buys): $1,465,568 = 54 % of their GROSS · per buy share p50 64 % p90 94 % · capped look-ups 0
+  the other 719 buys: bribe = GROSS x 54 % (ESTIMATED, same share)
+
+== 4. per market x month: absorbs · absorbed $ · buys · GROSS $ · NET $ (bought = window open) ==
+  usdc: 2025-11 1/$0/2/$0/$0 · 2025-12 20/$15,612/29/$2,063/$846 · 2026-01 73/$14,508,059/123/$794,804/$464,448 · 2026-02 165/$8,781,885/203/$568,447/$171,734 · 2026-03 1/$10,151/4/$457/$175 · 2026-05 13/$8,964/11/$502/$178 · 2026-06 61/$3,352,355/82/$216,039/$47,070 · 2026-09 2/$9,757/3/$503/$197 · 2026-10 22/$243,099/25/$18,403/$1,542 · 2026-11 63/$2,298,247/75/$148,910/$6,726
+  usds: 2025-11 1/$1/1/$0/$0 · 2025-12 1/$0/1/$0/$0 · 2026-01 1/$22,373/2/$1,733/$402 · 2026-02 1/$1,171,834/4/$54,471/$10,565 · 2026-06 4/$15/6/$1/$0 · 2026-07 1/$0/4/$0/$0 · 2026-08 0/$0/10/$0/$0 · 2026-09 0/$0/3/$0/$0 · 2026-10 1/$181/1/$17/$3 · 2026-11 1/$111,701/2/$6,929/$0
+  usdt: 2025-11 0/$0/1/$0/$0 · 2025-12 6/$36,689/7/$2,656/$388 · 2026-01 19/$1,127,795/48/$90,478/$45,680 · 2026-02 51/$6,472,769/76/$412,928/$147,735 · 2026-03 4/$30,149/2/$1,714/$507 · 2026-05 3/$1,566/11/$69/$23 · 2026-06 18/$7,483,208/29/$335,966/$133,879 · 2026-07 2/$0/2/$0/$0 · 2026-08 0/$0/17/$0/$0 · 2026-09 0/$0/13/$0/$0 · 2026-10 7/$71,263/7/$4,775/$739 · 2026-11 36/$2,770,226/37/$143,054/$14,952
+  weth: 2025-12 1/$48,163/14/$4,869/$2,943 · 2026-01 0/$0/1/$0/$0 · 2026-02 0/$0/3/$0/$0 · 2026-05 1/$0/1/$0/$0 · 2026-08 1/$54,539/3/$3,193/$1,707 · 2026-09 0/$0/3/$0/$0 · 2026-11 1/$197,095/2/$11,529/$1,629
+  wsteth: 2026-05 1/$0/1/$0/$0 · 2026-09 2/$5,097/2/$64/$4
+
+== 5. est. NET for us (ESTIMATED; CLAUDE.md §6: >= $2k focus · $500-2k cheap add-on · < $500 no work) ==
+  NET all buyers ≈ $86,636/30 d (window mean) · per month (per 30 d, months >= 7 d covered, $0 months included) median $1,652 p10 $0 p90 $353,608 (13 months)
+  per month NET/30 d: 2025-11 $0 · 2025-12 $4,043 · 2026-01 $494,062 · 2026-02 $353,608 · 2026-03 $660 · 2026-04 $0 · 2026-05 $194 · 2026-06 $180,949 · 2026-07 $0 · 2026-08 $1,652 · 2026-09 $201 · 2026-10 $2,211 · 2026-11 $31,983
+  us at  5 % share ≈ $4,332/month (mean) · $83 (median month)
+  us at 10 % share ≈ $8,664/month (mean) · $165 (median month)
+  us at 20 % share ≈ $17,327/month (mean) · $330 (median month)
+  concentration one market: usdc = 66 % of NET  ⚠ > 50 %
+  concentration one day: 2026-01-31 = 48 % of NET
+  concentration one month: 2026-01 = 48 % of NET
+  verdict (ethereum alone, 5 % share = a new bot): 🟡 crash-only: mean $4,332 passes, a normal (median) month $83 does not -> only as a cheap add-on, never a focus
+  lost try: ETH = private bundle (no fee if not included) · L2 = public mempool/sequencer: a reverted buy pays gas (cents)

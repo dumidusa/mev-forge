@@ -137,6 +137,10 @@ CLAUDE.md
 │     Keeper bounties ❌ (2026-11-19, Base Beefy, 307 strategies, OBSERVED): callReward() overstates ~4,000× (whole harvest);
 │        harvest(addr) from anyone works but the caller gets ~0.000004–0.000011 WETH (≈ $0.01–0.02) for ~3.6–3.8M gas
 │        (≈ 0.0000185 ETH at 0.005 gwei base) → gas > reward → why harvests sit 13.5 h (p50) unclaimed → topic closed
+│     Idea A Comet ✅ ETH (results/68, 2026-11-23, 365 d, Blockscout): absorb pays only points; money = buyCollateral (75 % same tx)
+│        871 buys GROSS $232k/30d · bribes 54 % of GROSS · NET all buyers $86.6k/30d mean, MEDIAN month $1.7k (4 of 13 months = 99 %)
+│        flash-style 149/150 (no capital) · 66 buyers, leader 21 % · est. you 5 % $4.3k mean / $83 median → 🟡 crash-only
+│        2 rsETH buys at a ~$0 oracle ($40.7M raw) EXCLUDED · L2s (Base/ARB/OP) open, $0 for sale now → history = A1 HyperSync run
 │     News days ✅ (results/36, 99 d, 19.5k liqs): FOMC/CPI/NFP windows lift ≤ 1, p > 0.3 → no proof; top 2 days
 │        (Aug 25, Oct 8 = 48 % of GROSS) were NOT release days → crashes unscheduled; uptime > calendar
 │        per-day median test: all 1.96x p 0.17 · Base 0.18x p 0.93 → no news-day effect, topic closed

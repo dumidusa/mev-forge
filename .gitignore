@@ -65,3 +65,4 @@ docs/private/
 /results/67-dutch-auctions/_cache/
 /results/72-hyperevm-arb/_cache/
 /results/72-hyperevm-arb/_run_*.log
+/results/68-comet/_cache/

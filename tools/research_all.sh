@@ -40,6 +40,10 @@
 #                          GROSS $, decay point of the take, winners, flash-style share. Ethereum = Blockscout (no key);
 #                          Base needs ENVIO_API_TOKEN (HyperSync). DUTCH_CHAINS=ethereum,base DUTCH_DAYS=365
 #   make research-mslanded  track #3: dry-run would-sends whose user tx LANDED -> landed-only NET /30 d (RPC recheck)
+#   make research-comet    idea A: Compound v3 (Comet) absorb + buyCollateral, 365 d: absorbs, buys, buyers, discount,
+#                          GROSS/NET (gas + ETH builder bribes), flash-style share, reserves vs target now. Ethereum =
+#                          Blockscout (no key); other chains need ENVIO_API_TOKEN (HyperSync).
+#                          COMET_CHAINS=ethereum,base,arbitrum,optimism,polygon,scroll,mantle,linea,unichain,ronin COMET_DAYS=365
 #   make research-mevshare  track #3: MEV-Share hints (results/mevshare from liqbot mevshare-listen) -> census, on-chain
 #                          sample (landed / backrun / refund / searchers), est. for us /month. No keys (publicnode +
 #                          DefiLlama), ~5 min for 400 hints (MS_SAMPLE=50 for a ~1 min sample first)
@@ -105,6 +109,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "flash" ] && KEYS=""        # H8: public RPC logs + batched receipts + DefiLlama (HyperSync if ENVIO_API_TOKEN)
 [ "$MODE" = "mevshare" ] && KEYS=""     # raw hints on disk + publicnode receipts/blocks + DefiLlama
 [ "$MODE" = "svrpublic" ] && KEYS=""    # public logs (publicnode) + public archive state (mainnet.base.org) + DefiLlama
+[ "$MODE" = "comet" ] && KEYS=""        # Blockscout (ETH) + public RPC latest + DefiLlama; other chains' logs only with ENVIO_API_TOKEN
 [ "$MODE" = "dutch" ] && KEYS=""        # Blockscout (ETH) + publicnode latest + DefiLlama; Base logs only with ENVIO_API_TOKEN
 [ "$MODE" = "winners" ] && KEYS=""      # receipts via PUBLIC=1 (publicnode) on the newest races.csv   # DefiLlama + GeckoTerminal on files already on disk, no keys
 [ "$MODE" = "ci" ] && KEYS=""
@@ -331,6 +336,17 @@ if [ "$ok" -eq 1 ] && [ "$MODE" = "dutch" ]; then
   done
   say ""
   say "Report:  results/67-dutch-auctions/<chain>/report.txt · maker_takes.csv · ajna_takes.csv · euler_liqs.csv · monthly.csv"
+  ok=0
+fi
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "comet" ]; then
+  # 2026-11-22 idea A: Compound v3 absorb + buyCollateral, one chain at a time (non-Ethereum chains skip without ENVIO_API_TOKEN)
+  for c in $(echo "${COMET_CHAINS:-ethereum,base,arbitrum,optimism,polygon,scroll,mantle,linea,unichain,ronin}" | tr ',' ' '); do
+    run "idea A Comet: $c, ${COMET_DAYS:-365} days" "$PY" tools/comet_study.py --chains "$c" --days "${COMET_DAYS:-365}"
+  done
+  run "idea A Comet: merge all chains" "$PY" tools/comet_study.py --merge
+  say ""
+  say "Report:  results/68-comet/report_all.txt · <chain>/report.txt · buys.csv · absorbs.csv · markets.csv · monthly.csv"
   ok=0
 fi
 
