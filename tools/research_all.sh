@@ -2,6 +2,10 @@
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
 #   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
+#   make research-liquity  idea D: Liquity v2 (BOLD) + forks liquidation rewards (gas comp + 0.5 % coll), 180 d: count, $,
+#                          reward vs gas -> NET, leader share, blocks after the oracle crossing, batching, troves near MCR now.
+#                          Ethereum = Blockscout v2 (no key); other chains need ENVIO_API_TOKEN (HyperSync).
+#                          LIQUITY_CHAINS=ethereum,hyperevm,arbitrum,scroll LIQUITY_DAYS=180 (sample: LIQUITY_DAYS=7)
 #   make research-uniswapx  idea B: UniswapX filling, 90 d per chain x reactor x month: fills, $ volume, fillers, filler
 #                          GROSS/NET per fill (decoded orders, DefiLlama 5-min), auction phase at the fill, callback share,
 #                          addressable pie -> est. for us. Ethereum = Blockscout + publicnode (no key); base/arbitrum/unichain
@@ -121,6 +125,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
 [ "$MODE" = "uniswapx" ] && KEYS=""     # Blockscout (ETH) + publicnode + DefiLlama; L2 chains are skipped without ENVIO_API_TOKEN
+[ "$MODE" = "liquity" ] && KEYS=""      # Blockscout v2 (ETH) + public RPC + DefiLlama; other chains only with ENVIO_API_TOKEN
 # PUBLIC=1 (2026-11-08): free public RPCs only (publicnode, Hyperliquid), never the env URLs (the live bot's dRPC
 # key) or Alchemy; logs via HyperSync. Today: make research-longtail PUBLIC=1 -> needs only ENVIO_API_TOKEN
 if [ "${PUBLIC:-}" = "1" ]; then
@@ -141,6 +146,16 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "liquity" ]; then
+  # 2026-11-22 idea D: Liquity v2 + forks, one chain at a time (non-Ethereum chains are skipped without ENVIO_API_TOKEN)
+  for c in $(echo "${LIQUITY_CHAINS:-ethereum,hyperevm,arbitrum,scroll}" | tr ',' ' '); do
+    run "idea D Liquity v2 liquidations: $c, ${LIQUITY_DAYS:-180} days" "$PY" tools/liquity_study.py --chains "$c" --days "${LIQUITY_DAYS:-180}" --redemptions
+  done
+  say ""
+  say "Report:  results/70-liquity/<chain>/report.txt · txs.csv · liquidations.csv · monthly.csv · live.csv · forks.json"
+  ok=0
+fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "uniswapx" ]; then
   # 2026-11-22 idea B: UniswapX filling, one chain at a time (an L2 without ENVIO_API_TOKEN is skipped, not failed)

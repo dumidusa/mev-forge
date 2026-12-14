@@ -1,0 +1,56 @@
+Liquity v2 + forks - liquidation rewards - ethereum - last 180.0 d (run 2026-11-23 04:23 UTC)
+Labels: counts/$ from events = OBSERVED; reward formula = EXACT (source); gas = OBSERVED; est. for us = ESTIMATED
+
+BRANCHES (TroveManagers found: seeds + Liquidation emitters)
+  fork     branch    TM                                           MCR     feed  source constants
+  BOLD     WETH      0x7bcb64b2c9206a5b699ed43363f6f98d4776cf5a  110%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  BOLD     wstETH    0xa2895d6a3bf110561dfe4b71ca539d84e1928b22  120%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  BOLD     rETH      0xb2b2abeb5c357a234363ff5d180912d319e3e19e  120%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    ysyBOLD   0xf8a25a2e4c863bb7cea7e4b4eeb3866bb7f11718  110%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    scrvUSD   0x7aff0173e3d7c5416d8caa3433871ef07568220d  110%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    sUSDS     0x53ce82ac43660aab1f80fecd1d74afe7a033d505  110%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    sfrxUSD   0x478e7c27193aca052964c3306d193446027630b0  110%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    tBTC      0xfb17d0402ae557e3efa549812b95e931b2b63bce  120%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+  USDaf    WBTC18    0x7bd47eca45ee18609d3d64ba683ce488ca9320a3  120%       CL  {'ETH_GAS_COMPENSATION': '0.0375 ether', 'COLL_GAS_COMPENSATION_DIVISOR': '200', 'COLL_GAS_COMPENSATION_CAP': '2 ether', 'MIN_DEBT': '2000e18', 'verified_name': 'TroveManager'}
+
+== BOLD: 16 liquidation txs, 16 troves, debt $228,106, coll $254,218 (OBSERVED)
+   reward to liquidators $2,307 GROSS, gas $51, NET $2,256 -> $376/30d all liquidators
+   NET per tx: p10 $71.66  median $100.17  p90 $259.56   reward per tx median $100.78   gas per tx median $1.34
+   IMPLIED constants: gas comp per trove [0.0375] (token 0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2), coll divisor median 200.0 (bold: 0.0375 WETH, 200, cap 2)
+   oracle vs DefiLlama: median 0.993 (p10 0.984, p90 0.999); 0 txs off > 5 % -> check by hand
+   - WETH      txs   12 troves   12 debt $     188,160 reward $    1,819 NET $    1,797 redistributed txs 0
+   - rETH      txs    1 troves    1 debt $       7,979 reward $      109 NET $      101 redistributed txs 0
+   - wstETH    txs    3 troves    3 debt $      31,968 reward $      379 NET $      359 redistributed txs 0
+   WHO: 11 liquidator EOAs, 11 target contracts
+     0xa8847b8bf827a9a8d03b2749da4bc230a16c59d9    27% of reward  (2 txs)
+     0xfde0d1575ed8e06fbf36256bcdfa1f359281455a    14% of reward  (2 txs)
+     0xc0ffeebabe5d496b2dde509f9fa189c25cf29671    11% of reward  (2 txs)
+     0xe8ade8c1054989954c7fbc41d3df9c6649389bc3     9% of reward  (1 txs)
+     0x0000000008eb6fbf5fa81ce1f058a30437660055     8% of reward  (2 txs)
+   top contracts: 0x80bf7db695.. 12%, 0x492d255234.. 12%, 0xe08d97e151.. 12%, 0x94d456a424.. 12%, 0x9b29f107d9.. 12%
+   BATCH: troves/tx p50 1 p90 1 max 1; 0% of troves in multi-trove txs; atomic DEX swap in tx: 3/16
+     0xa8847b8bf8..  avg troves/tx 1.0
+     0xfde0d1575e..  avg troves/tx 1.0
+     0xc0ffeebabe..  avg troves/tx 1.0
+   RACE: trigger {'price': 16}; price-driven troves: blocks after crossing p10 1 p50 1 p90 8 (secs p50 12); same block 2, <= 1 block 9, <= 5 blocks 14 of 16
+   CONCENTRATION: top day 2026-06-05 64% of reward; top trove 24% <- FLAG > 50 %
+   est. for us (ESTIMATED, NET/30d at our share, gas like the winners'): 10 % $38 · 20 % $75 · 50 % $188
+
+MONTHLY (fork x branch x month): txs troves debt$ reward$ gas$ NET$
+  BOLD     WETH      2026-05    1    1       33,787       260        0       260
+  BOLD     WETH      2026-06    9    9      127,519     1,255       19     1,235
+  BOLD     WETH      2026-10    1    1        6,418       124        2       122
+  BOLD     WETH      2026-11    1    1       20,435       181        1       179
+  BOLD     rETH      2026-06    1    1        7,979       109        8       101
+  BOLD     wstETH    2026-06    3    3       31,968       379       21       359
+
+LIVE NOW (open troves at lastGoodPrice; reward = Liquity constants, ASSUMED for forks)
+  fork     branch    troves        debt$  ICR/MCR<1.00  <1.05 (n, debt$, reward$)   <1.10   <1.25
+  BOLD     WETH          77   12,095,168  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 7 $554,570 r$3,980
+  BOLD     rETH           5    4,074,449  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 1 $28,332 r$267
+  BOLD     wstETH        57   10,419,542  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 2 $120,254 r$971
+  USDaf    sUSDS          1       19,436  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 1 $19,436 r$67
+  USDaf    sfrxUSD        1       19,407  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 1 $19,407 r$67
+  USDaf    tBTC           1       13,761  0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0 | 0 $0 r$0
+  USDaf    ysyBOLD        8      124,642  0 $0 r$0 | 0 $0 r$0 | 3 $54,214 r$201 | 6 $118,273 r$402
+
