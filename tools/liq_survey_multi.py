@@ -165,7 +165,8 @@ class RPC:
                     out = json.load(r)
             except urllib.error.HTTPError as e:
                 body_txt = e.read()[:400].decode(errors="ignore")
-                if e.code == 429 or e.code >= 500:
+                # 403 "Just a moment..." = a temporary Cloudflare challenge (publicnode, OBSERVED 2026-11-24): retry
+                if e.code == 429 or e.code >= 500 or (e.code == 403 and "Just a moment" in body_txt):
                     time.sleep(min(2 ** attempt, 30))
                     continue
                 if e.code == 400 and '"error"' in body_txt:

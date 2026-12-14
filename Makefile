@@ -1,5 +1,6 @@
 .PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-mslanded research-mswhy research-flash research-hyperarb research-dutch backtest
 .PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch research-comet backtest
+.PHONY: test build bench vet liqbot doctor research research-quick proofs fork-proofs research-strategies research-retry research-triggers research-deep research-exit research-bids research-arb research-races research-news research-cex research-lanes fuzz research-ci research-bidx research-sessions research-anatomy research-doors research-newmarkets research-lending research-unmeasured research-longtail research-arbtokens research-winners research-svrpublic research-mevshare research-flash research-dutch research-uniswapx backtest
 
 test:
 	go test ./... -count=1
@@ -154,6 +155,9 @@ research-dutch:
 # idea A Compound v3 (Comet) absorb + buyCollateral, 365 d. Chains other than Ethereum need ENVIO_API_TOKEN
 research-comet:
 	./tools/research_all.sh comet
+# idea B UniswapX filling, 90 d (UNIX_CHAINS=..., UNIX_DAYS=3 sample, UNIX_PROBE=30 order API). L2s need ENVIO_API_TOKEN
+research-uniswapx:
+	./tools/research_all.sh uniswapx
 
 # who won the newest dry run's races (priority, gas per liquidation, batching); PUBLIC=1 recommended
 research-winners:

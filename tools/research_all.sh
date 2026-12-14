@@ -2,6 +2,11 @@
 # One command for all Base research steps. Writes ONE log file to attach in chat.
 #
 #   make research          full: tests → Stage 1 (90 d) → Stage 2 check + full → R2 oracle check → R5/R3 → W4 contract + fork replay
+#   make research-uniswapx  idea B: UniswapX filling, 90 d per chain x reactor x month: fills, $ volume, fillers, filler
+#                          GROSS/NET per fill (decoded orders, DefiLlama 5-min), auction phase at the fill, callback share,
+#                          addressable pie -> est. for us. Ethereum = Blockscout + publicnode (no key); base/arbitrum/unichain
+#                          need ENVIO_API_TOKEN (HyperSync). UNIX_CHAINS=ethereum,base,arbitrum,unichain UNIX_DAYS=90
+#                          UNIX_PROBE=30 -> also poll the public order API 30 min (lead time order seen -> fill)
 #   make research-quick    fast: tests → Stage 2 (cbXRP, 100 liqs) → R2   (Stage 1 only if liqs.csv is missing)
 #   make proofs            the open Week 2-4 proofs, ~1 h 20 m: all offline tests → fork replay (W3.2 sizes)
 #                          → liqbot detect 60 min (W2.1 drift with SVR, C4 poll speed, W3.4 latency)
@@ -115,6 +120,7 @@ KEYS="ALCHEMY_KEY ENVIO_API_TOKEN"; { [ "$MODE" = "proofs" ] || [ "$MODE" = "for
 [ "$MODE" = "ci" ] && KEYS=""
 [ "$MODE" = "bidx" ] && KEYS=""
 [ "$MODE" = "cex" ] && KEYS="ALCHEMY_KEY"   # offline: Stage 1 files on disk only
+[ "$MODE" = "uniswapx" ] && KEYS=""     # Blockscout (ETH) + publicnode + DefiLlama; L2 chains are skipped without ENVIO_API_TOKEN
 # PUBLIC=1 (2026-11-08): free public RPCs only (publicnode, Hyperliquid), never the env URLs (the live bot's dRPC
 # key) or Alchemy; logs via HyperSync. Today: make research-longtail PUBLIC=1 -> needs only ENVIO_API_TOKEN
 if [ "${PUBLIC:-}" = "1" ]; then
@@ -135,6 +141,20 @@ if [ "$ok" -eq 0 ]; then say ""; say "STOP: an offline test failed (see above). 
 
 CASES_IN="results/11-same-block/deep_recent/deep_liqs.csv"
 [ -f "$CASES_IN" ] || CASES_IN="results/02-base-morpho-deep/deep_liqs.csv"
+
+if [ "$ok" -eq 1 ] && [ "$MODE" = "uniswapx" ]; then
+  # 2026-11-22 idea B: UniswapX filling, one chain at a time (an L2 without ENVIO_API_TOKEN is skipped, not failed)
+  for c in $(echo "${UNIX_CHAINS:-ethereum,base,arbitrum,unichain}" | tr ',' ' '); do
+    if [ "$c" != "ethereum" ] && [ -z "${ENVIO_API_TOKEN:-}" ]; then skip "idea B UniswapX: $c" "needs ENVIO_API_TOKEN"; continue; fi
+    run "idea B UniswapX fills: $c, ${UNIX_DAYS:-90} days" "$PY" tools/uniswapx_study.py --chains "$c" --days "${UNIX_DAYS:-90}"
+  done
+  if [ -n "${UNIX_PROBE:-}" ]; then
+    run "idea B UniswapX order API probe: ${UNIX_PROBE} min" "$PY" tools/uniswapx_study.py --chains "${UNIX_CHAINS:-ethereum,base,arbitrum,unichain}" --probe-minutes "$UNIX_PROBE"
+  fi
+  say ""
+  say "Report:  results/69-uniswapx/<chain>/report.txt · fills.csv · monthly.csv · fillers.csv (probe: probe_report.txt · api_orders.csv)"
+  ok=0
+fi
 
 if [ "$ok" -eq 1 ] && [ "$MODE" = "retry" ]; then
   run "M4 rate arb, Ethereum (30 days, skips ranges that are too big)" "$PY" tools/rate_arb_scan.py --chains ethereum --days 30 --out-dir results/26-rate-arb/ethereum
