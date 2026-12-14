@@ -1,5 +1,5 @@
 1/
-I spent 30 days building a DeFi liquidation bot on @base — research to live, 24/7.
+I spent 10 weeks (Oct–Dec) building a DeFi liquidation bot on @base — research to live, 24/7.
 It made $0 and lost ~$30.
 Here's what I built and what the data taught me 🧵
 

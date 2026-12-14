@@ -1,4 +1,4 @@
-I spent the last month building an automated DeFi liquidation bot on Base (Ethereum L2) —
+Since early October I've been building an automated DeFi liquidation bot on Base (Ethereum L2) —
 from research to a live system running 24/7. It didn't make money. Here's what I built and learned.
 
 What I built
@@ -27,7 +27,7 @@ Happy to talk infra, Linux or on-chain systems.
 ---
 SHORT VERSION (for a quick post or comment):
 
-Built a 24/7 liquidation bot on Base in 30 days: Go engine, Solidity flash-loan contract,
+Built a 24/7 liquidation bot on Base over 10 weeks (Oct–Dec): Go engine, Solidity flash-loan contract,
 Docker on Oracle Cloud, 7-provider RPC failover, Discord alerts, hard loss caps.
 Result: $0 earned, ~$30 lost — the kill switch worked exactly as designed.
 Lesson: measure before you build, and set stop rules before you go live.

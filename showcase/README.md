@@ -1,4 +1,4 @@
-# On-chain Liquidation Bot on Base — a 30-day build log
+# On-chain Liquidation Bot on Base — a build log (Oct–Dec 2026)
 
 A 24/7 automated system that watches lending positions on **Base** (an Ethereum L2) and tries to
 liquidate unhealthy loans — built solo, from research to live production, with strict money-safety rules.

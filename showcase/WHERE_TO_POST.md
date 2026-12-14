@@ -7,7 +7,7 @@
 | 3 | LinkedIn | linkedin_post.md + diagram image | reply to every comment in the first hour |
 | 4 | X (Twitter) | x_thread.md (8 posts) + diagram on post 1 | #BuildInPublic |
 | 5 | Reddit | the blog link as a write-up | r/ethdev · r/golang · r/devops · r/selfhosted · r/homelab — read each sub's self-promotion rules first |
-| 6 | Hacker News | "Show HN: I built a liquidation bot on Base in 30 days — it lost $30" | weekday morning, US time |
+| 6 | Hacker News | "Show HN: I built a liquidation bot on Base over 10 weeks — it lost $30" | weekday morning, US time |
 | 7 | Farcaster | short version + link | /base and /dev channels |
 | 8 | Upwork / Fiverr | portfolio item linking the showcase repo + blog | |
 

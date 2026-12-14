@@ -1,9 +1,9 @@
 ---
-title: "I built a 24/7 DeFi liquidation bot in 30 days. It lost $30 — here's what I learned"
+title: "I built a 24/7 DeFi liquidation bot over 10 weeks. It lost $30 — here's what I learned"
 tags: devops, go, blockchain, buildinpublic
 ---
 
-For the last month I built an automated liquidation bot for **Base**, an Ethereum layer-2 network.
+Since early October I have been building an automated liquidation bot for **Base**, an Ethereum layer-2 network.
 It ran 24/7 on a free cloud server, watched about 20,000 loans, and sent real transactions.
 
 It earned **$0** and lost about **$30** before its safety rules stopped it.
