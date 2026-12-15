@@ -89,5 +89,5 @@ python3 tools/l2_arb_scan.py --chains base --days 1        # L2 DEX arbitrage
 - [ ] Live with small capital → add HyperEVM
 
 ---
-Proprietary — all rights reserved (see [`LICENSE`](LICENSE)). Built with AI assistance (Claude) under my direction; research questions, data pipeline,
+MIT License (see [`LICENSE`](LICENSE)). Research and tooling only: no warranty, not financial advice. Built with AI assistance (Claude) under my direction; research questions, data pipeline,
 all runs and conclusions are mine.

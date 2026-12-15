@@ -13,6 +13,8 @@ import (
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
+  liqbot healthcheck [--url http://127.0.0.1:9108/metrics]
+      exit 0 if the running bot's metrics server answers (Docker HEALTHCHECK; distroless has no curl)
   liqbot doctor [--config config/base.json] [--window 43200] [--watch 20s]
       read-only readiness check: env keys, RPC, HyperSync, contracts, event topics, latency
   liqbot heads [--duration 2m] [--poll 100ms] [--quiet]
@@ -101,6 +103,8 @@ func main() {
 		os.Exit(cmdBacktest(os.Args[2:]))
 	case "drill":
 		os.Exit(cmdDrill(os.Args[2:]))
+	case "healthcheck":
+		os.Exit(cmdHealthcheck(os.Args[2:]))
 	default:
 		usage()
 	}

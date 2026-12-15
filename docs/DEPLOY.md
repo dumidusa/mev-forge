@@ -49,9 +49,13 @@ docker compose up -d --build        # detect 168 h, M1 dry-run, /metrics on 127.
 docker compose logs -f              # live output (NEW / GONE / LIQ / DECIDE / ALERT lines)
 ```
 
+The compose service runs hardened: read-only image (only `data/`, `results/` and `/tmp` are writable), all Linux
+capabilities dropped, `no-new-privileges`, 2 GB / 2 CPU / 256 PID limits, 24 MB distroless image as a non-root user.
+
 | task | command |
 |---|---|
 | metrics from your Mac | `ssh -L 9108:127.0.0.1:9108 user@server` then `curl localhost:9108/metrics` |
+| is it healthy? | `docker compose ps`: STATUS shows `(healthy)` once /metrics answers (`liqbot healthcheck`; the first start may stay `starting` up to 10 min while markets load) |
 | update to the newest main | `git pull && docker compose up -d --build` |
 | stop (report is written) | `docker compose down` (SIGTERM, 30 s grace) |
 | reports | `results/10-detect-live/` on the server |
