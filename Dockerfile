@@ -15,7 +15,7 @@ COPY internal ./internal
 ARG VERSION=dev
 # static binary: no libc in the final image (liqbot does not use sqlite / cgo); caches make rebuilds fast
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/liqbot ./cmd/liqbot
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/liqbot ./cmd/liqbot
 
 # ---- stage 2: run ----------------------------------------------------------------------------------------------
 # distroless: CA certificates only - no shell, no package manager; runs as a non-root user (uid 65532)

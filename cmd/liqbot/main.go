@@ -11,8 +11,13 @@ import (
 	"os"
 )
 
+// version is set at build time: -ldflags "-X main.version=v0.1.0" (release workflow, Dockerfile).
+var version = "dev"
+
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
+  liqbot version
+      print the build version
   liqbot healthcheck [--url http://127.0.0.1:9108/metrics]
       exit 0 if the running bot's metrics server answers (Docker HEALTHCHECK; distroless has no curl)
   liqbot doctor [--config config/base.json] [--window 43200] [--watch 20s]
@@ -105,6 +110,8 @@ func main() {
 		os.Exit(cmdDrill(os.Args[2:]))
 	case "healthcheck":
 		os.Exit(cmdHealthcheck(os.Args[2:]))
+	case "version", "-version", "--version":
+		fmt.Println("liqbot", version)
 	default:
 		usage()
 	}

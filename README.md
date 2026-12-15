@@ -142,6 +142,7 @@ what is not: [`docs/QA_W5.md`](docs/QA_W5.md).
 | [docs/architecture/](docs/architecture/OVERVIEW.md) | Components, data flow, RPC layer, support matrix |
 | [docs/development/](docs/development/GETTING_STARTED.md) | Setup, configuration, tests, troubleshooting |
 | [SECURITY.md](SECURITY.md) | Key handling, threat model, how to report a vulnerability |
+| [CHANGELOG.md](CHANGELOG.md) | Release history; binaries on the GitHub Releases page |
 
 ## Contributing
 
