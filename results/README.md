@@ -1,6 +1,12 @@
 # Results — start here
 
-Goal: **$100k / month** from EVM MEV. Every study below answers one question.
+> **Read with the [research catalog](../docs/research/README.md).** This table was written while the project ran
+> and is kept as recorded. Several estimates below were later overturned (SVR oracle auctions, see
+> [corrections C1–C6](../docs/research/README.md#5-corrections)); the live bot's realized result was **−$29.67**
+> (61 txs, 0 wins). Dollar figures here are estimates or other participants' observed value, never this
+> project's revenue.
+
+Goal (as set at the start): **$100k / month** from EVM MEV. Every study below answers one question.
 Numbers are per 30 days unless written otherwise.
 
 | # | Study | Question | Result | Verdict |

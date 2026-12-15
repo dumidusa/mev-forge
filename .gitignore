@@ -15,9 +15,13 @@ bq/
 .venv/
 __pycache__/
 
-# secrets
+# secrets (also backups such as .env.bak-1203; .env.example is the only env file in git)
 .env
+.env.*
+!.env.example
 *.key
+*.keystore
+keystore*/
 
 # OS / editor
 .DS_Store

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (fmt, vet, race tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt + go vet
+        run: make vet
+      - name: Tests with the race detector (offline)
+        run: go test -race -count=1 ./...
+      - name: Build binaries
+        run: make build
+
+  python:
+    name: Python research tools (offline tests) + docs links
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests (standard library only, no network)
+        run: make pytest
+      - name: Relative links in Markdown
+        run: python3 tools/check_links.py
+
+  contracts:
+    name: Solidity (Foundry, no fork RPC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Install forge-std (pinned)
+        run: forge install foundry-rs/forge-std@v1.10.0 --no-git
+      - name: Build
+        run: forge build
+      - name: Test (fork tests skip without an archive RPC)
+        run: forge test
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (not pushed)
+        run: docker build --build-arg VERSION=${{ github.sha }} -t liqbot:ci .
+      - name: Healthcheck binary runs in the image
+        run: |
+          set +e
+          docker run --rm --read-only --cap-drop ALL liqbot:ci healthcheck
+          code=$?
+          # nothing listens in this container, so "unhealthy" (exit 1) is the expected answer
+          test "$code" -eq 1

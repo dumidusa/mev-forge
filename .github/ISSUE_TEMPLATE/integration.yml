@@ -1,0 +1,30 @@
+name: Protocol or network integration
+description: Propose support for a new lending protocol, DEX venue, or chain
+labels: ["integration"]
+body:
+  - type: input
+    id: target
+    attributes:
+      label: Protocol / network
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Level
+      description: See docs/architecture/SUPPORT_MATRIX.md
+      options: ["research scanner", "position tracking", "dry-run module", "live module"]
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Why it is worth it
+      description: Measured value with evidence labels (who captures it today, leader share, oracle type, auction or speed race). "Big TVL" alone is not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Contracts and docs
+      description: Verified addresses, event signatures (keccak-checked), official docs on ordering / oracle rules

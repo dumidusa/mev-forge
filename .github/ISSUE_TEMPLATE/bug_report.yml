@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in the code does not do what it or its docs say
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem? Do not file it here.** Use the Security tab → "Report a vulnerability" (see SECURITY.md).
+        Never paste private keys, RPC URLs with API keys, or `.env` contents.
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      description: Command or package, e.g. `liqbot detect`, `internal/morphosync`, `tools/liq_stage1.py`, `Liquidator.sol`
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact command and flags. Replace URLs and keys with placeholders.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Redact anything secret before pasting.
+      render: text
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Run mode
+      options: ["offline / tests", "dry run", "live", "research script", "not applicable"]
+    validations:
+      required: true

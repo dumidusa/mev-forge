@@ -75,7 +75,7 @@ gas of a batch of 10 vs 10 singles (logged).
     curl -L https://foundry.paradigm.xyz | bash
     foundryup
     cd contracts
-    forge install foundry-rs/forge-std --no-git
+    forge install foundry-rs/forge-std@v1.10.0 --no-git   # pinned for reproducible builds
 
 ## Run the tests (keys from your env, never in a file)
 

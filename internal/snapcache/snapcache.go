@@ -78,20 +78,52 @@ func Fingerprint(n int, item func(i int) []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Save writes v as JSON atomically (temp file + rename): a kill in the middle keeps the old file.
+// Save writes v as JSON atomically (temp file + fsync + rename): a kill or a power loss in the middle keeps the
+// old file. Without the fsync a crash can keep the rename but not the data (an empty cache file = the slow full
+// snapshot on the next start). The temp name is unique, so two writers never share a half-written file.
 func Save(path string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.Remove(tmp) // only our own temp file, never the cache itself
+		}
+	}()
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil { // CreateTemp makes 0600; keep the old mode for other readers
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	ok = true
+	if d, err := os.Open(dir); err == nil { // persist the rename itself (best effort: not every FS supports it)
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
 }
 
 // Load reads a file written by Save. A missing file is not an error (found = false).

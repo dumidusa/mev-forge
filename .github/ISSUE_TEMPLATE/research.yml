@@ -1,0 +1,35 @@
+name: Research proposal or reproduction
+description: Propose a new study, or report the result of re-running an existing one
+labels: ["research"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: ["new study", "reproduction of an existing study", "correction of a published result"]
+    validations:
+      required: true
+  - type: input
+    id: study
+    attributes:
+      label: Study
+      description: Existing folder (e.g. `results/57-svr-public`) or a short name for a new one
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: One question the study answers, e.g. "what share of Base Morpho liquidation value goes through SVR auctions?"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and data
+      description: Chains, protocols, exact block range or dates, data sources (HyperSync, archive RPC, Blockscout, ...)
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result (for reproductions and corrections)
+      description: Numbers with evidence labels (OBSERVED / EXACT / ESTIMATED / ASSUMED), GROSS or NET, and the command you ran
