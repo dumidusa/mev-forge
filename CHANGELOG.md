@@ -5,7 +5,8 @@ before 1.0.0 any minor version may change behaviour.
 
 ## [0.1.0] - 2026-12-15
 
-First feature release. 413 commits since `V0.0.1` (2026-10-13, research platform only).
+First release with binaries and curated notes. 413 commits since `V0.0.1` (2026-10-13, research platform only);
+`V0.0.2` was an untagged-notes snapshot of the same work (see below).
 
 ### Added
 - **`liqbot`**, a Morpho Blue liquidation bot for Base: exact in-memory state of borrowers, oracles and rates,
@@ -47,10 +48,16 @@ First feature release. 413 commits since `V0.0.1` (2026-10-13, research platform
 - Contracts have had an internal review only, no external audit.
 - Not production-ready software; not financial advice.
 
+## [0.0.2] - 2026-12-15
+
+Snapshot of `main` at `9dcaafd`, created from the GitHub web UI with auto-generated notes and no binaries.
+It contains everything listed under 0.1.0 except the release workflow and the `liqbot version` command.
+
 ## [0.0.1] - 2026-10-13
 
 Initial research platform: V2 arbitrage simulator (`mevsim`), pre-liquidation scanner, HyperSync client and the
 first Python scanners.
 
-[0.1.0]: https://github.com/dumidusa/mev-forge/compare/V0.0.1...v0.1.0
+[0.1.0]: https://github.com/dumidusa/mev-forge/compare/V0.0.2...v0.1.0
+[0.0.2]: https://github.com/dumidusa/mev-forge/releases/tag/V0.0.2
 [0.0.1]: https://github.com/dumidusa/mev-forge/releases/tag/V0.0.1
