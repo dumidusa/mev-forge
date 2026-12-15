@@ -71,3 +71,8 @@ docs/private/
 
 # vault_gap_scan.py pool list cache (~42k pools, rebuilt by --fresh)
 results/46-vault-gaps/pools_cache.json
+
+# social posts stay local, never pushed
+showcase/*_post.md
+showcase/x_thread.md
+showcase/WHERE_TO_POST.md
