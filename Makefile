@@ -12,7 +12,7 @@ fmt:
 
 build:
 	go build -ldflags "-X main.version=$$(git describe --always --dirty 2>/dev/null || echo dev)" -o bin/mevsim ./cmd/mevsim
-	go build -o bin/liqbot ./cmd/liqbot
+	go build -ldflags "-X main.version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o bin/liqbot ./cmd/liqbot
 
 # offline tests of the Python research tools (standard library only, no network)
 pytest:
@@ -27,7 +27,7 @@ bench:
 	go test ./internal/... -bench=. -run=^$$ -benchmem
 
 liqbot:
-	go build -o bin/liqbot ./cmd/liqbot
+	go build -ldflags "-X main.version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o bin/liqbot ./cmd/liqbot
 
 doctor: liqbot
 	./bin/liqbot doctor
@@ -191,5 +191,5 @@ BT_FROM ?= 54921500
 BT_TO ?= 54924000
 BT_MODULES ?= config/base_modules_w6.json
 backtest:
-	go build -o bin/liqbot ./cmd/liqbot
+	go build -ldflags "-X main.version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o bin/liqbot ./cmd/liqbot
 	./bin/liqbot backtest -from $(BT_FROM) -to $(BT_TO) -modules-config $(BT_MODULES) $(ARGS)
