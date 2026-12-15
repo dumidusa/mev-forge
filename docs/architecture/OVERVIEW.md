@@ -8,7 +8,7 @@ layer is in [RPC.md](RPC.md); what is implemented per chain and protocol is in
 
 | | Research | Execution |
 |---|---|---|
-| Language | Python 3 (standard library only) | Go 1.24, Solidity 0.8.28 |
+| Language | Python 3 (standard library only) | Go 1.27, Solidity 0.8.28 |
 | Entry points | `tools/*.py`, `make research-*` | `cmd/liqbot` (bot, dry runs, backtest), `cmd/mevsim` (V2 simulator) |
 | Input | archive RPC, Envio HyperSync, Blockscout, BigQuery (optional), DefiLlama (price cross-check) | live RPC pool, HyperSync (discovery), Base sequencer |
 | Output | `results/<NN-study>/README.md` + report | dry-run decisions, sent transactions, `results/10-detect-live/`, `data/pnl_<chain>.csv` |

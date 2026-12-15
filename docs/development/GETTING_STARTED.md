@@ -6,7 +6,7 @@ Everything here runs without contacting the maintainer. Commands are run from th
 
 | Tool | Version | Needed for |
 |---|---|---|
-| Go | 1.24.7 (from `go.mod`) | bot, simulator, all Go tests |
+| Go | 1.27.5 (from `go.mod`; `GOTOOLCHAIN=auto` fetches it) | bot, simulator, all Go tests |
 | Python | 3.10+, standard library only | research scanners and their tests |
 | Docker + Compose v2 | optional | containerised dry run |
 | Foundry (`forge`) | optional | Solidity tests; contracts pin solc 0.8.28 |

@@ -68,7 +68,7 @@ capabilities dropped, `no-new-privileges`, 2 GB / 2 CPU / 256 PID limits, 24 MB 
 - no bot key on the server until W6 (`docs/KEYS.md`); the owner key **never** goes there
 - firewall: only ssh in (`sudo ufw allow OpenSSH && sudo ufw enable`); `/metrics` is bound to 127.0.0.1
 - the image runs as a non-root user, has no shell (distroless), and is about 20 MB
-- Docker Hub rate limit on build? `docker compose build --build-arg GO_IMAGE=mirror.gcr.io/library/golang:1.24.7-bookworm`
+- Docker Hub rate limit on build? `docker compose build --build-arg GO_IMAGE=mirror.gcr.io/library/golang:1.27.5-bookworm`
 
 ## 5. Going live (W6, only after the W5.7 dry-run week)
 

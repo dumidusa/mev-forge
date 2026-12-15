@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/dumidusa/mev-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/dumidusa/mev-forge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Go](https://img.shields.io/badge/go-1.24-00ADD8)
+![Go](https://img.shields.io/badge/go-1.27-00ADD8)
 
 **A research and execution framework for EVM MEV: measure an opportunity on real chain history first, then
 build only what the data supports.**
@@ -93,7 +93,7 @@ Protocol coverage by component: [support matrix](docs/architecture/SUPPORT_MATRI
 
 ## Quick start
 
-Requirements: Go 1.24+, Python 3.10+ (standard library only), optional Docker and Foundry.
+Requirements: Go 1.27+, Python 3.10+ (standard library only), optional Docker and Foundry.
 
 ```bash
 git clone https://github.com/dumidusa/mev-forge && cd mev-forge

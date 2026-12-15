@@ -2,8 +2,8 @@
 # liqbot: the Base liquidation bot as one small static image (docs/DEPLOY.md).
 #   build:  docker compose build            (or: docker build -t liqbot .)
 #   run:    docker compose up -d            (DRY RUN by default; keys come from .env, never baked into the image)
-# GO_IMAGE: override with a mirror if Docker Hub rate-limits you (e.g. mirror.gcr.io/library/golang:1.24.7-bookworm)
-ARG GO_IMAGE=golang:1.24.7-bookworm
+# GO_IMAGE: override with a mirror if Docker Hub rate-limits you (e.g. mirror.gcr.io/library/golang:1.27.5-bookworm)
+ARG GO_IMAGE=golang:1.27.5-bookworm
 
 # ---- stage 1: build a static binary --------------------------------------------------------------------------
 FROM ${GO_IMAGE} AS build
