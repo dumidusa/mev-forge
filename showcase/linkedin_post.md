@@ -1,34 +1,45 @@
-Since early October I've been building an automated DeFi liquidation bot on Base (Ethereum L2) —
-from research to a live system running 24/7. It didn't make money. Here's what I built and learned.
+I spent 10 weeks building a 24/7 crypto liquidation bot.
+It sent 61 transactions, won 0, and lost $29.67 — best engineering course I've ever taken.
 
-What I built
-• A Go service that tracks ~20k lending positions (Morpho, Aave) in real time
-• Exact on-chain math, a simulation before every action, and a Foundry-tested Solidity contract
-• Pre-signed "validity" transactions that wait inside the Base sequencer for a price trigger
-• Ops: Docker on Oracle Cloud Free Tier, Discord alerts, a live dashboard, automatic failover
-  across 7 RPC providers, strict secret handling (no keys in code or logs)
-• Safety first: daily loss caps, a kill switch, dry-runs and mainnet-fork tests before going live
+Since early October I built an automated liquidation bot on Base (an Ethereum L2):
+research → code → live on mainnet → a dashboard to watch it.
 
-What the data taught me
-• Most liquidation value on Base goes to oracle auctions and to bots with far faster infrastructure
-• A strategy that's "loss-free" on testnet can still cost gas on mainnet
-• My safety limits worked exactly as designed: the bot stopped itself after small losses (~$30 total)
-• Measuring before building saved weeks: I tested ~20 strategy ideas with data and dropped most
+🛠️ What I built
+→ Go engine tracking ~77,000 borrowers in 4,500+ lending markets (Morpho, Aave)
+→ Keeps up with Base's 5 blocks/second, ~0.3 s behind the chain head
+→ Solidity contract (Foundry-tested) with flash loans, so no trading capital needed
+→ Pre-signed txs that wait inside the Base sequencer for a price trigger
+→ Live dashboard built from scratch: block stream, races, money, health
+→ Safety: daily loss caps, kill switch, dry runs, mainnet-fork tests
 
-Biggest takeaway: good engineering + honest metrics + hard stop rules matter more than optimism.
+🌐 The RPC layer (the real DevOps problem)
+Free RPC plans can't feed a bot at 5 blocks/s: Alchemy's monthly free quota ran out in 3.5 days.
+So I built a pool:
+→ 9 providers (Alchemy, Chainstack, dRPC, QuickNode, Ankr…), round-robin, 3 req/s each
+→ Urgent calls (prices, quotes) jump the queue ahead of bulk scans
+→ 429 → endpoint benched briefly · quota gone (402/403) → benched 30 min, tried last
+→ Optional hedged reads: no answer in 300 ms → ask a 2nd provider, first answer wins (never for sends)
+→ Daily budget per provider: over budget, it leaves the fast lane by itself
+→ One ranged eth_getLogs per 20 blocks instead of 10 calls every second
+→ API keys live in URLs, so URLs are stripped from every error, log and dashboard
+Result: 20–24 ms answers, 0 throttled calls in the run on the screenshots.
 
-Stack: Go · Solidity/Foundry · Python · Docker · Linux · Oracle Cloud · Ethereum/Base
+📊 What the data showed
+→ ~83% of liquidation value on Base goes through oracle auctions, not speed races
+→ 61 txs: 58 lost the race and cost $0 (by design), 3 reverted and cost gas
+→ ~20 strategy ideas tested on real on-chain data; most dropped before building
+→ At −$29.67 the bot crossed my −$25 stop line, and the kill switch keeps it off
 
-Next I'm focusing on Linux & DevOps work (and building BLFS from source).
-Happy to talk infra, Linux or on-chain systems.
+💡 Lessons
+1. Measure before you build.
+2. Write stop rules before going live.
+3. A clear "no" backed by data is a real result.
 
-#DevOps #Linux #Golang #Blockchain #Ethereum #Docker #BuildInPublic
+Stack: Go · Solidity · Foundry · Python · Docker · Linux · Oracle Cloud
 
----
-SHORT VERSION (for a quick post or comment):
+Next: Linux & DevOps work (building Linux From Scratch / BLFS right now).
+Open to freelance Linux, Docker and infrastructure projects. DMs open.
 
-Built a 24/7 liquidation bot on Base over 10 weeks (Oct–Dec): Go engine, Solidity flash-loan contract,
-Docker on Oracle Cloud, 7-provider RPC failover, Discord alerts, hard loss caps.
-Result: $0 earned, ~$30 lost — the kill switch worked exactly as designed.
-Lesson: measure before you build, and set stop rules before you go live.
-#BuildInPublic #DevOps #Golang
+Write-up in the comments 👇
+
+#DevOps #Golang #Ethereum #Docker #BuildInPublic
