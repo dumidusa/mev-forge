@@ -6,7 +6,7 @@ before 1.0.0 any minor version may change behaviour.
 ## [0.1.0] - 2026-12-15
 
 First release with binaries and curated notes. 413 commits since `V0.0.1` (2026-10-13, research platform only);
-`V0.0.2` was an untagged-notes snapshot of the same work (see below).
+`V0.0.2` was a snapshot of the same work without binaries (see below).
 
 ### Added
 - **`liqbot`**, a Morpho Blue liquidation bot for Base: exact in-memory state of borrowers, oracles and rates,
