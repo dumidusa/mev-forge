@@ -1,10 +1,10 @@
 module github.com/dumidu/mev-sim
 
-go 1.24.7
+go 1.26
 
 require github.com/mattn/go-sqlite3 v1.14.22
 
-require github.com/coder/websocket v1.8.14
+require github.com/coder/websocket v1.8.16
 
 require (
 	github.com/ethereum/go-ethereum v1.17.5
